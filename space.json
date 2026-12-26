@@ -1,0 +1,8 @@
+{
+  "description": "Shared turn-based creative space for Gang and Nyx, fork of the revolving hearts construction space.",
+  "entry": "client/dist/index.html",
+  "name": "💕🦑🐙",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "revolving-hearts-squid-octopus"
+}

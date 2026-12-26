@@ -1,0 +1,11 @@
+app.db
+app.db-shm
+app.db-wal
+node_modules/
+client/dist/
+server/dist/
+server/.generated/
+*.tsbuildinfo*
+.harness/
+.space-build*/
+audits/
