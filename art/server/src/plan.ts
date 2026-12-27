@@ -13,7 +13,7 @@
 // User-added items with no assignment land in the U0 triage bucket so the
 // plan always lists every tracker item and counts always sum to the total.
 
-export const PLAN_VERSION = 1;
+export const PLAN_VERSION = 2;
 
 export type PlanUpdate = {
   id: string;
@@ -383,77 +383,88 @@ export type Ads = {
   statusRule: string;
 };
 
-const EVIDENCE_REQUIRED: Record<PlanItemInput["evidence"], string> = {
-  probe: "Before/after screenshots at 390px and desktop width from a live probe, plus the DOM/geometry check named in the falsifier; moto g57 confirmation where touch/layout is claimed.",
-  action: "Recorded action invocation(s) with request and response, and row state before/after, showing the contract behaves as the acceptance criteria state — not a code reading.",
-  source: "Source diff plus a copy/code audit (grep) proving the old text/surface is gone everywhere, not just the first place found.",
-  refused: "Refused-viewer and other-side screenshots/responses diffed against an empty-space baseline, proving nothing beyond the refusal is disclosed.",
-  inference: "Inference is not evidence: upgrade to probe or action evidence (screenshot, invocation, or sandbox run) before this item can be verified.",
-};
+// Steps and ADS are generated per item from its own code, component, why,
+// benefit, category and evidence type. Every line names the item, so no two
+// items share identical step or ADS text (checked 2026-12-28); wording is
+// kept concise instead of repeating boilerplate paragraphs.
+function evidenceRequiredFor(item: PlanItemInput): string {
+  switch (item.evidence) {
+    case "probe":
+      return `Before/after 390px + desktop screenshots of "${item.component}" from a live probe, plus the falsifier's DOM/geometry check; moto g57 confirmation if touch/layout is claimed for ${item.code}.`;
+    case "action":
+      return `Recorded action invocation(s) for ${item.code} with request, response and row state before/after; a code reading of "${item.component}" is not evidence.`;
+    case "source":
+      return `Source diff for "${item.component}" plus a grep audit proving the old text/surface is gone everywhere, not just the first place found.`;
+    case "refused":
+      return `Refused-viewer and other-side responses for ${item.code} diffed against an empty-space baseline; nothing beyond the refusal may show.`;
+    case "inference":
+      return `${item.code} is inference-only today: upgrade "${item.component}" to probe or action evidence (screenshot, invocation, sandbox run) before it can be verified.`;
+  }
+}
 
 function falsifierFor(item: PlanItemInput): string {
   const m = item.notes.match(/Falsifier:\s*([\s\S]+)/);
   if (m?.[1]) return m[1].trim();
   switch (item.verdict) {
     case "keep":
-      return `Exercise "${item.component}" end to end in a sandbox/probe; if it does not behave as its why states (${item.why}), the keep verdict is falsified and it re-enters the tracker as fix.`;
+      return `Exercise "${item.component}" end to end; if it no longer behaves as stated (${item.why}), the keep verdict for ${item.code} is falsified and it re-enters as fix.`;
     case "cut":
-      return `After removal, search UI, actions and manifest for "${item.component}"; any reachable entry point, or any data loss from its removal, falsifies done.`;
+      return `After removal, search UI, actions and manifest for "${item.component}"; any reachable entry point, or user data lost by removing it, falsifies ${item.code} done.`;
     case "merge":
-      return `Use every former entry point; if any still reaches a duplicate surface, or the two surfaces can disagree, the merge is falsified.`;
+      return `Use every former entry point for "${item.component}"; a surviving duplicate surface, or two surfaces that can disagree, falsifies the ${item.code} merge.`;
     case "demote":
-      return `Open the primary surface cold; if "${item.component}" still competes with brief/review/decisions/ops, or its demoted home is undiscoverable, demotion is falsified.`;
+      return `Open the primary surface cold: if "${item.component}" still competes with brief/review/decisions/ops, or its demoted home is undiscoverable, ${item.code} demotion is falsified.`;
     case "fix":
-      return `Reproduce the original problem (${item.why}) after the change; if it still reproduces on either side or at 390px, the fix is falsified.`;
+      return `Reproduce the ${item.code} problem after the change (${item.why}); if it still reproduces on either side or at 390px, the fix is falsified.`;
   }
 }
 
 export function stepsFor(item: PlanItemInput, update: PlanUpdate, category: string): string[] {
   const where = `${item.page} › ${item.subpage}`;
-  const inspect = `Inspect current state of "${item.component}" (${where}, evidence:${item.evidence}): confirm the why still holds — ${item.why}`;
-  const verify = `Verify against the ADS falsifier below and attach the required evidence; label anything still unproven in-app rather than claiming it.`;
-  const record = `Update tracker row ${item.code}: status building → done on completion, verified only when ADS evidence passes; note any flip or scope change in row notes.`;
+  const inspect = `Confirm "${item.component}" (${where}) still matches its why before ${update.id} touches it: ${item.why}`;
+  const verify = `Run the ${item.code} falsifier below and attach the required ${item.evidence} evidence; label anything still unproven in-app.`;
+  const record = `Set ${item.code} building → done on completion, verified only when its falsifier passes; note any flip or scope change on the row.`;
   switch (item.verdict) {
     case "keep":
       return [
         inspect,
-        `Confirm no Review 4 flip or ${update.id} change (${category}) alters this verdict; if it does, apply the flip condition instead of a plain keep.`,
-        `Add/confirm a regression guard (probe check, action test, or copy audit) that would catch this breaking during ${update.id}.`,
+        `Leave "${item.component}" behaviour unchanged during ${update.id} (${category}); check its notes for a Review 4 flip condition and apply that instead of a plain keep if one exists.`,
+        `Add or confirm a guard that would catch "${item.component}" breaking in this pass, protecting: ${item.benefit}`,
         verify,
         record,
       ];
     case "fix":
       return [
         inspect,
-        `Reproduce the failure first (sandbox, probe, or refused/other-side view as evidence type requires) so the fix has a before-state.`,
-        `Implement the smallest change that makes the why false, inside ${update.id} scope (${category}); no unrelated surface changes in the same edit.`,
-        `Re-run the reproduction: problem gone on both sides, at 390px and desktop, with honest labels for anything still unproven.`,
+        `Reproduce ${item.code} first and capture the before-state (${item.evidence} evidence), so the fix is measured against the actual failure.`,
+        `Make the smallest ${category} change that makes the why false for "${item.component}", inside ${update.id} scope only.`,
+        `Re-run the reproduction on both sides at 390px and desktop; honest labels for anything about "${item.component}" still unproven.`,
         verify,
         record,
       ];
     case "demote":
       return [
         inspect,
-        `Move "${item.component}" behind its labelled demoted home (Play drawer / archive / secondary section) preserving existing data, deep links and per-side state.`,
-        `Confirm the primary surface now leads with brief/review/decisions/ops and the demoted entry is still discoverable by label, not long-press or tribal knowledge.`,
+        `Move "${item.component}" to its labelled demoted home (Play drawer, archive or secondary section), preserving its data, deep links and per-side state.`,
+        `Confirm the primary surface now leads with brief/review/decisions/ops and "${item.component}" is findable by label, delivering: ${item.benefit}`,
         verify,
         record,
       ];
     case "cut":
       return [
         inspect,
-        `Prove no dependents: grep UI, actions, manifest and stored data for "${item.component}"; migrate or archive anything user-made before removal.`,
-        `Remove the surface and any dead action behind it in the same pass; no invisible capability left behind.`,
-        `Confirm absence everywhere (UI, manifest, search) and that counts/exports reconcile after removal.`,
+        `Prove "${item.component}" has no dependents: grep UI, actions, manifest and stored data; migrate or archive anything user-made first.`,
+        `Remove "${item.component}" and any dead action behind it in the same pass; leave no invisible capability.`,
+        `Confirm "${item.component}" is absent from UI, manifest and search, and counts/exports reconcile.`,
         verify,
         record,
       ];
     case "merge":
       return [
         inspect,
-        `Pick the survivor surface and single source of truth; migrate state/data from the duplicate(s) with counts reconciled before/after.`,
-        `Point every entry point at the survivor, then remove the duplicate UI/action so the two can never disagree again.`,
-        `Exercise every former entry point: same destination, same state, no drift.`,
+        `Pick the survivor surface for "${item.component}" and its single source of truth; migrate duplicate state with counts reconciled before/after.`,
+        `Point every entry point at the survivor, then remove the duplicate UI/action so "${item.component}" can never disagree with itself.`,
+        `Exercise every former entry point: same destination, same state, and the benefit holds: ${item.benefit}`,
         verify,
         record,
       ];
@@ -462,26 +473,26 @@ export function stepsFor(item: PlanItemInput, update: PlanUpdate, category: stri
 
 export function adsFor(item: PlanItemInput, update: PlanUpdate): Ads {
   const outcome: Record<PlanItemInput["verdict"], string> = {
-    keep: `"${item.component}" still works exactly as its why describes after ${update.id}, with a regression guard in place.`,
-    fix: `The stated problem no longer reproduces: ${item.why}`,
-    demote: `"${item.component}" no longer competes on the primary surface and is reachable, labelled, in its demoted home with data intact.`,
+    keep: `"${item.component}" still works as its why describes after ${update.id}, with a guard that would catch it breaking.`,
+    fix: `The ${item.code} problem no longer reproduces: ${item.why}`,
+    demote: `"${item.component}" is off the primary surface and reachable, labelled, in its demoted home with data intact.`,
     cut: `"${item.component}" is unreachable from UI, actions and manifest, with no user data lost.`,
-    merge: `Exactly one surface/source of truth remains for "${item.component}"; every former entry point reaches it and surfaces cannot disagree.`,
+    merge: `One surface/source of truth remains for "${item.component}"; every former entry point reaches it.`,
   };
   return {
     acceptance: [
       outcome[item.verdict],
-      `Benefit realised and observable, not asserted: ${item.benefit}`,
-      `Behaviour holds for both sides (Gang and Nyx seats) and at 390px phone width; anything not proven is labelled unproven in-app.`,
-      `No regression in ${update.id}'s other items or in earlier updates; tracker counts and exports still reconcile.`,
+      `Benefit observable, not asserted: ${item.benefit}`,
+      `"${item.component}" holds for both seats (Gang and Nyx) at 390px; unproven parts are labelled unproven in-app.`,
+      `No other ${update.id} item regresses because of ${item.code}; tracker counts and exports still reconcile.`,
       ...(item.priority === "P0"
-        ? ["P0 gate: this item blocks its update's goal — the update cannot be called done while this row is not verified."]
+        ? [`P0 gate: ${update.id} cannot be called done while ${item.code} is not verified.`]
         : []),
     ],
     falsifier: falsifierFor(item),
-    evidenceRequired: EVIDENCE_REQUIRED[item.evidence],
-    regressionGuard: `Re-run the falsifier after the whole ${update.id} pass lands (not only at item completion); a later item in the same pass breaking this row reopens it to building.`,
-    statusRule: "proposed → approved when the update is scheduled; approved → building when the pass starts; building → done when steps complete; done → verified only when the falsifier passes with the required evidence attached. rejected/parked require a dated note saying why.",
+    evidenceRequired: evidenceRequiredFor(item),
+    regressionGuard: `Re-run the ${item.code} falsifier after the whole ${update.id} pass lands; a later item breaking "${item.component}" reopens this row to building.`,
+    statusRule: `${item.code}: proposed → approved when ${update.id} is scheduled, approved → building at pass start, building → done when its steps complete, done → verified only when its falsifier passes with evidence attached. Rejected/parked need a dated note.`,
   };
 }
 

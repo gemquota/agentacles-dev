@@ -13,9 +13,6 @@ const VCOLOR: Record<Verdict, string> = {
   keep: "var(--keep)", fix: "var(--fix)", demote: "var(--demote)", cut: "var(--cut)", merge: "var(--merge)",
 };
 const VERDICTS: Verdict[] = ["keep", "fix", "demote", "cut", "merge"];
-const UICON: Record<string, string> = {
-  U0: "?", U1: "⚖", U2: "⛨", U3: "⇄", U4: "⌂", U5: "✂", U6: "✎", U7: "⚙", U8: "⇪",
-};
 const OHEX: Record<string, string> = {
   success: "#059669", failure: "#dc2626", blocked: "#ea580c", stalled: "#9333ea", "in-progress": "#2563eb",
 };
@@ -70,7 +67,7 @@ function updateMd(u: Update): string {
 
 export function planMd(plan: Plan): string {
   return [
-    `# 🐦 Agentacles — Plan roadmap (${plan.totals.total} items, ${plan.totals.assigned} assigned, ${plan.totals.unassigned} unassigned)`,
+    `# Agentacles — Plan roadmap (${plan.totals.total} items, ${plan.totals.assigned} assigned, ${plan.totals.unassigned} unassigned)`,
     ``,
     `8 roughly even updates, each one large inference pass / one builder edit, in dependency order. Every tracker item appears exactly once, with atomically decomposed steps and full ADS (Acceptance Definitions).`,
     ``,
@@ -171,7 +168,7 @@ export function PlanTab({ search }: { search: string }) {
                 aria-label={`${openUpdates.has(u.id) ? "Collapse" : "Expand"} ${u.id} ${u.title}`}
                 onClick={() => toggle(openUpdates, u.id, setOpenUpdates)}>
                 <span className="flex items-start gap-2.5">
-                  <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-base font-bold text-[var(--dim)]">{UICON[u.id] ?? "•"}</span>
+                  <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-base font-bold text-[var(--dim)]">{u.id}</span>
                   <span className="min-w-0 flex-1">
                     <span className="mono block text-xs text-[var(--dim)]">
                       {u.id} · {u.items.length} items · {p0}×P0 · {done} done · {verified} verified · {pct}% complete
@@ -199,7 +196,7 @@ export function PlanTab({ search }: { search: string }) {
                 <p className="mono mt-1 flex flex-wrap gap-1 text-[11px]">
                   {outcomes.filter((o) => o.scope === "update" && o.ref === u.id).map((o) => (
                     <span key={o.id} className="rounded-full px-2 py-0.5 font-bold text-white"
-                      style={{ background: OHEX[o.outcome] ?? "#64748b" }}>⚑ {o.outcome}</span>
+                      style={{ background: OHEX[o.outcome] ?? "#64748b" }}>{o.outcome}</span>
                   ))}
                 </p>
               )}
@@ -223,18 +220,18 @@ export function PlanTab({ search }: { search: string }) {
           <article key={u.id} className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
             <div className="p-3">
               <h2 className="flex items-center gap-2.5 text-base font-bold">
-                <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-sm font-bold text-[var(--dim)]">{UICON[u.id] ?? "•"}</span>
+                <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-sm font-bold text-[var(--dim)]">{u.id}</span>
                 <span>{u.id} — {u.title} <span className="mono text-xs font-normal text-[var(--dim)]">({u.shownItems.length}/{u.items.length} shown)</span></span>
               </h2>
               <p className="mt-1.5 text-sm leading-relaxed">{u.summary}</p>
               <dl className="mt-2 grid gap-1.5 text-xs leading-relaxed sm:grid-cols-2">
                 {([
-                  ["◎ GOAL", u.goal],
-                  ["➕ IN SCOPE", u.scopeIn],
-                  ["➖ OUT OF SCOPE", u.scopeOut],
-                  ["⛓ DEPENDS", u.dependencies.join(" ")],
-                  ["⚠ RISK", u.risk],
-                  ["⇪ PASS SIZE", u.passSize],
+                  ["GOAL", u.goal],
+                  ["IN SCOPE", u.scopeIn],
+                  ["OUT OF SCOPE", u.scopeOut],
+                  ["DEPENDS ON", u.dependencies.join(" ")],
+                  ["RISK", u.risk],
+                  ["PASS SIZE", u.passSize],
                 ] as const).map(([label, text]) => (
                   <div key={label} className="rounded-[var(--radius)] bg-[var(--surface2)] p-2.5">
                     <dt className="mono font-bold text-[var(--dim)]">{label}</dt>
@@ -254,7 +251,7 @@ export function PlanTab({ search }: { search: string }) {
             {cats.map((cat) => (
               <div key={cat} className="border-t border-[var(--border)] p-3">
                 <h3 className="mono flex items-center gap-2 text-xs font-bold uppercase tracking-wide">
-                  <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-[11px] font-bold text-[var(--dim)]">{UICON[u.id] ?? "•"}</span>
+                  <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-[11px] font-bold text-[var(--dim)]">{u.id}</span>
                   {cat}
                   <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 font-normal normal-case text-[var(--dim)]">
                     {u.shownItems.filter((i) => i.category === cat).length} item(s)

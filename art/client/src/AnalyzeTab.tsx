@@ -283,7 +283,7 @@ export function AnalyzeTab({ search }: { search: string }) {
   }));
 
   const exportMd = () => download("agentacles-analyze.md", [
-    `# 🐦 Agentacles — Data (${total} items)`, ``,
+    `# Agentacles — Data (${total} items)`, ``,
     `## Current percentages`,
     `- Decided (not proposed): ${decided}/${total} = ${pct(decided, total)}%`,
     `- Completion (done+verified): ${doneish}/${total} = ${pct(doneish, total)}%`,
@@ -331,7 +331,7 @@ export function AnalyzeTab({ search }: { search: string }) {
       {/* Node map */}
       <div className={card}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <h3 className={`${h3} mr-1`}>⬢ Node map</h3>
+          <h3 className={`${h3} mr-1`}>Node map</h3>
           {(["update", "page", "verdict", "status"] as GroupBy[]).map((g) => (
             <button key={g} type="button" className={chip(groupBy === g)} aria-pressed={groupBy === g}
               aria-label={`Group node map by ${g}`}
@@ -438,16 +438,16 @@ export function AnalyzeTab({ search }: { search: string }) {
 
       {/* Current breakdowns */}
       <div className="grid gap-2 sm:grid-cols-2">
-        <Donut title="◐ By verdict (type)" rows={verdictRows} />
-        <Donut title="◑ By status" rows={statusRows} />
-        <HBars title="⚑ By priority" rows={priorityRows} />
-        <HBars title="⌖ By evidence class" rows={evidenceRows} />
+        <Donut title="By verdict (type)" rows={verdictRows} />
+        <Donut title="By status" rows={statusRows} />
+        <HBars title="By priority" rows={priorityRows} />
+        <HBars title="By evidence class" rows={evidenceRows} />
       </div>
-      <HBars title="▤ By page" rows={pageRows} note="Tracker pages, including Review 4 A/B/C as their own pages." />
+      <HBars title="By page" rows={pageRows} note="Tracker pages, including Review 4 A/B/C as their own pages." />
 
       {/* Plan progress */}
       <div className={card}>
-        <h3 className={h3}>⇪ Plan progress by update — stacked by status</h3>
+        <h3 className={h3}>Plan progress by update — stacked by status</h3>
         <ResponsiveContainer width="100%" height={240}>
           <BarChart data={planStack} margin={{ left: 0, right: 8, top: 16, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -477,7 +477,7 @@ export function AnalyzeTab({ search }: { search: string }) {
 
       {/* Reviews extrapolation */}
       <div className={card}>
-        <h3 className={h3}>☰ Reviews — findings per review</h3>
+        <h3 className={h3}>Reviews — findings per review</h3>
         <ResponsiveContainer width="100%" height={210}>
           <BarChart data={reviewRows} margin={{ left: 0, right: 8, top: 16, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -502,7 +502,7 @@ export function AnalyzeTab({ search }: { search: string }) {
 
       {/* Formulas */}
       <div className={card}>
-        <h3 className={h3}>∑ Rates — formulas</h3>
+        <h3 className={h3}>Rates — formulas</h3>
         <ul className="mt-1 grid gap-1 text-sm leading-relaxed">
           <li><strong>Decision rate</strong> = decided ÷ total = {decided} ÷ {total} = <strong>{pct(decided, total)}%</strong> (decided = any status except proposed)</li>
           <li><strong>Completion</strong> = (done + verified) ÷ total = {doneish} ÷ {total} = <strong>{pct(doneish, total)}%</strong></li>
@@ -516,7 +516,7 @@ export function AnalyzeTab({ search }: { search: string }) {
 
       {/* History */}
       <div className={card}>
-        <h3 className={h3}>↺ Historical tracking — cumulative status over time</h3>
+        <h3 className={h3}>Historical tracking — cumulative status over time</h3>
         <p className="text-xs text-[var(--dim)]">
           {history.length} history events: an initial snapshot of all {total} items at their status when
           tracking began (labelled, not invented past), then every status change since
@@ -569,7 +569,7 @@ export function AnalyzeTab({ search }: { search: string }) {
 
       {/* Outcomes */}
       <div className={card}>
-        <h3 className={h3}>⚑ Plan outcomes &amp; follow-ups</h3>
+        <h3 className={h3}>Plan outcomes &amp; follow-ups</h3>
         <p className="text-xs text-[var(--dim)]">
           Record what happened when a plan update or item was pursued: success, failure, blocked,
           stalled or in-progress, with the follow-up benefit actually seen and issues encountered.
@@ -631,7 +631,7 @@ export function AnalyzeTab({ search }: { search: string }) {
               <button key={s} type="button" className={chip(oScope === s)} aria-pressed={oScope === s}
                 aria-label={`Outcome for a plan ${s}`}
                 onClick={() => { setOScope(s); setORef(s === "update" ? "U1" : (items[0]?.code ?? "")); }}>
-                {s === "update" ? "⇪ plan update" : "◆ single item"}
+                {s === "update" ? "plan update" : "single item"}
               </button>
             ))}
           </div>

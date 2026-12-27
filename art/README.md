@@ -20,3 +20,7 @@ included; the tracker re-seeds its rows from those files on first load.
 Note: `package.json` references the Muse space SDK by local path
 (`@hatch/space-sdk`), so this snapshot does not build standalone
 outside that runtime as-is.
+
+Updated 2026-12-28: item-specific why/benefit for all 161 items (no
+templated benefit fallback), concise item-specific plan steps/ADS, and
+decorative UI emoji removed (functional icons only).

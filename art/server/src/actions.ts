@@ -35,7 +35,7 @@ const toItem = (r: Row) => ({
 
 // Bump when SEED gains rows: reconcile runs once per version (marker row in
 // review_docs), so deleting a seed row afterwards does not resurrect it.
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 const SEED_MARKER = "__seed_version__";
 
 async function ensureSeeded(ctx: Ctx, reconcile = false): Promise<number> {
@@ -93,7 +93,9 @@ async function ensureSeeded(ctx: Ctx, reconcile = false): Promise<number> {
     let notes = cur.notes;
     if (!notes && v.notes) notes = v.notes;
     if (flip && !notes.includes(flip)) notes = notes ? `${notes}\n${flip}` : flip;
-    if (cur.verdict !== v.verdict || cur.why !== v.why || cur.component !== v.component || notes !== cur.notes) {
+    if (cur.verdict !== v.verdict || cur.why !== v.why || cur.benefit !== v.benefit
+      || cur.page !== v.page || cur.subpage !== v.subpage || cur.evidence !== v.evidence
+      || cur.component !== v.component || notes !== cur.notes) {
       await db.update(schema.reviewItems).set({
         page: v.page, subpage: v.subpage, component: v.component, verdict: v.verdict,
         evidence: v.evidence, why: v.why, benefit: v.benefit, sort: v.sort, notes,

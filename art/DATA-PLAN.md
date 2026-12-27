@@ -46,3 +46,16 @@ success/failure/blocked/stalled/in-progress, follow-up benefit + issue +
 note, editable/deletable), recorded by the user in Analyze; success rates
 define formulas in-app (resolved = success/(success+failure), pursuit =
 success/all records, completion = (done+verified)/total, etc.).
+
+Description cleanup (2026-12-28): the 74 rows whose benefit fell back to one
+of 5 identical verdict templates now carry item-specific benefits (all 161
+why and benefit texts unique; benefit is a required seed field, no fallback).
+Plan steps/ADS generation rewritten concise and item-specific: every line
+names the item's code/component/why/benefit, 161 unique step sets and ADS,
+zero identical lines shared between items. Decorative UI emoji/glyphs
+removed (review/plan medallions are now R1–R4 / U1–U8 text, chips and
+headings plain); functional single icons remain (?, search, export, close,
+disclosure, verdict/status colour dots). Emoji inside reviewed subject
+matter (canary/stable lane names, the couple reaction set) and the quoted
+full review texts are preserved as data. SEED_VERSION 3 + PLAN_VERSION 2
+reconcile live rows/assignments; status, priority and user notes untouched.

@@ -118,7 +118,7 @@ export function App() {
   const pct = items.length ? Math.round((decided / items.length) * 100) : 0;
 
   const exportMd = () => download("agentacles-review.md",
-    [`# 🐦 Agentacles component review — ${items.length} items`, "",
+    [`# Agentacles component review — ${items.length} items`, "",
      ...VERDICTS.map((v) => `- ${v}: ${counts.v[v]}`), "",
      ...items.map((i) => `- [${i.status}] **${i.code} ${i.component}** (${i.page} › ${i.subpage}) — ${i.verdict} · ${i.priority} · evidence:${i.evidence}\n  - Why: ${i.why}\n  - Benefit: ${i.benefit}${i.notes ? `\n  - Notes: ${i.notes}` : ""}`),
     ].join("\n"), "text/markdown");
@@ -188,16 +188,15 @@ export function App() {
           <div className="relative z-30 mt-[3px] flex h-[4.75rem] items-stretch gap-[3px]">
             <div className="flex min-w-0 flex-[3.4] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]" role="group" aria-label="Filters">
               {([
-                ["type", "◆", "Type", verdictSel.size],
-                ["status", "◐", "Stat", statusSel.size],
-                ["page", "▤", "Page", pageSel.size],
-              ] as const).map(([key, icon, label, active], idx) => (
+                ["type", "Type", verdictSel.size],
+                ["status", "Stat", statusSel.size],
+                ["page", "Page", pageSel.size],
+              ] as const).map(([key, label, active], idx) => (
                 <button key={key} type="button" aria-expanded={popout === key}
                   aria-label={`${key === "status" ? "Status" : label} filters${active ? `, ${active} active` : ""}`}
                   onClick={() => { setTab("tracker"); setPopout(popout === key ? null : key); }}
                   className={`relative flex min-w-0 flex-1 flex-col items-center justify-center px-0 py-2 ${idx > 0 ? "border-l border-[var(--border)]" : ""} ${popout === key ? "bg-[var(--accent)] font-bold text-[var(--on-accent)]" : ""}`}>
-                  <span aria-hidden className="text-[22px] leading-none">{icon}</span>
-                  <span className="mono whitespace-nowrap text-[13px] leading-tight tracking-tight">{label}▾</span>
+                  <span className="mono whitespace-nowrap text-[15px] font-bold leading-tight tracking-tight">{label} ▾</span>
                   {active > 0 && (
                     <span aria-hidden className="mono absolute right-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--cut)] px-1 text-[11px] font-bold text-white">{active}</span>
                   )}
@@ -375,7 +374,7 @@ export function App() {
               onClick={() => setHelpOpen(false)} />
             <div className="relative max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-xl font-bold">🐦 Agentacles Review Tracker — help</h2>
+                <h2 className="text-xl font-bold">Agentacles Review Tracker — help</h2>
                 <button type="button" aria-label="Close help menu" onClick={() => setHelpOpen(false)}
                   className="mono flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-base">✕</button>
               </div>
@@ -466,7 +465,6 @@ export function App() {
             )}
             {shownReviews.map((r, ri) => {
               const open = openReviews.has(r.slug) || !!reviewNeedle;
-              const icon = ["◎", "▦", "⇄", "⚔"][ri % 4];
               const findingsOpen = openFindings.has(r.slug) || !!reviewNeedle;
               return (
                 <article key={r.slug} className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
@@ -478,13 +476,13 @@ export function App() {
                       return n;
                     })}>
                     <span className="flex items-start gap-2.5">
-                      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-lg font-bold text-[var(--dim)]">{icon}</span>
+                      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-lg font-bold text-[var(--dim)]">{`R${ri + 1}`}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-bold">{open ? "▾" : "▸"} {r.title}</span>
                         <span className="mono mt-1 flex flex-wrap gap-1 text-[11px]">
-                          <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5">📅 {r.date}</span>
-                          {r.header && <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 font-bold">☰ {r.header.findings.length} findings</span>}
-                          {r.header && <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5">★ {r.header.significant.length} significant</span>}
+                          <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5">{r.date}</span>
+                          {r.header && <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 font-bold">{r.header.findings.length} findings</span>}
+                          {r.header && <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5">{r.header.significant.length} significant</span>}
                           <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5">{r.body.length.toLocaleString()} chars</span>
                           {reviewNeedle ? <span className="rounded-full bg-[var(--cut)] px-2 py-0.5 font-bold text-white">{matchCount(r)} match(es)</span> : null}
                         </span>
@@ -497,16 +495,16 @@ export function App() {
                         <>
                           <div className="grid gap-2 sm:grid-cols-2">
                             <div className="rounded-[var(--radius)] bg-[var(--surface2)] p-3 text-sm">
-                              <h3 className="mono text-xs font-bold text-[var(--dim)]">◎ APPROACH</h3>
+                              <h3 className="mono text-xs font-bold text-[var(--dim)]">APPROACH</h3>
                               <p className="mt-1 leading-relaxed">{r.header.approach}</p>
                             </div>
                             <div className="rounded-[var(--radius)] bg-[var(--surface2)] p-3 text-sm">
-                              <h3 className="mono text-xs font-bold text-[var(--dim)]">➜ OVERALL OUTCOME</h3>
+                              <h3 className="mono text-xs font-bold text-[var(--dim)]">OVERALL OUTCOME</h3>
                               <p className="mt-1 leading-relaxed">{r.header.outcome}</p>
                             </div>
                           </div>
                           <div className="rounded-[var(--radius)] border border-[var(--border)] p-3 text-sm">
-                            <h3 className="mono text-xs font-bold text-[var(--dim)]">★ MOST SIGNIFICANT FINDINGS ({r.header.significant.length})</h3>
+                            <h3 className="mono text-xs font-bold text-[var(--dim)]">MOST SIGNIFICANT FINDINGS ({r.header.significant.length})</h3>
                             <ul className="mt-2 grid gap-1.5">
                               {r.header.significant.map((sig, n) => (
                                 <li key={n} className="flex gap-2 rounded bg-[var(--surface2)] px-2.5 py-2 leading-relaxed">
@@ -525,7 +523,7 @@ export function App() {
                                 if (n.has(r.slug)) n.delete(r.slug); else n.add(r.slug);
                                 return n;
                               })}>
-                              ☰ All findings, paraphrased ({r.header.findings.length}) {findingsOpen ? "▾" : "▸"}
+                              All findings, paraphrased ({r.header.findings.length}) {findingsOpen ? "▾" : "▸"}
                             </button>
                             {findingsOpen && (
                               <ol className="mt-2 grid gap-1">
@@ -541,7 +539,7 @@ export function App() {
                         </>
                       )}
                       <div className="rounded-[var(--radius)] border border-[var(--border)] p-3">
-                        <h3 className="mono mb-1 text-xs font-bold text-[var(--dim)]">▤ FULL TEXT</h3>
+                        <h3 className="mono mb-1 text-xs font-bold text-[var(--dim)]">FULL TEXT</h3>
                         <p className="whitespace-pre-wrap text-sm leading-relaxed">{r.body}</p>
                         <button type="button" className={`${chip(false)} mt-3`}
                           aria-label={`Download ${r.title}`}
