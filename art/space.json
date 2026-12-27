@@ -1,0 +1,8 @@
+{
+  "description": "A tracker listing every component review item for the Agentacles space with verdicts and status tracking.",
+  "entry": "client/dist/index.html",
+  "name": "🐦 Agentacles Review Tracker",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "bird-agentacles-review-tracker"
+}

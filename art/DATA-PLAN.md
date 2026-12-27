@@ -1,0 +1,48 @@
+# Data Plan
+
+No external data sources. Content is the Agentacles review corpus delivered
+in chat on 2026-12-28 and handed to this tracker by the parent agent:
+
+- Reviews 1–3 (deconstruction/playtest; component-by-component; expanded
+  merges/fixes/cuts) seeded as 122 tracker rows (108 components + 14 merges).
+- Review 4 (second adversarial triple-focus: A purpose/theatre 14, B UX 12,
+  C agent/trust 13) seeded as 39 further rows, deduped against the 122,
+  each with why/benefit/evidence/priority and a falsifier in notes; verdict
+  flips appended as notes on the existing rows they reverse.
+- Full text of all 4 reviews stored as documents in the `review_docs`
+  table (seeded idempotently by slug from `server/src/reviews.ts`), shown
+  untruncated in the Reviews tab. Review 4's delivered text was condensed;
+  its document notes that and enumerates every finding.
+
+Seeding is idempotent: items by code/title with a one-shot seed-version
+marker (deleting a seed row does not resurrect it), review docs by slug.
+User status/priority/notes are preserved across reconciles.
+
+Plan tab (added 2026-12-28): all 161 items assigned exactly once to 8
+roughly even one-pass updates (U1 scoring integrity 20 · U2 identity/trust
+20 · U3 brief/turn loop 20 · U4 Home/accessibility 20 · U5 Play purge 21 ·
+U6 Duo discussion/ops 19 · U7 Dev/settings 20 · U8 sync/chat/export 21),
+defined in `server/src/plan.ts`, seeded idempotently into
+`plan_assignments` with per-item atomic steps and ADS (Acceptance
+Definitions) generated from verdict/why/benefit/evidence/falsifier.
+Unassigned/new items surface in a U0 triage bucket so counts always sum.
+
+Review headers (added 2026-12-28): each review carries approach, overall
+outcome, most significant findings and a paraphrased all-findings list
+before its full text (`REVIEW_HEADERS` in `server/src/reviews.ts`;
+Reviews 2/4 findings generated from the seed rows they produced so they
+cannot drift from the tracker). Search and .md export include headers.
+
+Analyze tab (added 2026-12-28): node map (items clustered by update/page/
+verdict/status, fill=verdict, ring=status), Recharts graphs (verdict/status
+donuts, priority/evidence/page bars, plan stacked progress, review findings,
+cumulative history + outcome lines) — every number computed live from rows
+with named denominators. Historical tracking: `status_history` logs every
+status change (single, bulk, add, delete) with timestamp from this edit on;
+first read seeds a labelled initial snapshot (one row per item at its
+then-current status, source `initial-snapshot`) — no past transitions are
+invented. Plan outcomes: `outcome_records` (scope item/update, outcome
+success/failure/blocked/stalled/in-progress, follow-up benefit + issue +
+note, editable/deletable), recorded by the user in Analyze; success rates
+define formulas in-app (resolved = success/(success+failure), pursuit =
+success/all records, completion = (done+verified)/total, etc.).

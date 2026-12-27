@@ -1,0 +1,545 @@
+import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
+import { asc, eq, inArray } from "drizzle-orm";
+import * as schema from "./schema";
+import { SEED, FLIP_NOTES, benefitFor } from "./seed";
+import { REVIEWS, REVIEW_HEADERS } from "./reviews";
+import { UPDATES, TRIAGE, ASSIGNMENTS, PLAN_VERSION, stepsFor, adsFor, type PlanUpdate } from "./plan";
+
+const verdict = z.enum(["keep", "fix", "demote", "cut", "merge"]);
+const status = z.enum(["proposed", "approved", "building", "done", "verified", "rejected", "parked"]);
+const priority = z.enum(["P0", "P1", "P2", "P3"]);
+const evidence = z.enum(["probe", "action", "source", "refused", "inference"]);
+
+const itemSchema = z.object({
+  id: z.number(),
+  code: z.string(),
+  page: z.string(),
+  subpage: z.string(),
+  component: z.string(),
+  verdict,
+  status,
+  priority,
+  evidence,
+  why: z.string(),
+  benefit: z.string(),
+  notes: z.string(),
+  updated_at: z.string(),
+});
+
+type Row = typeof schema.reviewItems.$inferSelect;
+const toItem = (r: Row) => ({
+  id: r.id, code: r.code, page: r.page, subpage: r.subpage, component: r.component,
+  verdict: r.verdict, status: r.status, priority: r.priority, evidence: r.evidence,
+  why: r.why, benefit: r.benefit, notes: r.notes, updated_at: r.updatedAt.toISOString(),
+});
+
+// Bump when SEED gains rows: reconcile runs once per version (marker row in
+// review_docs), so deleting a seed row afterwards does not resurrect it.
+const SEED_VERSION = 2;
+const SEED_MARKER = "__seed_version__";
+
+async function ensureSeeded(ctx: Ctx, reconcile = false): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const existing = await db.select().from(schema.reviewItems);
+  if (existing.length > 0 && !reconcile) {
+    const [marker] = await db.select().from(schema.reviewDocs)
+      .where(eq(schema.reviewDocs.slug, SEED_MARKER));
+    if (marker && Number(marker.body) >= SEED_VERSION) return 0;
+    reconcile = true;
+  }
+  const byCode = new Map(existing.map((r) => [r.code, r]));
+  const byTitle = new Map(existing.map((r) => [r.component, r]));
+  const counters = new Map<string, number>();
+  const values = SEED.map((row, i) => {
+    const [page, subpage, component, v, p, ev, why] = row;
+    const prefix = page.replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase();
+    const n = (counters.get(prefix) ?? 0) + 1;
+    counters.set(prefix, n);
+    return {
+      code: `${prefix}-${String(n).padStart(2, "0")}`,
+      page, subpage, component, verdict: v, priority: p, evidence: ev,
+      why, benefit: benefitFor(row), notes: row[8] ?? "", sort: i,
+    };
+  });
+  const markSeeded = async () => {
+    const [marker] = await db.select().from(schema.reviewDocs)
+      .where(eq(schema.reviewDocs.slug, SEED_MARKER));
+    if (marker) {
+      await db.update(schema.reviewDocs)
+        .set({ body: String(SEED_VERSION), updatedAt: new Date() })
+        .where(eq(schema.reviewDocs.id, marker.id));
+    } else {
+      await db.insert(schema.reviewDocs).values({
+        slug: SEED_MARKER, title: "seed version", date: "", body: String(SEED_VERSION), sort: 999,
+      });
+    }
+  };
+  if (existing.length === 0) {
+    for (let i = 0; i < values.length; i += 40) {
+      await db.insert(schema.reviewItems).values(values.slice(i, i + 40));
+    }
+    await markSeeded();
+    return values.length;
+  }
+  // Reconcile (idempotent by code and by title): insert missing seed rows,
+  // refresh seed-owned fields on existing ones; status and priority
+  // (user-owned) are preserved, user notes are never overwritten — seed
+  // falsifiers fill empty notes and Review 4 flip notes are appended once.
+  let touched = 0;
+  for (const v of values) {
+    const cur = byCode.get(v.code) ?? byTitle.get(v.component);
+    if (!cur) { await db.insert(schema.reviewItems).values(v); touched++; continue; }
+    const flip = FLIP_NOTES[v.component];
+    let notes = cur.notes;
+    if (!notes && v.notes) notes = v.notes;
+    if (flip && !notes.includes(flip)) notes = notes ? `${notes}\n${flip}` : flip;
+    if (cur.verdict !== v.verdict || cur.why !== v.why || cur.component !== v.component || notes !== cur.notes) {
+      await db.update(schema.reviewItems).set({
+        page: v.page, subpage: v.subpage, component: v.component, verdict: v.verdict,
+        evidence: v.evidence, why: v.why, benefit: v.benefit, sort: v.sort, notes,
+      }).where(eq(schema.reviewItems.id, cur.id));
+      touched++;
+    }
+  }
+  await markSeeded();
+  return touched;
+}
+
+async function ensureReviews(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const existing = await db.select().from(schema.reviewDocs);
+  const bySlug = new Map(existing.map((r) => [r.slug, r]));
+  // Review 4 document carries the full per-item detail (why/benefit/falsifier
+  // for all 39 findings, plus flip notes) as an appendix, generated from the
+  // same seed rows the tracker lists, so document and rows cannot drift.
+  const appendix = [
+    "",
+    "APPENDIX — FULL PER-ITEM DETAIL (39 findings)",
+    ...SEED.filter((r) => r[0].startsWith("Review 4")).map((r) =>
+      `\n${r[2]} — ${r[3]} · ${r[4]} · evidence:${r[5]} (${r[0]} › ${r[1]})\nWhy: ${r[6]}\nBenefit: ${r[7] ?? ""}\n${r[8] ?? ""}`),
+    "",
+    "APPENDIX — FLIP NOTES ON EARLIER ROWS",
+    ...Object.entries(FLIP_NOTES).map(([k, v]) => `\n${k}: ${v}`),
+  ].join("\n");
+  let touched = 0;
+  for (const [i, doc] of REVIEWS.entries()) {
+    const body = doc.slug.startsWith("review-4") ? `${doc.body}\n${appendix}` : doc.body;
+    const cur = bySlug.get(doc.slug);
+    if (!cur) {
+      await db.insert(schema.reviewDocs).values({ ...doc, body, sort: i });
+      touched++;
+    } else if (cur.title !== doc.title || cur.date !== doc.date || cur.body !== body) {
+      await db.update(schema.reviewDocs)
+        .set({ title: doc.title, date: doc.date, body, sort: i, updatedAt: new Date() })
+        .where(eq(schema.reviewDocs.id, cur.id));
+      touched++;
+    }
+  }
+  return touched;
+}
+
+// Seed plan assignments/steps/ADS idempotently: one row per assigned item,
+// keyed by item code. Re-runs only rewrite rows whose plan version is stale;
+// tracker status/priority/notes are never touched. Items with no assignment
+// (user-added or renamed) surface in the U0 triage bucket in listPlan.
+async function ensurePlan(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  await ensureSeeded(ctx);
+  const items = await db.select().from(schema.reviewItems);
+  const existing = await db.select().from(schema.planAssignments);
+  const byCode = new Map(existing.map((r) => [r.itemCode, r]));
+  let touched = 0;
+  for (const item of items) {
+    const assignment = ASSIGNMENTS.get(item.component);
+    if (!assignment) continue;
+    const steps = JSON.stringify(stepsFor(item, assignment.update, assignment.category));
+    const ads = JSON.stringify(adsFor(item, assignment.update));
+    const cur = byCode.get(item.code);
+    if (!cur) {
+      await db.insert(schema.planAssignments).values({
+        itemCode: item.code, updateId: assignment.update.id,
+        category: assignment.category, steps, ads, planVersion: PLAN_VERSION,
+      });
+      touched++;
+    } else if (cur.planVersion < PLAN_VERSION || cur.updateId !== assignment.update.id
+      || cur.category !== assignment.category || cur.steps !== steps || cur.ads !== ads) {
+      await db.update(schema.planAssignments).set({
+        updateId: assignment.update.id, category: assignment.category,
+        steps, ads, planVersion: PLAN_VERSION, updatedAt: new Date(),
+      }).where(eq(schema.planAssignments.id, cur.id));
+      touched++;
+    }
+  }
+  return touched;
+}
+
+// --- History & outcomes (Analyze tab) -------------------------------------
+// Every status change from now on is logged with a timestamp. The first
+// listHistory call seeds an initial snapshot: one row per item at its
+// then-current status, source "initial-snapshot", so historical percentages
+// have an honest labelled baseline instead of invented past transitions.
+async function ensureHistory(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  await ensureSeeded(ctx);
+  const existing = await db.select({ id: schema.statusHistory.id }).from(schema.statusHistory).limit(1);
+  if (existing.length > 0) return 0;
+  const items = await db.select().from(schema.reviewItems)
+    .orderBy(asc(schema.reviewItems.sort), asc(schema.reviewItems.id));
+  const now = new Date();
+  const rows = items.map((i) => ({
+    itemCode: i.code, component: i.component, fromStatus: null,
+    toStatus: i.status as string, source: "initial-snapshot", createdAt: now,
+  }));
+  for (let k = 0; k < rows.length; k += 40) {
+    await db.insert(schema.statusHistory).values(rows.slice(k, k + 40));
+  }
+  return rows.length;
+}
+
+// Callers must ensureHistory() BEFORE mutating, so the initial snapshot
+// captures pre-change statuses.
+async function logStatus(ctx: Ctx, item: Row, from: string | null, to: string, source: string) {
+  await ctx.db<typeof schema>().insert(schema.statusHistory).values({
+    itemCode: item.code, component: item.component, fromStatus: from, toStatus: to, source,
+  });
+}
+
+const outcomeEnum = z.enum(["success", "failure", "blocked", "stalled", "in-progress"]);
+const historySchema = z.object({
+  id: z.number(), item_code: z.string(), component: z.string(),
+  from_status: z.string().nullable(), to_status: z.string(), source: z.string(),
+  created_at: z.string(),
+});
+const outcomeSchema = z.object({
+  id: z.number(), scope: z.enum(["item", "update"]), ref: z.string(), label: z.string(),
+  outcome: outcomeEnum, benefit: z.string(), issue: z.string(), note: z.string(),
+  created_at: z.string(), updated_at: z.string(),
+});
+type OutcomeRow = typeof schema.outcomeRecords.$inferSelect;
+const toOutcome = (r: OutcomeRow) => ({
+  id: r.id, scope: r.scope, ref: r.ref, label: r.label, outcome: r.outcome,
+  benefit: r.benefit, issue: r.issue, note: r.note,
+  created_at: r.createdAt.toISOString(), updated_at: r.updatedAt.toISOString(),
+});
+
+const adsSchema = z.object({
+  acceptance: z.array(z.string()),
+  falsifier: z.string(),
+  evidenceRequired: z.string(),
+  regressionGuard: z.string(),
+  statusRule: z.string(),
+});
+const planItemSchema = itemSchema.extend({
+  category: z.string(),
+  steps: z.array(z.string()),
+  ads: adsSchema,
+});
+const planUpdateSchema = z.object({
+  id: z.string(), order: z.number(), title: z.string(), summary: z.string(),
+  goal: z.string(), scopeIn: z.string(), scopeOut: z.string(),
+  dependencies: z.array(z.string()), risk: z.string(), passSize: z.string(),
+  items: z.array(planItemSchema),
+});
+
+export const Actions = {
+  listItems: defineAction({
+    description: "Lists every Agentacles review item with verdict, status, priority, evidence, why and benefit; seeds the review rows on first load.",
+    request: z.object({}),
+    response: z.object({ items: z.array(itemSchema) }),
+    async handler(ctx) {
+      await ensureSeeded(ctx);
+      const rows = await ctx.db<typeof schema>().select().from(schema.reviewItems)
+        .orderBy(asc(schema.reviewItems.sort), asc(schema.reviewItems.id));
+      return { items: rows.map(toItem) };
+    },
+  }),
+
+  seedItems: defineAction({
+    description: "Seeds/reconciles the Agentacles review rows (including the 39 Review 4 adversarial items and flip notes) and the 4 full-text review documents, preserving user status, priority and notes; returns rows inserted or corrected.",
+    request: z.object({}),
+    response: z.object({ seeded: z.number(), reviews: z.number(), plan: z.number(), history: z.number() }),
+    async handler(ctx) {
+      const seeded = await ensureSeeded(ctx, true);
+      const reviews = await ensureReviews(ctx);
+      const plan = await ensurePlan(ctx);
+      const history = await ensureHistory(ctx);
+      ctx.invalidateQueries();
+      return { seeded, reviews, plan, history };
+    },
+  }),
+
+  listReviews: defineAction({
+    description: "Lists the full-text review documents stored in the space (Reviews 1–4, titled and dated, untruncated); seeds them on first load.",
+    request: z.object({}),
+    response: z.object({
+      reviews: z.array(z.object({
+        id: z.number(), slug: z.string(), title: z.string(), date: z.string(), body: z.string(),
+        header: z.object({
+          approach: z.string(), outcome: z.string(),
+          significant: z.array(z.string()), findings: z.array(z.string()),
+        }).nullable(),
+      })),
+    }),
+    async handler(ctx) {
+      await ensureReviews(ctx);
+      const rows = await ctx.db<typeof schema>().select().from(schema.reviewDocs)
+        .orderBy(asc(schema.reviewDocs.sort), asc(schema.reviewDocs.id));
+      // Header findings for Reviews 2/4 are generated from the seed rows those
+      // reviews produced, so the all-findings list always matches the tracker.
+      const generatedFindings = (slug: string): string[] => {
+        if (slug.startsWith("review-2")) {
+          return SEED.filter((r) => !r[0].startsWith("Review 4"))
+            .map((r) => `${r[0]} › ${r[1]} — ${r[2]}: ${r[3]} (${r[4]}, evidence:${r[5]}). ${r[6]}`);
+        }
+        if (slug.startsWith("review-4")) {
+          return [
+            ...SEED.filter((r) => r[0].startsWith("Review 4"))
+              .map((r) => `${r[2]}: ${r[3]} (${r[4]}, evidence:${r[5]}). ${r[6]}`),
+            ...Object.entries(FLIP_NOTES).map(([k, v]) => `Flip — ${k}: ${v}`),
+          ];
+        }
+        return [];
+      };
+      return {
+        reviews: rows
+          .filter((r) => !r.slug.startsWith("__"))
+          .map((r) => {
+            const h = REVIEW_HEADERS[r.slug];
+            return {
+              id: r.id, slug: r.slug, title: r.title, date: r.date, body: r.body,
+              header: h ? {
+                approach: h.approach, outcome: h.outcome, significant: h.significant,
+                findings: h.findings.length ? h.findings : generatedFindings(r.slug),
+              } : null,
+            };
+          }),
+      };
+    },
+  }),
+
+  listPlan: defineAction({
+    description: "Returns the Plan roadmap: all tracker items grouped into 8 roughly even one-pass updates (plus a triage bucket for unassigned items), each item with category, atomically decomposed steps and ADS acceptance definitions; seeds assignments idempotently.",
+    request: z.object({}),
+    response: z.object({
+      updates: z.array(planUpdateSchema),
+      totals: z.object({ total: z.number(), assigned: z.number(), unassigned: z.number() }),
+    }),
+    async handler(ctx) {
+      await ensurePlan(ctx);
+      const db = ctx.db<typeof schema>();
+      const items = await db.select().from(schema.reviewItems)
+        .orderBy(asc(schema.reviewItems.sort), asc(schema.reviewItems.id));
+      const assignments = await db.select().from(schema.planAssignments);
+      const byCode = new Map(assignments.map((a) => [a.itemCode, a]));
+      const buckets = new Map<string, z.infer<typeof planItemSchema>[]>(
+        [...UPDATES, TRIAGE].map((u) => [u.id, []]),
+      );
+      let assigned = 0;
+      for (const item of items) {
+        const a = byCode.get(item.code);
+        const update: PlanUpdate = UPDATES.find((u) => u.id === a?.updateId) ?? TRIAGE;
+        if (a && update !== TRIAGE) assigned++;
+        const category = a?.category ?? "Unassigned — assign to an update before building";
+        let steps: string[] = [];
+        let ads: z.infer<typeof adsSchema> | null = null;
+        try {
+          steps = a ? (JSON.parse(a.steps) as string[]) : [];
+          ads = a ? (JSON.parse(a.ads) as z.infer<typeof adsSchema>) : null;
+        } catch { steps = []; ads = null; }
+        if (!steps.length) steps = stepsFor(item, update, category);
+        if (!ads) ads = adsFor(item, update);
+        buckets.get(update.id)?.push({ ...toItem(item), category, steps, ads });
+      }
+      const updates = [...UPDATES, TRIAGE]
+        .filter((u) => u.id !== TRIAGE.id || (buckets.get(u.id)?.length ?? 0) > 0)
+        .map((u) => ({
+          id: u.id, order: u.order, title: u.title, summary: u.summary, goal: u.goal,
+          scopeIn: u.scopeIn, scopeOut: u.scopeOut, dependencies: u.dependencies,
+          risk: u.risk, passSize: u.passSize, items: buckets.get(u.id) ?? [],
+        }));
+      return {
+        updates,
+        totals: { total: items.length, assigned, unassigned: items.length - assigned },
+      };
+    },
+  }),
+
+  updateItem: defineAction({
+    description: "Updates one review item's status, priority and/or notes; the change persists.",
+    request: z.object({
+      id: z.number().int().positive(),
+      status: status.optional(),
+      priority: priority.optional(),
+      notes: z.string().max(4000).optional(),
+    }),
+    response: z.object({ item: itemSchema }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await ensureHistory(ctx);
+      const [before] = await db.select().from(schema.reviewItems)
+        .where(eq(schema.reviewItems.id, args.id));
+      const patch: Partial<Row> = { updatedAt: new Date() };
+      if (args.status) patch.status = args.status;
+      if (args.priority) patch.priority = args.priority;
+      if (args.notes !== undefined) patch.notes = args.notes;
+      const [row] = await db.update(schema.reviewItems).set(patch)
+        .where(eq(schema.reviewItems.id, args.id)).returning();
+      if (!row) throw new Error(`No review item ${args.id}`);
+      if (before && args.status && before.status !== args.status) {
+        await logStatus(ctx, before, before.status, args.status, "status");
+      }
+      ctx.invalidateQueries();
+      return { item: toItem(row) };
+    },
+  }),
+
+  bulkStatus: defineAction({
+    description: "Sets the status of many review items at once (bulk approve/park/reject a filtered set).",
+    request: z.object({
+      ids: z.array(z.number().int().positive()).min(1).max(500),
+      status,
+    }),
+    response: z.object({ updated: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await ensureHistory(ctx);
+      const before = await db.select().from(schema.reviewItems)
+        .where(inArray(schema.reviewItems.id, args.ids));
+      const rows = await db.update(schema.reviewItems)
+        .set({ status: args.status, updatedAt: new Date() })
+        .where(inArray(schema.reviewItems.id, args.ids))
+        .returning({ id: schema.reviewItems.id });
+      for (const b of before) {
+        if (b.status !== args.status) await logStatus(ctx, b, b.status, args.status, "bulk");
+      }
+      ctx.invalidateQueries();
+      return { updated: rows.length };
+    },
+  }),
+
+  addItem: defineAction({
+    description: "Adds a new review item (page, subpage, component, verdict, why, benefit) at proposed status.",
+    request: z.object({
+      page: z.string().trim().min(1).max(60),
+      subpage: z.string().trim().min(1).max(60),
+      component: z.string().trim().min(1).max(200),
+      verdict,
+      priority: priority.default("P2"),
+      evidence: evidence.default("inference"),
+      why: z.string().trim().min(1).max(2000),
+      benefit: z.string().trim().min(1).max(2000),
+    }),
+    response: z.object({ item: itemSchema }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await ensureSeeded(ctx);
+      await ensureHistory(ctx);
+      const all = await db.select({ sort: schema.reviewItems.sort }).from(schema.reviewItems);
+      const sort = all.reduce((m, r) => Math.max(m, r.sort), -1) + 1;
+      const [row] = await db.insert(schema.reviewItems).values({
+        code: `NEW-${sort}`, page: args.page, subpage: args.subpage, component: args.component,
+        verdict: args.verdict, priority: args.priority, evidence: args.evidence,
+        why: args.why, benefit: args.benefit, sort,
+      }).returning();
+      if (!row) throw new Error("addItem: insert returned no rows");
+      await logStatus(ctx, row, null, row.status, "added");
+      ctx.invalidateQueries();
+      return { item: toItem(row) };
+    },
+  }),
+
+  deleteItem: defineAction({
+    description: "Deletes one review item by id.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ deleted: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await ensureHistory(ctx);
+      const [before] = await db.select().from(schema.reviewItems)
+        .where(eq(schema.reviewItems.id, args.id));
+      const rows = await db.delete(schema.reviewItems)
+        .where(eq(schema.reviewItems.id, args.id)).returning({ id: schema.reviewItems.id });
+      if (before && rows.length) await logStatus(ctx, before, before.status, "deleted", "deleted");
+      ctx.invalidateQueries();
+      return { deleted: rows.length };
+    },
+  }),
+
+  listHistory: defineAction({
+    description: "Lists the status-change history log (seeded with a labelled initial snapshot of every item) and all plan outcome records with follow-up benefits/issues, for the Analyze tab.",
+    request: z.object({}),
+    response: z.object({ history: z.array(historySchema), outcomes: z.array(outcomeSchema) }),
+    async handler(ctx) {
+      await ensureHistory(ctx);
+      const db = ctx.db<typeof schema>();
+      const history = await db.select().from(schema.statusHistory)
+        .orderBy(asc(schema.statusHistory.id));
+      const outcomes = await db.select().from(schema.outcomeRecords)
+        .orderBy(asc(schema.outcomeRecords.id));
+      return {
+        history: history.map((r) => ({
+          id: r.id, item_code: r.itemCode, component: r.component,
+          from_status: r.fromStatus, to_status: r.toStatus, source: r.source,
+          created_at: r.createdAt.toISOString(),
+        })),
+        outcomes: outcomes.map(toOutcome),
+      };
+    },
+  }),
+
+  addOutcome: defineAction({
+    description: "Records a plan outcome (success/failure/blocked/stalled/in-progress) for an update (U1–U8) or an item code, with follow-up benefit and issue fields.",
+    request: z.object({
+      scope: z.enum(["item", "update"]),
+      ref: z.string().trim().min(1).max(40),
+      label: z.string().trim().max(200).default(""),
+      outcome: outcomeEnum,
+      benefit: z.string().trim().max(2000).default(""),
+      issue: z.string().trim().max(2000).default(""),
+      note: z.string().trim().max(2000).default(""),
+    }),
+    response: z.object({ outcome: outcomeSchema }),
+    async handler(ctx, args) {
+      const [row] = await ctx.db<typeof schema>().insert(schema.outcomeRecords).values(args).returning();
+      if (!row) throw new Error("addOutcome: insert returned no rows");
+      ctx.invalidateQueries();
+      return { outcome: toOutcome(row) };
+    },
+  }),
+
+  updateOutcome: defineAction({
+    description: "Updates an outcome record's outcome, follow-up benefit, issue and/or note; the change persists.",
+    request: z.object({
+      id: z.number().int().positive(),
+      outcome: outcomeEnum.optional(),
+      benefit: z.string().trim().max(2000).optional(),
+      issue: z.string().trim().max(2000).optional(),
+      note: z.string().trim().max(2000).optional(),
+    }),
+    response: z.object({ outcome: outcomeSchema }),
+    async handler(ctx, args) {
+      const patch: Partial<OutcomeRow> = { updatedAt: new Date() };
+      if (args.outcome) patch.outcome = args.outcome;
+      if (args.benefit !== undefined) patch.benefit = args.benefit;
+      if (args.issue !== undefined) patch.issue = args.issue;
+      if (args.note !== undefined) patch.note = args.note;
+      const [row] = await ctx.db<typeof schema>().update(schema.outcomeRecords).set(patch)
+        .where(eq(schema.outcomeRecords.id, args.id)).returning();
+      if (!row) throw new Error(`No outcome record ${args.id}`);
+      ctx.invalidateQueries();
+      return { outcome: toOutcome(row) };
+    },
+  }),
+
+  deleteOutcome: defineAction({
+    description: "Deletes one outcome record by id.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ deleted: z.number() }),
+    async handler(ctx, args) {
+      const rows = await ctx.db<typeof schema>().delete(schema.outcomeRecords)
+        .where(eq(schema.outcomeRecords.id, args.id)).returning({ id: schema.outcomeRecords.id });
+      ctx.invalidateQueries();
+      return { deleted: rows.length };
+    },
+  }),
+} satisfies ActionsModule;
