@@ -69,6 +69,7 @@ export function App() {
   const [statusSel, setStatusSel] = useState<Set<Status>>(new Set());
   const [pageSel, setPageSel] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkStatus, setBulkStatus] = useState<Status>("approved");
   const [draftNotes, setDraftNotes] = useState<Record<number, string>>({});
@@ -159,61 +160,91 @@ export function App() {
   return (
     <div className="flex h-dvh-safe flex-col bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      <main className={`mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-1.5 pt-0 sm:px-3 ${tab === "tracker" && selected.size > 0 ? "pb-28" : "pb-6"}`}>
-        {/* Top menu, two rows at double height: count · tabs · ? / Type · Status · Page · search · export */}
-        <div className="relative">
-          <div className="relative z-30 flex h-[4.75rem] items-stretch gap-[3px]">
+      <main className={`mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-1.5 pt-0 sm:px-3 ${tab === "tracker" && (selectMode || selected.size > 0) ? "pb-28" : "pb-6"}`}>
+        {/* Clean separated header: summary + help strip, soft segmented tabs, context-aware toolbar */}
+        <div className="relative pt-1.5">
+          <div className="relative z-30 flex items-center gap-1.5 px-0.5">
             <button type="button" aria-expanded={countOpen}
               aria-label={`${items.length} review items, ${decided} decided. Tap for detailed breakdown`}
               onClick={() => setCountOpen(!countOpen)}
-              className="flex min-w-0 flex-[2.6] flex-col items-center justify-center rounded-b-lg rounded-t-none border border-[var(--border)] bg-[var(--surface)] px-1 py-2">
-              <span className="mono whitespace-nowrap text-[24px] font-bold leading-none">{items.length} <span className="text-[13px] font-normal text-[var(--dim)]">items</span></span>
-              <span className="mono whitespace-nowrap text-[12px] leading-tight text-[var(--dim)]">{pct}% decided {countOpen ? "▾" : "▸"}</span>
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-left">
+              <span className="flex items-baseline gap-1.5 min-w-0">
+                <span className="mono text-base font-bold leading-none">{items.length}</span>
+                <span className="mono text-xs text-[var(--dim)]">items</span>
+                <span className="mono text-xs text-[var(--dim)]">· {pct}% decided</span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--surface2)] sm:block" aria-hidden>
+                  <span className="block h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
+                </span>
+                <span className="mono text-xs text-[var(--dim)]">{countOpen ? "▴" : "▾"}</span>
+              </span>
             </button>
-            <nav aria-label="Sections" role="tablist"
-              className="flex min-w-0 flex-[7] items-stretch rounded-b-lg rounded-t-none border border-[var(--border)] bg-[var(--surface)] p-0.5 pt-0">
-              {([["reviews", "Input"], ["tracker", "Items"], ["plan", "Plan"], ["analyze", "Data"]] as const).map(([key, label]) => (
-                <button key={key} type="button" role="tab" aria-selected={tab === key} aria-label={`${label} tab`}
-                  onClick={() => setTab(key)}
-                  className={`mono min-w-0 flex-1 whitespace-nowrap rounded-b-md rounded-t-none px-0 py-2 text-[15px] tracking-tight ${tab === key ? "bg-[var(--accent)] font-bold text-[var(--on-accent)]" : "text-[var(--text)]"}`}>
-                  {label}
-                </button>
-              ))}
-            </nav>
             <button type="button" aria-label="Open help" aria-expanded={helpOpen}
               onClick={() => setHelpOpen(true)}
-              className="mono flex min-w-0 flex-1 items-center justify-center self-center rounded-b-full rounded-t-none border border-[var(--border)] bg-[var(--surface)] text-2xl font-bold"
-              style={{ height: "3.25rem" }}>?</button>
+              className="mono flex w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-lg font-bold text-[var(--text)]">?</button>
           </div>
-          <div className="relative z-30 mt-[3px] flex h-[4.75rem] items-stretch gap-[3px]">
-            <div className="flex min-w-0 flex-[3.4] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]" role="group" aria-label="Filters">
-              {([
-                ["type", "Type", verdictSel.size],
-                ["status", "Stat", statusSel.size],
-                ["page", "Page", pageSel.size],
-              ] as const).map(([key, label, active], idx) => (
-                <button key={key} type="button" aria-expanded={popout === key}
-                  aria-label={`${key === "status" ? "Status" : label} filters${active ? `, ${active} active` : ""}`}
-                  onClick={() => { setTab("tracker"); setPopout(popout === key ? null : key); }}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center px-0 py-2 ${idx > 0 ? "border-l border-[var(--border)]" : ""} ${popout === key ? "bg-[var(--accent)] font-bold text-[var(--on-accent)]" : ""}`}>
-                  <span className="mono whitespace-nowrap text-[15px] font-bold leading-tight tracking-tight">{label} ▾</span>
-                  {active > 0 && (
-                    <span aria-hidden className="mono absolute right-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--cut)] px-1 text-[11px] font-bold text-white">{active}</span>
-                  )}
+
+          <nav aria-label="Sections" role="tablist"
+            className="relative z-30 mt-1.5 grid grid-cols-4 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+            {([["reviews", "Input"], ["tracker", "Items"], ["plan", "Plan"], ["analyze", "Data"]] as const).map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} aria-label={`${label} tab`}
+                onClick={() => setTab(key)}
+                className={`mono min-w-0 whitespace-nowrap rounded-lg border px-1 py-2 text-[14px] tracking-tight transition-colors ${tab === key ? "border-[var(--tab-active-border)] bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)] shadow-sm" : "border-transparent text-[var(--dim)] hover:text-[var(--text)]"}`}>
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Context-aware toolbar: full filters on Items only; slim Search + Export strip on Input / Plan / Data */}
+          <div className="relative z-30 mt-1.5 flex items-stretch gap-1.5">
+            {tab === "tracker" ? (
+              <>
+                <div className="flex min-w-0 flex-1 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]" role="group" aria-label="Filters">
+                  {([
+                    ["type", "◆", "Type", verdictSel.size],
+                    ["status", "◐", "Stat", statusSel.size],
+                    ["page", "▤", "Page", pageSel.size],
+                  ] as const).map(([key, icon, label, active], idx) => (
+                    <button key={key} type="button" aria-expanded={popout === key}
+                      aria-label={`${key === "status" ? "Status" : label} filters${active ? `, ${active} active` : ""}`}
+                      onClick={() => setPopout(popout === key ? null : key)}
+                      className={`relative flex min-w-0 flex-1 items-center justify-center gap-1 px-1 py-1.5 ${idx > 0 ? "border-l border-[var(--border)]" : ""} ${popout === key ? "bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)]" : ""}`}>
+                      <span aria-hidden className="text-xs leading-none">{icon}</span>
+                      <span className="mono whitespace-nowrap text-xs leading-tight tracking-tight">{label}▾</span>
+                      {active > 0 && (
+                        <span aria-hidden className="mono flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--cut)] px-1 text-[10px] font-bold text-white">{active}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" aria-pressed={selectMode || selected.size > 0} aria-label="Toggle multi-select"
+                  onClick={() => {
+                    if (selectMode || selected.size > 0) { setSelectMode(false); setSelected(new Set()); }
+                    else setSelectMode(true);
+                  }}
+                  className={`mono flex shrink-0 items-center justify-center rounded-lg border px-2.5 text-xs ${selectMode || selected.size > 0 ? "border-[var(--tab-active-border)] bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)]" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`}>
+                  {selected.size > 0 ? `✓ ${selected.size}` : "Select"}
                 </button>
-              ))}
-            </div>
+              </>
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs text-[var(--dim)]">
+                <span className="mono truncate">
+                  {tab === "reviews" ? `${reviews.length} reviews` : tab === "plan" ? `8 updates · ${statusSel.size ? `${statusSel.size} status filter` : "all statuses"}` : `${items.length} items · live`}
+                </span>
+              </div>
+            )}
             <button type="button" aria-expanded={popout === "search"} aria-label="Search"
               onClick={() => setPopout(popout === "search" ? null : "search")}
-              className={`relative flex min-w-0 flex-1 items-center justify-center rounded-lg border text-3xl ${popout === "search" ? "border-[var(--accent)] bg-[var(--accent)] font-bold text-[var(--on-accent)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+              className={`relative flex w-11 shrink-0 items-center justify-center rounded-lg border text-lg ${popout === "search" ? "border-[var(--tab-active-border)] bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
               <span aria-hidden>⌕</span>
               {(tab === "tracker" ? search : tab === "plan" ? planSearch : tab === "analyze" ? analyzeSearch : reviewSearch) && (
-                <span aria-hidden className="absolute right-1 top-1 h-3.5 w-3.5 rounded-full bg-[var(--cut)]" />
+                <span aria-hidden className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[var(--cut)]" />
               )}
             </button>
             <button type="button" aria-expanded={popout === "export"} aria-label="Export"
               onClick={() => setPopout(popout === "export" ? null : "export")}
-              className={`flex min-w-0 flex-1 items-center justify-center rounded-lg border text-3xl ${popout === "export" ? "border-[var(--accent)] bg-[var(--accent)] font-bold text-[var(--on-accent)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+              className={`flex w-11 shrink-0 items-center justify-center rounded-lg border text-lg ${popout === "export" ? "border-[var(--tab-active-border)] bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
               <span aria-hidden>⤓</span>
             </button>
           </div>
@@ -336,34 +367,56 @@ export function App() {
         <div className="mt-1.5 px-1.5">
         {/* Compact detailed count card */}
         {countOpen && (
-          <section aria-label="Detailed counts" className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-2.5 text-xs shadow-sm">
-            <p>
-              <strong className="mono text-sm">{items.length} items</strong> · {pages.length} pages · {decided} decided ({pct}%) · {counts.s.proposed} proposed
-              <button type="button" className="mono float-right text-[var(--dim)]" aria-label="Collapse detailed counts"
+          <section aria-label="Detailed counts" className="mb-2 grid gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <p className="mono text-xs text-[var(--dim)]">
+                <strong className="text-sm text-[var(--text)]">{items.length} items</strong> · {pages.length} pages · {decided} decided ({pct}%) · {counts.s.proposed} proposed
+              </p>
+              <button type="button" className="mono rounded-md px-2 text-[var(--dim)]" aria-label="Collapse detailed counts"
                 onClick={() => setCountOpen(false)}>▴</button>
-            </p>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Decided progress">
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Decided progress">
               <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
             </div>
-            <p className="mono mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5">
-              {VERDICTS.map((v) => (
-                <span key={v}><span aria-hidden style={{ color: VCOLOR[v] }}>●</span>{v} <strong>{counts.v[v]}</strong></span>
-              ))}
-            </p>
-            <p className="mono mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[var(--dim)]">
-              {STATUSES.map((st) => <span key={st}>{st} <strong className="text-[var(--text)]">{counts.s[st]}</strong></span>)}
-            </p>
-            <p className="mono mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[var(--dim)]">
-              {pages.map((pg) => <span key={pg}>{pg} <strong className="text-[var(--text)]">{items.filter((i) => i.page === pg).length}</strong></span>)}
-            </p>
-            {qPlan.data && (
-              <p className="mono mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[var(--dim)]">
-                {qPlan.data.updates.map((u) => (
-                  <span key={u.id}>{u.id} <strong className="text-[var(--text)]">{u.items.length}</strong>
-                    {" "}({u.items.filter((i) => i.status === "done" || i.status === "verified").length} done)</span>
+            <div className="grid gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mono w-16 shrink-0 text-[11px] font-bold uppercase text-[var(--dim)]">Verdict</span>
+                {VERDICTS.map((v) => (
+                  <span key={v} className="mono inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)]/60 px-2 py-0.5 text-[11px]">
+                    <span aria-hidden style={{ color: VCOLOR[v] }}>●</span>{v} <strong>{counts.v[v]}</strong>
+                  </span>
                 ))}
-              </p>
-            )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mono w-16 shrink-0 text-[11px] font-bold uppercase text-[var(--dim)]">Status</span>
+                {STATUSES.map((st) => (
+                  <span key={st} className="mono inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)]/60 px-2 py-0.5 text-[11px] text-[var(--dim)]">
+                    {st} <strong className="text-[var(--text)]">{counts.s[st]}</strong>
+                  </span>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mono w-16 shrink-0 text-[11px] font-bold uppercase text-[var(--dim)]">Pages</span>
+                {pages.map((pg) => (
+                  <span key={pg} className="mono inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)]/60 px-2 py-0.5 text-[11px] text-[var(--dim)]">
+                    {pg} <strong className="text-[var(--text)]">{items.filter((i) => i.page === pg).length}</strong>
+                  </span>
+                ))}
+              </div>
+              {qPlan.data && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="mono w-16 shrink-0 text-[11px] font-bold uppercase text-[var(--dim)]">Plan</span>
+                  {qPlan.data.updates.map((u) => {
+                    const uDone = u.items.filter((i) => i.status === "done" || i.status === "verified").length;
+                    return (
+                      <span key={u.id} className="mono inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)]/60 px-2 py-0.5 text-[11px] text-[var(--dim)]">
+                        <strong className="text-[var(--text)]">{u.id}</strong> {uDone}/{u.items.length}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </section>
         )}
 
@@ -389,15 +442,15 @@ export function App() {
               <h3 className="mt-5 text-base font-bold">The four tabs</h3>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li><strong>Input</strong> — full text of all 4 reviews, each with a header (approach, overall outcome, most significant findings, paraphrased all-findings list) before the untruncated text.</li>
-                <li><strong>Items</strong> — all {items.length} items grouped by page. Tap an item to expand why/benefit/notes; set status per item, or tick checkboxes and use the selection bar that appears at the bottom.</li>
+                <li><strong>Items</strong> — all {items.length} items grouped by page. Tap an item to expand why/benefit/notes; set status per item, or tap Select, tick checkboxes and use the selection bar that appears at the bottom.</li>
                 <li><strong>Plan</strong> — the same items grouped into 8 roughly even updates, each sized as one large inference pass, with atomic steps and ADS (Acceptance Definitions) per item.</li>
                 <li><strong>Data</strong> — node map of all items (group by update/page/verdict/status, tap hubs/nodes, zoom/pan), graphs and percentages for every tab, historical status tracking from an initial snapshot, and plan outcome records (success/failure/blocked/stalled) with follow-up benefits and issues.</li>
               </ul>
 
               <h3 className="mt-5 text-base font-bold">Count card &amp; filters</h3>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
-                <li>Tap the count card (top left) for the detailed breakdown by type, status, page and plan update.</li>
-                <li>The top menu is two rows of double-height buttons: count card, Input/Items/Plan/Data tabs and this ? help on the first row; Type, Stat (status) and Page filters, search ⌕ and export ⤓ underneath.</li>
+                <li>Tap the summary strip (top) for the detailed breakdown by type, status, page and plan update; ? opens this help.</li>
+                <li>Under the Input/Items/Plan/Data tabs is a context toolbar: on Items it holds Type, Stat (status) and Page filters plus Select; on other tabs a slim context label. Search ⌕ and export ⤓ sit at its right on every tab.</li>
                 <li>Type and status filters are multi-select — tick several; nothing ticked means “all”. Red badges show how many are active. Page is multi-select too.</li>
                 <li>Search and export open popouts for the current tab. Tap anywhere outside a popout (or press Escape) to close it.</li>
               </ul>
@@ -444,7 +497,7 @@ export function App() {
           </div>
         )}
 
-        {tab === "plan" && <PlanTab search={planSearch} />}
+        {tab === "plan" && <PlanTab search={planSearch} statusSel={statusSel} setStatusSel={setStatusSel} />}
         {tab === "analyze" && <AnalyzeTab search={analyzeSearch} />}
 
         {tab === "reviews" && (
@@ -565,37 +618,42 @@ export function App() {
         )}
 
         {groups.map(([page, rows], gi) => (
-          <section key={page} aria-label={page} className={gi === 0 ? "" : "mt-5"}>
-            {gi > 0 && (
-              <h2 className="mono text-sm font-bold uppercase tracking-wide">
-                {page} <span className="font-normal text-[var(--dim)]">· {rows.length}</span>
-              </h2>
-            )}
-            <ul className={gi === 0 ? "grid gap-1.5" : "mt-2 grid gap-1.5"}>
+          <section key={page} aria-label={page} className={gi === 0 ? "mt-1" : "mt-5"}>
+            <h2 className="mono text-xs font-bold uppercase tracking-wide text-[var(--dim)]">
+              {page} <span className="font-normal">· {rows.length}</span>
+            </h2>
+            <ul className="mt-2 grid gap-1.5">
               {rows.map((i) => {
                 const open = openId === i.id;
+                const showCheckbox = selectMode || selected.size > 0;
                 return (
-                  <li key={i.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]"
-                    style={{ borderLeft: `4px solid ${VCOLOR[i.verdict]}` }}>
-                    <div className="flex items-stretch gap-1 p-2">
-                      <label className="flex items-center px-1" aria-label={`Select ${i.code} for bulk status`}>
-                        <input type="checkbox" className="h-5 w-5" checked={selected.has(i.id)}
-                          onChange={(e) => setSelected((prev) => {
-                            const n = new Set(prev);
-                            if (e.target.checked) n.add(i.id); else n.delete(i.id);
-                            return n;
-                          })} />
-                      </label>
+                  <li key={i.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+                    <div className="flex items-center gap-2 px-2.5 py-2">
+                      {showCheckbox && (
+                        <label className="flex items-center" aria-label={`Select ${i.code} for bulk status`}>
+                          <input type="checkbox" className="h-5 w-5" checked={selected.has(i.id)}
+                            onChange={(e) => setSelected((prev) => {
+                              const n = new Set(prev);
+                              if (e.target.checked) n.add(i.id); else n.delete(i.id);
+                              return n;
+                            })} />
+                        </label>
+                      )}
                       <button type="button" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${i.component}`}
                         className="min-w-0 flex-1 text-left" onClick={() => setOpenId(open ? null : i.id)}>
-                        <span className="block text-sm font-medium">{i.component}</span>
-                        <span className="mono block text-xs text-[var(--dim)]">
-                          {i.code} · {i.subpage} · <span style={{ color: VCOLOR[i.verdict] }}>{i.verdict}</span> · {i.priority} · {i.evidence} · {i.status}
+                        <span className="block text-sm font-medium leading-snug">{i.component}</span>
+                        <span className="mono mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--dim)]">
+                          <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: VCOLOR[i.verdict] }} />
+                          <span>{i.code}</span>
+                          <span>· {i.subpage}</span>
+                          <span style={{ color: VCOLOR[i.verdict] }}>{i.verdict}</span>
+                          <span>· {i.priority}</span>
+                          <span>· {i.evidence}</span>
                         </span>
                       </button>
                       <select aria-label={`Status for ${i.component}`} value={i.status}
                         onChange={(e) => update.mutate({ id: i.id, status: e.target.value as Status })}
-                        className="max-w-[34%] shrink-0 rounded border border-[var(--border)] bg-[var(--bg)] px-1 py-1 text-xs">
+                        className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-xs">
                         {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                       </select>
                     </div>
@@ -642,22 +700,22 @@ export function App() {
         </div>
       </main>
 
-      {/* Bulk bar: hidden until a selection exists */}
-      {tab === "tracker" && selected.size > 0 && (
+      {/* Bulk bar: hidden until select mode / a selection exists */}
+      {tab === "tracker" && (selectMode || selected.size > 0) && (
       <div className="fixed inset-x-0 bottom-0 border-t border-[var(--border)] bg-[var(--surface)] pb-safe">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-3 py-2">
           <span className="mono text-xs">{selected.size} selected</span>
           <button type="button" className={chip(false)} onClick={() => setSelected(new Set(filtered.map((i) => i.id)))}>
             Select filtered ({filtered.length})
           </button>
-          <button type="button" className={chip(false)} onClick={() => setSelected(new Set())}>Clear</button>
+          <button type="button" className={chip(false)} onClick={() => { setSelected(new Set()); setSelectMode(false); }}>Clear</button>
           <span className="flex-1" />
           <select aria-label="Bulk status" value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value as Status)}
             className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-sm">
             {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           <button type="button" disabled={selected.size === 0 || bulk.isPending}
-            onClick={() => { bulk.mutate({ ids: [...selected], status: bulkStatus }); setSelected(new Set()); }}
+            onClick={() => { bulk.mutate({ ids: [...selected], status: bulkStatus }); setSelected(new Set()); setSelectMode(false); }}
             className="rounded-[var(--radius)] bg-[var(--accent)] px-3 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-40">
             Apply to selected
           </button>

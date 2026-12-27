@@ -15,20 +15,22 @@
   --bg: #eef0f3; --surface: #ffffff; --surface2: #e3e7ec;
   --text: #141a21; --dim: #5b6a7a; --border: #ccd4dd;
   --accent: #141a21; --on-accent: #ffffff; --radius: 10px;
+  --tab-active-bg: #ffffff; --tab-active-border: #141a21; --tab-active-text: #141a21;
   --keep: #047857; --fix: #b45309; --demote: #6d28d9; --cut: #b91c1c; --merge: #0e7490;
   --space-surface: var(--surface); --space-surface-alt: var(--surface2);
   --space-muted: var(--dim); --space-border: var(--border); --space-accent: var(--accent);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1116; --surface: #171c24; --surface2: #1f2733;
+    --bg: #0e1116; --surface: #171c24; --surface2: #222a36;
     --text: #e8ecf1; --dim: #94a3b5; --border: #2a323f;
-    --accent: #e8ecf1; --on-accent: #141a21;
+    --accent: #60a5fa; --on-accent: #0b1220;
+    --tab-active-bg: #263040; --tab-active-border: #60a5fa; --tab-active-text: #f1f5f9;
     --keep: #34d399; --fix: #fbbf24; --demote: #a78bfa; --cut: #f87171; --merge: #22d3ee;
   }
 }
 @layer base {
-  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

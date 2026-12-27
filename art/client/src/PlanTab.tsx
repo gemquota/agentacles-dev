@@ -82,12 +82,19 @@ export function planMd(plan: Plan): string {
 const chip = (active: boolean) =>
   `mono rounded-full border px-3 py-1 text-xs ${active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] font-bold" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`;
 
-export function PlanTab({ search }: { search: string }) {
+export function PlanTab({
+  search,
+  statusSel,
+  setStatusSel,
+}: {
+  search: string;
+  statusSel: Set<Status>;
+  setStatusSel: (s: Set<Status>) => void;
+}) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["plan"], queryFn: () => api.listPlan({}) });
   const qHist = useQuery({ queryKey: ["history"], queryFn: () => api.listHistory({}) });
   const outcomes = qHist.data?.outcomes ?? [];
-  const [statusF, setStatusF] = useState<Status | "all">("all");
   const [openUpdates, setOpenUpdates] = useState<Set<string>>(new Set(["U1"]));
   const [openItems, setOpenItems] = useState<Set<number>>(new Set());
   const [notice, setNotice] = useState("");
@@ -105,14 +112,14 @@ export function PlanTab({ search }: { search: string }) {
   const plan = q.data;
   const needle = search.trim().toLowerCase();
   const match = (i: PlanItem) =>
-    (statusF === "all" || i.status === statusF) &&
+    (statusSel.size === 0 || statusSel.has(i.status)) &&
     (!needle || [i.code, i.component, i.category, i.page, i.subpage, i.verdict, i.priority, i.why]
       .join(" ").toLowerCase().includes(needle));
 
   const shown = useMemo(() => (plan?.updates ?? []).map((u) => ({
     ...u, shownItems: u.items.filter(match),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [plan, needle, statusF]);
+  })), [plan, needle, statusSel]);
 
   if (q.isPending) return <p className="py-10 text-center text-[var(--dim)]">Loading plan…</p>;
   if (q.error || !plan) {
@@ -136,19 +143,18 @@ export function PlanTab({ search }: { search: string }) {
           Every item appears exactly once with atomic steps + full ADS. Colour encodes verdict/status/outcome
           only — updates are neutral, so no colour here matches a review by relation.
         </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <button type="button" className={chip(false)} onClick={() => download("agentacles-plan.md", planMd(plan))}>
-            Export full plan .md
-          </button>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <button type="button" className={chip(false)}
             onClick={() => setOpenUpdates(new Set(plan.updates.map((u) => u.id)))}>Expand all updates</button>
           <button type="button" className={chip(false)} onClick={() => setOpenUpdates(new Set())}>Collapse all</button>
-        </div>
-        <div className="mt-2">
-          <select aria-label="Filter plan by status" value={statusF}
-            onChange={(e) => setStatusF(e.target.value as Status | "all")}
-            className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm">
-            <option value="all">Any status</option>
+          <select aria-label="Filter plan by status"
+            value={statusSel.size === 1 ? [...statusSel][0] : "all"}
+            onChange={(e) => {
+              const v = e.target.value;
+              setStatusSel(v === "all" ? new Set() : new Set([v as Status]));
+            }}
+            className="ml-auto rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-xs">
+            <option value="all">{statusSel.size > 1 ? `${statusSel.size} statuses` : "Any status"}</option>
             {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
           </select>
         </div>
@@ -177,7 +183,7 @@ export function PlanTab({ search }: { search: string }) {
                   </span>
                 </span>
               </button>
-              <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="img"
+              <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="img"
                 aria-label={`${u.id} verdict mix: ${VERDICTS.map((v) => `${v} ${u.items.filter((i) => i.verdict === v).length}`).join(", ")}`}>
                 {VERDICTS.map((v) => {
                   const n = u.items.filter((i) => i.verdict === v).length;
@@ -200,7 +206,7 @@ export function PlanTab({ search }: { search: string }) {
                   ))}
                 </p>
               )}
-              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar"
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar"
                 aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${u.id} progress`}>
                 <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
               </div>
@@ -213,7 +219,7 @@ export function PlanTab({ search }: { search: string }) {
 
       {/* Update detail */}
       {shown.map((u) => {
-        const open = openUpdates.has(u.id) || !!needle || statusF !== "all";
+        const open = openUpdates.has(u.id) || !!needle || statusSel.size > 0;
         if (!open) return null;
         const cats = [...new Set(u.shownItems.map((i) => i.category))];
         return (

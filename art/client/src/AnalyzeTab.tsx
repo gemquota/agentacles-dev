@@ -18,7 +18,7 @@ const VERDICTS = ["keep", "fix", "demote", "cut", "merge"] as const;
 const STATUSES = ["proposed", "approved", "building", "done", "verified", "rejected", "parked"] as const;
 const OUTCOMES: OutcomeKind[] = ["success", "failure", "blocked", "stalled", "in-progress"];
 const VHEX: Record<string, string> = {
-  keep: "#059669", fix: "#d97706", demote: "#7c3aed", cut: "#dc2626", merge: "#0891b2",
+  keep: "var(--keep)", fix: "var(--fix)", demote: "var(--demote)", cut: "var(--cut)", merge: "var(--merge)",
 };
 const SHEX: Record<string, string> = {
   proposed: "#64748b", approved: "#2563eb", building: "#d97706", done: "#0d9488",
@@ -197,20 +197,22 @@ export function AnalyzeTab({ search }: { search: string }) {
     const m = new Map<string, Item[]>();
     for (const i of items) m.set(keyOf(i), [...(m.get(keyOf(i)) ?? []), i]);
     const keys = [...m.keys()].sort();
-    const W = 860, H = 600;
-    const cols = Math.max(1, Math.ceil(Math.sqrt(keys.length * (W / H))));
+    const W = 860, H = 720;
+    const cols = Math.max(1, Math.ceil(Math.sqrt(keys.length * (W / (H - 80)))));
     const rows = Math.max(1, Math.ceil(keys.length / cols));
+    const cellW = W / cols;
+    const cellH = H / rows;
     return keys.map((k, idx) => {
-      const cx = ((idx % cols) + 0.5) * (W / cols);
-      const cy = (Math.floor(idx / cols) + 0.5) * (H / rows);
+      const cx = ((idx % cols) + 0.5) * cellW;
+      const cy = (Math.floor(idx / cols) + 0.5) * cellH - 22;
       const list = m.get(k) ?? [];
-      const maxR = Math.min(W / cols, H / rows) / 2 - 26;
+      const maxR = Math.min(cellW, cellH - 54) / 2 - 18;
       const nodes = list.map((item, n) => {
-        const r = maxR * Math.sqrt((n + 1) / Math.max(1, list.length)) * 0.94;
+        const r = maxR * Math.sqrt((n + 1) / Math.max(1, list.length)) * 0.92;
         const a = n * 2.399963;
         return { item, x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
       });
-      return { key: k, label: labelOf(k), short: shortOf(k), color: colorOf(k), cx, cy, nodes, count: list.length };
+      return { key: k, label: labelOf(k), short: shortOf(k), color: colorOf(k), cx, cy, maxR, nodes, count: list.length };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, groupBy, updateOf, updates]);
@@ -351,7 +353,7 @@ export function AnalyzeTab({ search }: { search: string }) {
           Fill = verdict, ring = status; hubs are neutral. Tap a hub to focus its cluster, tap a node for detail, drag to pan.
           {needle && ` Search “${search}” highlights ${items.filter(matches).length} node(s).`}
         </p>
-        <svg viewBox="0 0 860 600" className="mt-1 w-full touch-none select-none rounded-[var(--radius)] bg-[var(--bg)]"
+        <svg viewBox="0 0 860 720" className="mt-1 w-full touch-none select-none rounded-[var(--radius)] bg-[var(--bg)]"
           role="img" aria-label={`Node map of ${total} tracked items grouped by ${groupBy}`}
           onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: false }; }}
           onPointerMove={(e) => {
@@ -363,7 +365,7 @@ export function AnalyzeTab({ search }: { search: string }) {
           }}
           onPointerUp={() => { setTimeout(() => { drag.current = null; }, 0); }}
           onPointerLeave={() => { drag.current = null; }}>
-          <g transform={`translate(${430 + pan.x} ${300 + pan.y}) scale(${zoom}) translate(-430 -300)`}>
+          <g transform={`translate(${430 + pan.x} ${360 + pan.y}) scale(${zoom}) translate(-430 -360)`}>
             {clusters.map((c) => {
               const dim = (focus !== null && focus !== c.key);
               return (
@@ -391,10 +393,10 @@ export function AnalyzeTab({ search }: { search: string }) {
                   </circle>
                   <text x={c.cx} y={c.cy + 4} textAnchor="middle" fontSize={11} fontWeight="bold" fill="#fff"
                     style={{ pointerEvents: "none" }}>{c.count}</text>
-                  <text x={c.cx} y={c.cy + 34} textAnchor="middle" fontSize={15} fontWeight="bold"
+                  <text x={c.cx} y={c.cy + c.maxR + 16} textAnchor="middle" fontSize={14} fontWeight="bold"
                     fill="var(--text)" stroke="var(--bg)" strokeWidth={4} paintOrder="stroke"
                     style={{ pointerEvents: "none" }}>{c.short}</text>
-                  <text x={c.cx} y={c.cy + 50} textAnchor="middle" fontSize={11}
+                  <text x={c.cx} y={c.cy + c.maxR + 31} textAnchor="middle" fontSize={11}
                     fill="var(--dim)" stroke="var(--bg)" strokeWidth={3} paintOrder="stroke"
                     style={{ pointerEvents: "none" }}>{pct(c.count, total)}% of {total}</text>
                 </g>
@@ -402,11 +404,15 @@ export function AnalyzeTab({ search }: { search: string }) {
             })}
           </g>
         </svg>
-        <div className="mono mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-          <span className="text-[var(--dim)]">fill:</span>
-          {VERDICTS.map((v) => <span key={v}><span aria-hidden style={{ color: VHEX[v] }}>●</span>{v}</span>)}
-          <span className="text-[var(--dim)]">ring:</span>
-          {STATUSES.map((s) => <span key={s}><span aria-hidden style={{ color: SHEX[s] }}>◎</span>{s}</span>)}
+        <div className="mono mt-2 grid gap-1.5 rounded-[var(--radius)] bg-[var(--surface2)]/60 p-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="w-24 shrink-0 font-bold text-[var(--dim)]">Fill (verdict)</span>
+            {VERDICTS.map((v) => <span key={v} className="inline-flex items-center gap-1"><span aria-hidden style={{ color: VHEX[v] }}>●</span>{v}</span>)}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="w-24 shrink-0 font-bold text-[var(--dim)]">Ring (status)</span>
+            {STATUSES.map((s) => <span key={s} className="inline-flex items-center gap-1"><span aria-hidden style={{ color: SHEX[s] }}>◎</span>{s}</span>)}
+          </div>
         </div>
         {focusCluster && (
           <div className="mt-2 rounded-[var(--radius)] bg-[var(--surface2)] p-2.5 text-sm">

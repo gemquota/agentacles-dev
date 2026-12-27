@@ -59,3 +59,12 @@ disclosure, verdict/status colour dots). Emoji inside reviewed subject
 matter (canary/stable lane names, the couple reaction set) and the quoted
 full review texts are preserved as data. SEED_VERSION 3 + PLAN_VERSION 2
 reconcile live rows/assignments; status, priority and user notes untouched.
+
+UI polish patch (2026-12-28, user-supplied art-ui-polish patch, applied
+exactly; reverse-check clean except bulk bar also shows in select mode
+before first tick): viewport zoom re-enabled; header = summary strip +
+segmented tabs + context toolbar (filters+Select on Items only, shared
+status filter with Plan); count card pill rows; item rows dot+pill status,
+checkboxes gated by Select; node map 860x720, labels below clusters,
+verdict colours via theme vars, Fill/Ring legend panel; dark accent blue,
+tab-active tokens, 44px min touch height.
