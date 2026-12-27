@@ -165,8 +165,8 @@ export const spaceSettings = sqliteTable("space_settings", {
   toolsTitle: text("tools_title").notNull().default("Tools"),
   // The theme currently worn by the whole Space (both sides): its name
   // plus a snapshot of its colours as JSON, and the heading/body fonts.
-  // Therapy ignores all of this — its colours and fonts stay pinned.
-  themeName: text("theme_name").notNull().default("Gang & Nyx skin"),
+  // Reflection & escalation follows the worn theme (2026-12-27).
+  themeName: text("theme_name").notNull().default("Gang & Nyx skin dark"),
   themeData: text("theme_data"),
   headingFont: text("heading_font", {
     enum: ["caveat", "patrick", "playfair", "lora", "quicksand", "bebas"],
@@ -323,8 +323,8 @@ export const spaceLog = sqliteTable("space_log", {
 /* Bonus projects: made anytime, outside the individual turns, filed in
    the notice-board file/library. Same creative payload as a turn piece,
    but separate from turn pieces — filing one never moves the turn, and
-   its love-metre delta (scored at filing time, with the reason) is
-   stored on the row so the metre can be recomputed from history. */
+   its Resonance delta (scored at filing time, with the reason) is
+   stored on the row so Resonance can be recomputed from history. */
 export const bonusProjects = sqliteTable("bonus_projects", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   person: person("person").notNull(),
@@ -345,7 +345,7 @@ export const bonusProjects = sqliteTable("bonus_projects", {
   cardData: text("card_data"),
   collageData: text("collage_data"),
   bookData: text("book_data"),
-  // Love-metre points this bonus project scored (0 or more, capped and
+  // Resonance points this bonus project scored (0 or more, capped and
   // diminishing — see scoreBonusProject in actions.ts) and why, shown
   // to the maker and on the filed card.
   loveDelta: integer("love_delta").notNull().default(0),
@@ -357,8 +357,8 @@ export const bonusProjects = sqliteTable("bonus_projects", {
   frameDescriptions: text("frame_descriptions"),
 });
 
-/* Love-metre alert state (singleton): whether each alert is currently
-   "active" (already sent for this crossing, until the metre recovers
+/* Resonance alert state (singleton): whether each alert is currently
+   "active" (already sent for this crossing, until Resonance recovers
    past the hysteresis line) and when it last fired (cooldown). The
    thresholds themselves live only in server code and in the Log entry
    written when one fires — never in the UI. */
@@ -412,8 +412,8 @@ export const alarmDeliveries = sqliteTable("alarm_deliveries", {
 
 /* Sync drawer runs (the Sync log): one row per press of the multi-stage Sync button.
    Code-only sync via GitHub: base 💞🐦🚧 (gemquota/us, read-only)
-   -> dev 🦑🐙🐦 💞🦑🐙 (revolving-hearts-squid-octopus), snapshot
-   pushed to gemquota/agentacles-dev; pub 🦑🐙🧫
+   -> 🐦 Agentacles canary (dev; revolving-hearts-squid-octopus), snapshot
+   pushed to gemquota/agentacles-dev; 💎 Agentacles stable (pub)
    (gemquota/agentacles) is never touched by a sync, and this
    Space's data is never touched either. A run is only ever marked "synced" by
    confirmSync presenting the single-use token issued when the pull
@@ -561,7 +561,7 @@ export const entityVersions = sqliteTable("entity_versions", {
 });
 
 /* Contribution-evidence events: only verifiable duo events score
-   synergy — handover accepted without rework, partner unblocked
+   Resonance — handover accepted without rework, partner unblocked
    (their next artefact cites yours), adversarial-review catches
    that changed the artefact. Points are capped per event type in
    actions; verbosity and affection keywords score nothing. */
@@ -575,5 +575,28 @@ export const contributionEvents = sqliteTable("contribution_events", {
   points: integer("points").notNull().default(0),
   reason: text("reason").notNull().default(""),
   detail: text("detail"),
+  createdAt: stamp("created_at"),
+});
+
+/* Direct chat with Muse (Dayne, 2026-12-27): the footer Muse icon
+   opens each side's own thread with their own Muse (Gang side talks
+   to Gang, Nyx side to Nyx). A viewer message is recorded, dispatched
+   to that side's Muse via ctx.agent.spawnTask, and the reply comes
+   back through replyMuseChat presenting the single-use reply token.
+   Status on a viewer message: pending (dispatched, awaiting reply),
+   dispatch_failed (recorded but the task could not start — retryable,
+   never shown as delivered), replied. Muse rows carry status
+   "replied" and inReplyTo. Private per side: only ever returned to
+   the owning side, never logged, never inboxed, never synced. */
+export const museChatMessages = sqliteTable("muse_chat_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  person: person("person").notNull(),
+  role: text("role", { enum: ["me", "muse"] }).notNull(),
+  body: text("body").notNull(),
+  status: text("status", {
+    enum: ["pending", "dispatch_failed", "replied"],
+  }).notNull().default("pending"),
+  replyToken: text("reply_token"),
+  inReplyTo: integer("in_reply_to"),
   createdAt: stamp("created_at"),
 });

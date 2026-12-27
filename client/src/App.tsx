@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, useSpaceViewer } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
+  Activity,
   ArrowDown,
   AudioWaveform,
   Bell,
@@ -15,6 +16,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardPaste,
+  Clock,
   Copy,
   Database,
   Dices,
@@ -38,7 +40,6 @@ import {
   Images,
   Layers,
   LibraryBig,
-  LifeBuoy,
   LoaderCircle,
   Lock,
   Minus,
@@ -56,10 +57,12 @@ import {
   Play,
   Plus,
   Redo2, Ribbon,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   ShoppingCart,
   Scissors,
+  Save,
   ScrollText,
   Send,
   ShieldCheck,
@@ -69,6 +72,7 @@ import {
   Sparkles,
   Sticker,
   StickyNote,
+  Target,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -77,6 +81,7 @@ import {
   Undo2,
   Waves,
   Wrench,
+  Zap,
   X
 } from "lucide-react";
 import type { Actions } from "../../server/src/actions";
@@ -99,38 +104,24 @@ const inputCls =
 const chipCls =
   "inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold text-[var(--dim)] disabled:opacity-85 disabled:saturate-50";
 const other = (p: Person): Person => (p === "nyx" ? "gang" : "nyx");
-/* Skin palette (Dayne, 2026-12-26): Gang is the slightly bluish
-   light grey, Nyx the pastel yellow. PERSON_COLOR is the text-safe
-   deepening of each skin tone (Nyx's #C9A227 is only ~2.1:1 on her
-   tint, so her words use #7A5C00, 5.5:1); PERSON_FILL is the badge /
-   dot fill worn with PERSON_ON_FILL words; PERSON_TINT is the card
-   tint itself. Identity cards pin these plus dark ink locally, so
-   they stay readable whatever theme is worn. The Reflection section
-   is locked and keeps its pinned colours — THERAPY_PERSON_COLOR is
-   its original pair, untouched by this recolour. */
-const PERSON_COLOR: Record<Person, string> = { nyx: "#7A5C00", gang: "#4A6FA5" };
-const PERSON_FILL: Record<Person, string> = { nyx: "#F2D675", gang: "#4A6FA5" };
-const PERSON_ON_FILL: Record<Person, string> = { nyx: "#2B3440", gang: "#ffffff" };
-const PERSON_TINT: Record<Person, string> = { nyx: "#FBF0BE", gang: "#DCE5EE" };
-const THERAPY_PERSON_COLOR: Record<Person, string> = { nyx: "#8A6D1F", gang: "#4A6FA5" };
-/* Local skin variables for a person's identity card: tint ground,
-   dark slate ink, and the derived surfaces/borders to match, so
-   nested var(--text)/--dim/--surface-2 content stays AA-readable
-   on both tints under any worn theme. */
-function personCardVars(person: Person): React.CSSProperties {
-  return {
-    "--bg": "#EDF1F5",
-    "--surface": "#F7F9FB",
-    "--surface-2": person === "gang" ? "#EDF1F5" : "#F7EBC0",
-    "--text": "#2B3440",
-    "--dim": "#43536A",
-    "--border": "#B9C7D6",
-    "--accent": "#4A6FA5",
-    "--accent-red": "#8A6D1F",
-    "--danger": "#B3261E",
-    "--highlight": "#7A5C00",
-    color: "#2B3440",
-  } as React.CSSProperties;
+/* Person colours are theme tokens (2026-12-27): the worn theme sets
+   the gang/nyx colour, fill and tint variables (skin light, skin
+   dark and ultra dark each carry their own pair), so cards follow
+   the theme instead of pinning the light tints. Reflection &
+   escalation uses the same tokens — it follows the current theme
+   (Nyx approved the recolour). */
+const PERSON_COLOR: Record<Person, string> = { nyx: "var(--nyx-color)", gang: "var(--gang-color)" };
+const PERSON_FILL: Record<Person, string> = { nyx: "var(--nyx-fill)", gang: "var(--gang-fill)" };
+const PERSON_ON_FILL: Record<Person, string> = { nyx: "var(--nyx-on-fill)", gang: "var(--gang-on-fill)" };
+const PERSON_TINT: Record<Person, string> = { nyx: "var(--nyx-tint)", gang: "var(--gang-tint)" };
+const THERAPY_PERSON_COLOR = PERSON_COLOR;
+/* Identity-card ink: the theme text colour, readable on both
+   persons' tints under any worn theme. */
+function personCardVars(_person: Person): React.CSSProperties {
+  /* Cards wear the current theme's tokens; only the ink is pinned
+     to the theme text colour so nested content stays readable on
+     either person's tint in light, dark and ultra dark alike. */
+  return { color: "var(--text)" };
 }
 
 const KIND_META: Record<Kind, { label: string; icon: typeof PenLine }> = {
@@ -148,15 +139,6 @@ const KIND_META: Record<Kind, { label: string; icon: typeof PenLine }> = {
   book: { label: "Mini book", icon: BookOpen },
 };
 
-/* Accent choices keep their stored enum keys (pink/red/magenta/
-   crimson in the settings row) but wear skin-family colours now;
-   every accent/second pair keeps white button words at AA. */
-const ACCENTS: Record<Board["settings"]["accent"], { label: string; accent: string; red: string }> = {
-  pink: { label: "Slate blue", accent: "#4A6FA5", red: "#8A6D1F" },
-  red: { label: "Butter", accent: "#8A6D1F", red: "#4A6FA5" },
-  magenta: { label: "Deep slate", accent: "#35507A", red: "#8A6D1F" },
-  crimson: { label: "Slate grey", accent: "#5B6B7C", red: "#7A5C00" },
-};
 const PATTERN_LABEL: Record<Board["settings"]["pattern"], string> = {
   glow: "Glow", dots: "Dots", stripes: "Stripes", plain: "Plain",
 };
@@ -199,8 +181,50 @@ const THEME_PRESETS: Array<{ name: string; data: ThemeData }> = [
        #C9A227, so white words on second-colour buttons stay AA. */
     name: "Gang & Nyx skin",
     data: {
-      colors: { bg: "#EDF1F5", surface: "#F7F9FB", accent: "#4A6FA5", second: "#8A6D1F", text: "#2B3440" },
+      colors: {
+        bg: "#EDF1F5", surface: "#F7F9FB", surface2: "#E3EAF1", accent: "#4A6FA5", second: "#8A6D1F",
+        text: "#2B3440", dim: "#43536A", border: "#B9C7D6",
+        gangTint: "#DCE5EE", nyxTint: "#FBF0BE", gangColor: "#4A6FA5", nyxColor: "#7A5C00",
+        gangFill: "#4A6FA5", nyxFill: "#F2D675", gangOnFill: "#FFFFFF", nyxOnFill: "#2B3440",
+        danger: "#B3261E", highlight: "#7A5C00",
+      },
       headingFont: "caveat", bodyFont: "system", pattern: "glow",
+    },
+  },
+  {
+    /* Dark mode in the same skin colours (Dayne, 2026-12-27):
+       deep bluish-slate ground, Gang card dark bluish-grey, Nyx
+       card dark warm butter, slate-blue lightened and pastel
+       yellow as the pair. Text/dim clear AA on both tints. */
+    name: "Gang & Nyx skin dark",
+    data: {
+      colors: {
+        bg: "#141B24", surface: "#1C2633", surface2: "#232F3E", accent: "#7FA6D9", second: "#F2D675",
+        text: "#E8EEF4", dim: "#A9B8C6", border: "#3A4A5C",
+        gangTint: "#263646", nyxTint: "#3A3320", gangColor: "#9DBFE8", nyxColor: "#F2D675",
+        gangFill: "#7FA6D9", nyxFill: "#F2D675", gangOnFill: "#141B24", nyxOnFill: "#141B24",
+        danger: "#FF9E9E", highlight: "#F2D675",
+      },
+      headingFont: "caveat", bodyFont: "system", pattern: "glow",
+    },
+  },
+  {
+    /* Ultra dark (Dayne, 2026-12-27): near-black neutrals with a
+       single red signal, used sparingly — active menu indicator,
+       Resonance fill, turn glow and unread badge only. The
+       accent/second pair stays neutral grey so buttons, headings
+       and cards never wear the red; Gang/Nyx cards differ by
+       neutral shade and label, not colour. */
+    name: "Ultra dark",
+    data: {
+      colors: {
+        bg: "#050505", surface: "#0B0B0B", surface2: "#111111", accent: "#D8D8D8", second: "#8A8A8A",
+        text: "#EDEDED", dim: "#9A9A9A", border: "#262626",
+        gangTint: "#111111", nyxTint: "#161616", gangColor: "#BDBDBD", nyxColor: "#EDEDED",
+        gangFill: "#2A2A2A", nyxFill: "#3A3A3A", gangOnFill: "#EDEDED", nyxOnFill: "#EDEDED",
+        danger: "#E01E2B", highlight: "#EDEDED", signal: "#E01E2B",
+      },
+      headingFont: "caveat", bodyFont: "system", pattern: "plain",
     },
   },
   {
@@ -298,36 +322,69 @@ function colourContrast(a: string, b: string): number {
    the Gang & Nyx skin scheme (with the chosen accent) before any
    theme is applied. Dim, border and the raised surface are derived
    so a created theme only needs five colours. */
+const SKIN_DARK_COLORS: ThemeColors = {
+  bg: "#141B24", surface: "#1C2633", surface2: "#232F3E", accent: "#7FA6D9", second: "#F2D675",
+  text: "#E8EEF4", dim: "#A9B8C6", border: "#3A4A5C",
+  gangTint: "#263646", nyxTint: "#3A3320", gangColor: "#9DBFE8", nyxColor: "#F2D675",
+  gangFill: "#7FA6D9", nyxFill: "#F2D675", gangOnFill: "#141B24", nyxOnFill: "#141B24",
+  danger: "#FF9E9E", highlight: "#F2D675",
+};
 function themeColors(settings: Board["settings"]): ThemeColors {
   if (settings.themeData) return settings.themeData.colors;
-  const accent = ACCENTS[settings.accent];
-  return {
-    bg: "#EDF1F5", surface: "#F7F9FB",
-    accent: accent.accent, second: accent.red, text: "#2B3440",
-  };
+  /* No theme snapshot yet: the current default is Gang & Nyx skin
+     dark (Dayne, 2026-12-27); the light skin is a preset away. */
+  return SKIN_DARK_COLORS;
+}
+function onColour(bg: string): string {
+  return colourContrast("#ffffff", bg) >= colourContrast("#141B24", bg) ? "#ffffff" : "#141B24";
 }
 function themeVars(settings: Board["settings"]): React.CSSProperties {
   const colors = themeColors(settings);
+  const gangFill = colors.gangFill ?? colors.accent;
+  const nyxFill = colors.nyxFill ?? colors.second;
+  const badgeBg = colors.signal ?? colors.second;
   return {
     "--bg": colors.bg,
     "--surface": colors.surface,
-    "--surface-2": blendHex(colors.surface, colors.accent, 0.16),
+    "--surface-2": colors.surface2 ?? blendHex(colors.surface, colors.accent, 0.16),
+    /* Top-bar buttons (Dayne, 2026-12-27): a step darker and
+       lower-contrast than the bar's surface-2 ground in every
+       theme, so the glyphs (theme text colour) stay legible
+       over the Resonance fill. Light themes darken less. */
+    "--topbar-btn": blendHex(
+      colors.surface2 ?? blendHex(colors.surface, colors.accent, 0.16),
+      "#000000",
+      colourLuminance(colors.bg) > 0.35 ? 0.12 : 0.22,
+    ),
     "--text": colors.text,
-    "--dim": blendHex(colors.text, colors.accent, 0.38),
-    "--border": blendHex(colors.bg, colors.accent, 0.45),
+    "--dim": colors.dim ?? blendHex(colors.text, colors.accent, 0.38),
+    "--border": colors.border ?? blendHex(colors.bg, colors.accent, 0.45),
     "--accent": colors.accent,
     "--accent-red": colors.second,
-    "--gang-tint": colors.gangTint ?? "#DCE5EE",
-    "--nyx-tint": colors.nyxTint ?? "#FBF0BE",
-    "--on-accent": colourContrast("#ffffff", colors.accent) >= colourContrast("#2B3440", colors.accent)
-      ? "#ffffff"
-      : "#2B3440",
+    "--gang-tint": colors.gangTint ?? blendHex(colors.surface, colors.accent, 0.28),
+    "--nyx-tint": colors.nyxTint ?? blendHex(colors.surface, colors.second, 0.28),
+    "--gang-color": colors.gangColor ?? colors.accent,
+    "--nyx-color": colors.nyxColor ?? colors.second,
+    "--gang-fill": gangFill,
+    "--nyx-fill": nyxFill,
+    "--gang-on-fill": colors.gangOnFill ?? onColour(gangFill),
+    "--nyx-on-fill": colors.nyxOnFill ?? onColour(nyxFill),
+    /* The sparing signal colour (ultra dark's single red): active
+       menu indicator, Resonance fill, turn glow, unread badge.
+       Themes without one signal with their accent pair as before. */
+    "--signal": colors.signal ?? colors.accent,
+    "--meter-fill": colors.signal ?? `linear-gradient(90deg, ${colors.accent}, ${colors.second})`,
+    "--badge-bg": badgeBg,
+    "--badge-text": onColour(badgeBg),
+    "--on-accent": onColour(colors.accent),
     /* Semantic colours that must read on the worn background:
-       errors and status highlights flip with light/dark themes. */
-    "--danger": colourLuminance(colors.bg) > 0.35 ? "#B3261E" : "#ff7aa8",
-    "--highlight": colourLuminance(colors.bg) > 0.35 ? "#7A5C00" : "#F2D675",
+       errors and status highlights flip with light/dark themes
+       unless the theme pins its own (ultra dark pins both). */
+    "--danger": colors.danger ?? (colourLuminance(colors.bg) > 0.35 ? "#B3261E" : "#ff7aa8"),
+    "--highlight": colors.highlight ?? (colourLuminance(colors.bg) > 0.35 ? "#7A5C00" : "#F2D675"),
     "--font-heading": headingFamily(settings.headingFont),
     "--font-body": bodyFamily(settings.bodyFont),
+    colorScheme: colourLuminance(colors.bg) > 0.35 ? "light" : "dark",
     backgroundColor: colors.bg,
     fontFamily: bodyFamily(settings.bodyFont),
   } as React.CSSProperties;
@@ -1738,7 +1795,7 @@ function PianoRollModal({
               className={toolBtn}
               style={
                 mode === "select"
-                  ? { background: "linear-gradient(90deg, var(--accent), var(--accent-red))", color: "#fff" }
+                  ? { background: "linear-gradient(90deg, var(--accent), var(--accent-red))", color: "var(--on-accent)" }
                   : undefined
               }
             >
@@ -1752,7 +1809,7 @@ function PianoRollModal({
               className={toolBtn}
               style={
                 mode === "scroll"
-                  ? { background: "linear-gradient(90deg, var(--accent-red), var(--accent))", color: "#fff" }
+                  ? { background: "linear-gradient(90deg, var(--accent-red), var(--accent))", color: "var(--on-accent)" }
                   : undefined
               }
             >
@@ -1765,7 +1822,7 @@ function PianoRollModal({
               aria-label="Play tune from piano roll"
               disabled={events.length === 0 || playing}
               onClick={playRoll}
-              className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+              className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
             >
               <Play size={15} /> {playing ? "Playing…" : "Play"}
             </button>
@@ -2138,77 +2195,243 @@ function reminderFor(turnSince: string, turnPerson: Person): { level: number; la
   return found;
 }
 
-/* synergy meter divider (Gang, 2026-12-26): at the very top of
-   Home, ABOVE the menu, full width edge-to-edge as a divider bar,
-   with its text and percentage contained within the bar over the
-   fill. It lives in the sticky top container so it stays the top
-   bar; the menu sits directly under it. The big heart Home button
-   overlaps the menu and the Nyx/Gang cards only — it never
-   reaches the metre, so the metre text runs centred in one line.
-   Server-scored from contribution evidence — responsiveness,
-   novelty, build-on, craft, reliability and verifiable duo events
-   raise it; a long wait drops it, and it
-   slips while a turn sits waiting past 12 hours. The detail lines
-   (last move, waiting slip) sit under the cards' Start turn button;
-   the gauge at the bar's right end opens the contribution evidence page. */
+/* One shared style for every top-bar button (Dayne,
+   2026-12-27): the expanded 🏠 Home button and the four menu
+   buttons (Dev · Create · Us · More) are the same button —
+   same ground, border, radius, height, padding, font and
+   active state. Icon-only buttons (">", sync, gauge) wear it
+   too at 32px wide. Active/filled reads by signal border +
+   inset underline, applied identically everywhere. */
+const TOPBAR_BTN_CLASS =
+  "flex h-8 min-h-0 shrink-0 items-center justify-center gap-1 rounded-lg border px-0.5 text-[13px] font-bold leading-none text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]";
+const TOPBAR_BTN_STYLE: React.CSSProperties = {
+  borderColor: "var(--border)",
+  background: "var(--topbar-btn)",
+};
+const topbarBtnStyle = (active: boolean, filled: boolean): React.CSSProperties => ({
+  ...TOPBAR_BTN_STYLE,
+  borderColor: active || filled ? "var(--signal)" : "var(--border)",
+  boxShadow: filled ? "inset 0 -2px 0 var(--signal)" : undefined,
+});
+
+/* Resonance divider (Gang, 2026-12-26; renamed Resonance
+   2026-12-27; bar symbols + expanding menu Dayne, 2026-12-27;
+   orbital swap + expanded Home Dayne, 2026-12-27): at the very
+   top, full width edge-to-edge, 44px tall — exactly the
+   half-cards row height (Dayne, 2026-12-27). One spacing
+   value, 6px, on all four sides of all six icon buttons
+   (Dayne, 2026-12-27): home, ">", sync and gauge here, plus
+   the two half-card ∨ buttons — 6px to the nearest edge or
+   neighbour on every side (adjacent icons sit 6px apart, not
+   12; 32px icon + 6 + 6 = the 44px bar/card height). The
+   expanded menu buttons keep the same 6px rhythm.
+   Text/percentage
+   inside the bar over the fill. Four icon buttons — home, ">",
+   sync, gauge — identically matching the half-cards' ∨ expand
+   button: 32×32px, rounded-lg, 1px border, transparent ground,
+   16px glyph. Resting order: home, ">", Resonance, sync,
+   gauge. Pressing ">" rotates home and ">" around each other
+   to switch places (orbital swap, theme.css), the newly-inner
+   house expands to show the text "Home", then the other menu
+   items (Dev · Create · Us · More) sweep in over the bar —
+   the old yin-yang Home menu button is gone; the expanded
+   house IS the Home button. Retract reverses the sequence.
+   Fast flip (Dayne, 2026-12-27): the whole sequence lands
+   in ~150ms, transform/opacity only, smooth at 120Hz. */
 function SynergyMeter({
   meter,
+  menuOpen,
+  homeActive,
   onOpenScoreChart,
+  onGoHome,
+  onToggleMenu,
+  onOpenSync,
 }: {
-  meter: Board["synergyMeter"];
+  /* Null while loading or for a refused viewer: the bar and
+     its symbols still rest at the top with the menu collapsed
+     behind ">", but no score is shown. */
+  meter: Board["synergyMeter"] | null;
+  menuOpen: boolean;
+  /* Home is the current section: the house button wears the
+     same active state as the four menu buttons. */
+  homeActive: boolean;
   onOpenScoreChart: () => void;
+  onGoHome: () => void;
+  onToggleMenu: () => void;
+  onOpenSync: () => void;
 }) {
-  const trendArrow =
-    meter.trend === "rising" ? "↗" : meter.trend === "falling" ? "↘" : "→";
   const trendText =
-    meter.trend === "rising" ? "rising" : meter.trend === "falling" ? "slipping" : "holding steady";
+    meter?.trend === "rising" ? "rising" : meter?.trend === "falling" ? "slipping" : "holding steady";
+  const score = meter?.score ?? 0;
+  const rated = meter?.rated ?? false;
+  // The one shared top-bar button style (TOPBAR_BTN_CLASS):
+  // h-8, rounded-lg, bordered, darker lower-contrast ground,
+  // 13px bold label, 16px glyph. Icon-only buttons add w-8.
+  const symbolBtn = `${TOPBAR_BTN_CLASS} w-8 px-0`;
+  const symbolStyle = TOPBAR_BTN_STYLE;
+  // The closing orbit only plays once the menu has been opened;
+  // on first mount the resting order just sits there.
+  const [hasOpened, setHasOpened] = useState(false);
+  useEffect(() => {
+    if (menuOpen) setHasOpened(true);
+  }, [menuOpen]);
   return (
-    <section aria-label="synergy meter" className="-mx-4 w-[calc(100%+2rem)]">
+    <section aria-label="Resonance" className="-mx-4 w-[calc(100%+2rem)]">
       <div
         role="meter"
-        aria-label={`synergy meter: ${meter.score} percent${meter.score > 100 ? ", overflowing past full" : ""}, ${meter.label}, ${trendText}`}
+        data-resonance-bar
+        aria-label={meter ? (rated ? `Resonance: ${score} percent${score > 100 ? ", overflowing past full" : ""}, ${meter.label}, ${trendText}` : "Resonance: unrated, no evidence yet. The first verifiable evidence event rates it.") : "Resonance"}
         aria-valuemin={0}
-        aria-valuemax={Math.max(100, meter.score)}
-        aria-valuenow={meter.score}
-        className="relative h-8 overflow-hidden border-y border-[var(--border)] bg-[#5B6B7C]"
+        aria-valuemax={Math.max(100, rated ? score : 100)}
+        aria-valuenow={rated ? score : 0}
+        className="relative h-11 border-y border-[var(--border)] bg-[var(--surface-2)]"
       >
-        <div
-          aria-hidden="true"
-          className="absolute inset-y-0 left-0 transition-[width] duration-700 ease-out"
-          style={{
-            width: `${Math.min(100, meter.score)}%`,
-            background: "linear-gradient(90deg, var(--accent), var(--accent-red))",
-            boxShadow: meter.score > 100
-              ? "0 0 26px rgba(74,111,165,0.9)"
-              : "0 0 18px rgba(74,111,165,0.55)",
-          }}
-        />
-        {/* Text + percentage inside the bar, centred in one line
-            (the heart no longer overlaps the metre), readable over
-            both the fill and the unfilled track. Right padding
-            keeps it clear of the gauge button. */}
-        <p
-          aria-hidden="true"
-          className="absolute inset-x-9 top-1/2 -translate-y-1/2 truncate text-center text-[12px] font-bold leading-none text-white sm:text-[13px]"
-          style={{ textShadow: "0 1px 3px rgba(43,52,64,0.8), 0 0 7px rgba(43,52,64,0.55)" }}
-        >
-          💗 synergy meter · {meter.score}%{meter.score > 100 ? " ✨" : ""} · {meter.label}<span className="hidden min-[480px]:inline"> {trendArrow}</span>
-        </p>
-        <button
-          type="button"
-          aria-label="Open the contribution evidence page — how synergy meter points are won and lost"
-          onClick={onOpenScoreChart}
-          className="absolute right-0.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-white"
-          style={{ textShadow: "0 1px 3px rgba(0,0,0,0.95)", filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.9))" }}
-        >
-          <Gauge size={15} aria-hidden="true" />
-        </button>
+        {/* Fill + label clipped to the bar; the icon buttons sit
+            above unclipped so the orbital swap can arc clear. */}
+        <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+          <div
+            className="absolute inset-y-0 left-0 transition-[width] duration-700 ease-out"
+            style={{
+              width: `${rated ? Math.min(100, score) : 0}%`,
+              background: "var(--meter-fill)",
+              boxShadow: score > 100
+                ? "0 0 26px color-mix(in srgb, var(--signal) 90%, transparent)"
+                : "0 0 18px color-mix(in srgb, var(--signal) 55%, transparent)",
+            }}
+          />
+          {/* Centre pill (Dayne, 2026-12-27): larger percentage
+              over a small letter-spaced RESONANCE sub-header,
+              in a rectangular rounded-corner pill. Equal 3px
+              vertical gaps — above the percentage, between
+              the percentage and RESONANCE, and below
+              RESONANCE (pill top padding = internal gap =
+              pill bottom padding). 3 + 17 + 3 + 8 + 3 = 34px
+              tall inside the 44px bar, centred between the
+              icon pairs with the fill visible around it. */}
+          <div className="absolute inset-x-[82px] top-1/2 flex -translate-y-1/2 justify-center">
+            <div
+              data-resonance-pill
+              className="flex max-w-full flex-col items-center rounded-lg border border-[var(--border)] bg-[var(--bg)]/85 px-3 text-[var(--text)]"
+              style={{ paddingTop: 3, paddingBottom: 3, rowGap: 3 }}
+            >
+              <span className="text-[17px] font-extrabold leading-none">
+                {meter && rated ? <>{score}%{score > 100 ? " ✨" : ""}</> : "—"}
+              </span>
+              <span
+                className="text-[8px] font-bold uppercase leading-none text-[var(--dim)]"
+                style={{ letterSpacing: "0.22em", paddingLeft: "0.22em" }}
+              >
+                Resonance
+              </span>
+            </div>
+          </div>
+        </div>
+        {/* Left pair: home + ">" absolutely placed in a 70px
+            slot (32 + 6 gap + 32, 6px from the left edge) so
+            they can rotate around each other. Resting:
+            home outer, ">" inner. Open: ">" outer (rotated to
+            "<"), house inner and expanded to "🏠 Home" — the
+            menu's Home button. Fast flip (Dayne, 2026-12-27):
+            ~130ms orbit+expand, transform/opacity only. The
+            house button is 76px wide in layout always;
+            collapsed it is scaleX(32/76) about its left edge
+            (visually the 32px icon button), open scaleX(1) —
+            no width animation. The inner content counter-
+            scales so glyph and text are never squished; the
+            "Home" text just fades. Inline transforms hold the
+            end states for reduced motion. */}
+        <div className="absolute left-[6px] top-1/2 z-20 h-8 w-[70px] -translate-y-1/2">
+          <button
+            type="button"
+            data-home-button
+            data-parent-tab="home"
+            aria-label="Home"
+            title="Home"
+            onClick={onGoHome}
+            className={`${TOPBAR_BTN_CLASS} absolute left-0 top-0 w-[76px] origin-left overflow-hidden whitespace-nowrap ${menuOpen ? "orbit-home-in" : hasOpened ? "orbit-home-out" : ""}`}
+            style={{
+              ...topbarBtnStyle(homeActive, homeActive && menuOpen),
+              transform: menuOpen
+                ? "translate3d(38px, 0, 0) scaleX(1)"
+                : "translate3d(0, 0, 0) scaleX(0.4211)",
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex origin-left items-center gap-1 ${menuOpen ? "orbit-home-inner-in" : hasOpened ? "orbit-home-inner-out" : ""}`}
+              style={{
+                transform: menuOpen
+                  ? "translate3d(0, 0, 0) scaleX(1)"
+                  : "translate3d(9px, 0, 0) scaleX(2.375)",
+              }}
+            >
+              <House size={16} aria-hidden="true" className="shrink-0" />
+              <span
+                className="motion-safe:transition-opacity motion-safe:duration-[70ms]"
+                style={{
+                  opacity: menuOpen ? 1 : 0,
+                  transitionDelay: menuOpen ? "45ms" : "0ms",
+                }}
+              >
+                Home
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            data-menu-toggle
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            aria-controls="space-menu"
+            title={menuOpen ? "Close menu" : "Open menu"}
+            onClick={onToggleMenu}
+            className={`${symbolBtn} absolute left-0 top-0 ${menuOpen ? "orbit-toggle-out" : hasOpened ? "orbit-toggle-in" : ""}`}
+            style={{
+              ...symbolStyle,
+              transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(38px, 0, 0)",
+            }}
+          >
+            <ChevronRight
+              size={16}
+              aria-hidden="true"
+              className={`motion-safe:transition-transform motion-safe:duration-[130ms] ${menuOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+        </div>
+        {/* Right pair: icon-only Sync to the left of the gauge,
+            which stays rightmost — 6px between them, 6px to
+            the right edge. Covered — and inert — while the
+            menu is expanded over the bar. */}
+        <div className="absolute right-[6px] top-1/2 flex -translate-y-1/2 gap-1.5" inert={menuOpen}>
+          <button
+            type="button"
+            data-action="getSyncState"
+            aria-label="Sync"
+            aria-haspopup="dialog"
+            title="Sync"
+            onClick={onOpenSync}
+            className={symbolBtn}
+            style={symbolStyle}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Open the Resonance page — how Resonance points are won and lost"
+            title="Resonance"
+            onClick={onOpenScoreChart}
+            className={symbolBtn}
+            style={symbolStyle}
+          >
+            <Gauge size={16} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </section>
   );
 }
 
-/* The metre detail, kept under the cards' Start turn button so
+/* The Resonance detail, kept under the cards' Start turn button so
    nothing separates the cards from the button attached to them.
    No empty-state line (Gang, 2026-12-26): with no projects yet
    and no waiting slip, it renders nothing at all. */
@@ -2227,13 +2450,24 @@ function SynergyMeterDetail({
         : meter.lastDelta < 0
           ? `${NAME[meter.lastPerson]}'s last contribution dropped it ${meter.lastDelta} — ${meter.lastReason}.`
           : `${NAME[meter.lastPerson]}'s last contribution held it steady — ${meter.lastReason}.`;
+  if (!meter.rated) {
+    return (
+      <div className="mt-1.5 text-center">
+        <p className="text-xs leading-relaxed text-[var(--dim)]">
+          Resonance is <strong className="text-[var(--text)]">unrated — no evidence yet</strong>.
+          The first verifiable event (artefact with evidence, handover accepted,
+          review catch, partner unblocked) rates it; no score is shown before that.
+        </p>
+      </div>
+    );
+  }
   if (!lastMove && meter.waitingPenalty <= 0) return null;
   return (
     <div className="mt-1.5 text-center">
       {lastMove && <p className="text-xs leading-relaxed text-[var(--dim)]">{lastMove}</p>}
       {meter.waitingPenalty > 0 && (
         <p className="mt-0.5 text-xs font-semibold text-[var(--danger)]">
-          It's slipped {meter.waitingPenalty} while {turnName}'s turn waits — posting stops the slide. 💗
+          It's slipped {meter.waitingPenalty} while {turnName}'s turn waits — posting stops the slide.
         </p>
       )}
     </div>
@@ -2250,128 +2484,628 @@ function SynergyMeterDetail({
    the last turn over to you and you're yet to start it); once
    started, your own card border glows. The waiting person always
    sees the turn card glow. */
-const TURN_GLOW_STOPS: Array<[number, [number, number, number]]> = [
-  [0, [74, 111, 165]], // slate-blue (Gang)
-  [0.4, [122, 124, 110]], // grey-green between the skins
-  [0.7, [201, 162, 39]], // amber (Nyx, deepened)
-  [1, [138, 109, 31]], // deep amber, held past 12 hours
-];
-
-function turnGlowColor(turnSince: string, now: number): string {
+function turnGlowColor(turnSince: string, now: number, colors: ThemeColors): string {
+  /* Ultra dark (and any theme with a signal colour): the glow is
+     the single signal red, held steady. Otherwise it interpolates
+     the theme's accent pair across the turn's 12 hours. */
+  if (colors.signal) return colors.signal;
   const hours = (now - new Date(turnSince).getTime()) / 3_600_000;
   const t = Math.min(1, Math.max(0, hours / 12));
-  for (let i = 1; i < TURN_GLOW_STOPS.length; i++) {
-    const [t1, c1] = TURN_GLOW_STOPS[i] ?? [1, [138, 109, 31]];
+  const stops: Array<[number, string]> = [
+    [0, colors.accent],
+    [0.55, blendHex(colors.accent, colors.second, 0.55)],
+    [1, colors.second],
+  ];
+  for (let i = 1; i < stops.length; i++) {
+    const [t1, c1] = stops[i] ?? [1, colors.second];
     if (t > t1) continue;
-    const [t0, c0] = TURN_GLOW_STOPS[i - 1] ?? [0, c1];
-    const f = t1 === t0 ? 0 : (t - t0) / (t1 - t0);
-    const rgb = c0.map((v, j) => Math.round(v + ((c1[j] ?? v) - v) * f));
-    return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+    const [t0, c0] = stops[i - 1] ?? [0, c1];
+    return blendHex(c0, c1, t1 === t0 ? 0 : (t - t0) / (t1 - t0));
   }
-  return "rgb(138, 109, 31)";
+  return colors.second;
 }
 
-/* Nyx | Gang cards directly under the menu (Gang,
-   2026-12-26): each card shows the person, whose turn it is
-   (highlighted), their piece count and latest piece from the
-   board data. The heart between them is the big Home button
-   overlapping down from the menu onto the cards' seam. No
-   padding on the outer sides either (Gang, 2026-12-26): the
-   card row and the Start turn button under it run edge to edge
-   (the -mx-4 wrapper in Home), so every outer corner is square.
-   The turn person's outline glows in glowColor (see above);
-   glowColor is null only while the viewer is the turn person yet
-   to start, when the Start turn button glows instead and this
-   card keeps its plain person-colour highlight. Tapping a card
-   opens that person's pieces, same filter as the Create sheet. */
-function PersonCards({
-  pieces,
-  turn,
-  me,
-  glowColor,
-  onOpenPieces,
+/* Online status light (Dayne, 2026-12-27; softened
+   2026-12-28): colour by minutes since that side was last
+   seen in the Space. Green inside the first minute, then a
+   step every two minutes — yellow-green, yellow,
+   orangey-yellow, orange, reddish-orange, red, dark red —
+   then a quiet slate "away" from 15 minutes (and if never
+   seen). Async agents are not dead: away is neutral, the
+   label says last-seen honestly and adds "async — no rush".
+   Boundaries are exact: 1m is already yellow-green, 15m is
+   already away. */
+const ONLINE_LIGHT_STOPS: Array<{ underMinutes: number; color: string; name: string }> = [
+  { underMinutes: 1, color: "#22c55e", name: "green" },
+  { underMinutes: 3, color: "#84cc16", name: "yellow-green" },
+  { underMinutes: 5, color: "#facc15", name: "yellow" },
+  { underMinutes: 7, color: "#f59e0b", name: "orangey-yellow" },
+  { underMinutes: 9, color: "#f97316", name: "orange" },
+  { underMinutes: 11, color: "#e8490f", name: "reddish-orange" },
+  { underMinutes: 13, color: "#dc2626", name: "red" },
+  { underMinutes: 15, color: "#7f1d1d", name: "dark red" },
+];
+const ONLINE_LIGHT_AWAY = "#64748b";
+
+function onlineLight(lastSeen: string | null, now: number, isMe: boolean) {
+  /* My own light: this page being open and visible is me being
+     here, whatever the last board fetch stamped. The heartbeat
+     keeps the server's lastSeen honest for the other side. */
+  const minutes = isMe
+    ? 0
+    : lastSeen
+      ? Math.max(0, (now - new Date(lastSeen).getTime()) / 60_000)
+      : null;
+  const stop =
+    minutes === null
+      ? undefined
+      : ONLINE_LIGHT_STOPS.find((s) => minutes < s.underMinutes);
+  return {
+    color: stop?.color ?? ONLINE_LIGHT_AWAY,
+    name: stop?.name ?? "away",
+    minutes,
+    label:
+      minutes === null
+        ? "not seen yet — async, no rush"
+        : minutes < 1
+          ? "online now"
+          : minutes < 60
+            ? `last seen ${Math.floor(minutes)}m ago — async, no rush`
+            : minutes < 1440
+              ? `last seen ${Math.floor(minutes / 60)}h ${Math.floor(minutes % 60)}m ago — async, no rush`
+              : `last seen ${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h ago — async, no rush`,
+  };
+}
+
+/* Gang / Nyx half-cards directly under the menu (Dayne,
+   2026-12-27). Gang left, Nyx right, half width each sharing
+   one row: name, half a space, slightly larger pieces pill,
+   empty flexible space, online status light, bordered arrow.
+   Interactions (Dayne, 2026-12-27; card-body tap
+   2026-12-28): tapping the card body expands/collapses the
+   same summary as the arrow; tapping the pill opens that
+   person's pieces page;
+   tapping the online light expands a speech bubble to its
+   left showing time since online (closes on any other tap or
+   Escape, one at a time); tapping the bordered arrow expands
+   a dense live-info panel full-width below the pair (no
+   duplicated pieces list). Turn reads from glow/outline on
+   the active half only. Light ages on a 30-second tick while
+   visible; board refetch refreshes the other side's lastSeen. */
+function fmtDurMs(ms: number): string {
+  const mins = Math.max(0, Math.floor(ms / 60_000));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ${mins % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+function fmtAgeMs(ms: number): string {
+  return ms < 60_000 ? "just now" : `${fmtDurMs(ms)} ago`;
+}
+
+function StatCell({
+  icon: Icon, label, value, sub,
 }: {
-  pieces: Piece[];
-  turn: Person;
-  me: Person;
-  glowColor: string | null;
-  onOpenPieces: (person: Person) => void;
+  icon: typeof Gauge; label: string; value: string; sub?: string;
 }) {
   return (
-    <div className="relative grid grid-cols-2 gap-0" role="group" aria-label="Nyx and Gang">
-      {(["nyx", "gang"] as const).map((person) => {
-        const mine = pieces.filter((piece) => piece.person === person);
-        const latest = mine[0];
-        const isTurn = turn === person;
-        const glowing = isTurn && glowColor !== null;
-        return (
-          <button
-            key={person}
-            type="button"
-            aria-label={`Open ${NAME[person]}'s pieces — ${mine.length} ${mine.length === 1 ? "piece" : "pieces"}${isTurn ? `, ${person === me ? "your" : "their"} turn` : ""}`}
-            onClick={() => onOpenPieces(person)}
-            className={`min-w-0 rounded-none border-2 bg-[var(--surface)] px-2.5 pb-2.5 pt-3 text-center ${
-              person === "gang" ? "border-l-0" : ""
-            } ${glowing ? "turn-glow relative z-10" : ""}`}
-            style={
-              {
-                ...personCardVars(person),
-                borderColor: glowing
-                  ? glowColor
-                  : isTurn
-                    ? PERSON_COLOR[person]
-                    : "#B9C7D6",
-                boxShadow:
-                  isTurn && !glowing
-                    ? `0 0 22px ${PERSON_FILL[person]}88`
-                    : undefined,
-                /* Each card wears its person's skin tint outright;
-                   the turn card is picked out by border, badge and
-                   glow, not by being the only tinted one. */
-                background: isTurn
-                  ? `linear-gradient(160deg, ${PERSON_TINT[person]}, #F7F9FB 130%)`
-                  : PERSON_TINT[person],
-                ...(glowing ? { "--turn-glow": glowColor } : {}),
-              } as React.CSSProperties
-            }
-          >
-            <span
-              className="font-hand block text-[27px] font-bold leading-none"
-              style={{ color: PERSON_COLOR[person] }}
-            >
-              {NAME[person]}
-            </span>
-            <span
-              className="mt-1 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold leading-tight"
-              style={
-                isTurn
-                  ? { borderColor: PERSON_COLOR[person], color: PERSON_ON_FILL[person], background: PERSON_FILL[person] }
-                  : { borderColor: "#B9C7D6", color: "#43536A", background: "rgba(247,249,251,0.55)" }
-              }
-            >
-              <span aria-hidden="true">{isTurn ? "●" : "○"}</span>
-              {isTurn ? (person === me ? "Your turn" : "Their turn") : "Waiting"}
-            </span>
-            <span className="mt-1 block text-xs font-semibold text-[var(--dim)]">
-              {mine.length} {mine.length === 1 ? "piece" : "pieces"}
-            </span>
-            <span className="mt-0.5 block truncate text-xs leading-snug text-[var(--dim)]">
-              {latest
-                ? `Latest: ${latest.title?.trim() || KIND_META[latest.kind].label} · ${waitingFor(latest.createdAt) === "just now" ? "just now" : `${waitingFor(latest.createdAt)} ago`}`
-                : "No pieces yet"}
-            </span>
-          </button>
-        );
-      })}
-      {/* No decorative heart here: the heart between the cards IS
-          the big Home button, overlapping down from the menu
-          (Gang, 2026-12-26) — see the top menu. The Start turn
-          button attaches to this row's bottom edge in Home. */}
+    <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
+      <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+        <Icon size={11} aria-hidden="true" className="shrink-0" />
+        <span className="truncate">{label}</span>
+      </p>
+      <p className="truncate text-[13px] font-extrabold leading-tight">{value}</p>
+      {sub ? <p className="truncate text-[10px] leading-tight text-[var(--dim)]">{sub}</p> : null}
     </div>
   );
 }
 
-/* Contribution evidence: the synergy meter's published recipe.
+function PersonCards({
+  board,
+  glowColor,
+  onOpenPieces,
+}: {
+  board: Board;
+  glowColor: string | null;
+  onOpenPieces: (person: Person) => void;
+}) {
+  const { pieces, turn, me, presence } = board;
+  const [expanded, setExpanded] = useState<Person | null>(null);
+  const [bubble, setBubble] = useState<Person | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === "visible") setNow(Date.now());
+    };
+    const id = window.setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+  /* Speech bubble closes on a tap anywhere else, or Escape. */
+  useEffect(() => {
+    if (!bubble) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target as Element).closest("[data-online-bubble-root]")) {
+        setBubble(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBubble(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [bubble]);
+
+  const statsFor = (person: Person) => {
+    const mine = pieces.filter((piece) => piece.person === person);
+    const bonus = board.bonusProjects.filter((piece) => piece.person === person);
+    const events = board.contributionEvents.filter((event) => event.actor === person);
+    const countEvent = (type: string) => events.filter((event) => event.eventType === type).length;
+    const kindCounts = new Map<Kind, number>();
+    for (const piece of mine) kindCounts.set(piece.kind, (kindCounts.get(piece.kind) ?? 0) + 1);
+    /* Response gaps: time from the previous turn piece (either
+       side) to this person's piece. */
+    const asc = [...pieces].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const gaps: number[] = [];
+    asc.forEach((piece, i) => {
+      const prev = asc[i - 1];
+      if (piece.person === person && prev) {
+        gaps.push((new Date(piece.createdAt).getTime() - new Date(prev.createdAt).getTime()) / 3_600_000);
+      }
+    });
+    const sortedGaps = [...gaps].sort((a, b) => a - b);
+    const medianGap = sortedGaps.length
+      ? (sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 0)
+      : null;
+    const within12 = gaps.length
+      ? Math.round((gaps.filter((gap) => gap <= 12).length / gaps.length) * 100)
+      : null;
+    const reliabilityParts = mine
+      .map((piece) => piece.contribution?.components.reliability)
+      .filter((value): value is number => typeof value === "number");
+    const avgReliability = reliabilityParts.length
+      ? reliabilityParts.reduce((sum, value) => sum + value, 0) / reliabilityParts.length
+      : null;
+    /* Recent Resonance deltas for the mini bar diagram. */
+    const deltas = [
+      ...mine
+        .filter((piece) => piece.contribution !== null)
+        .map((piece) => ({ at: piece.createdAt, delta: piece.contribution?.delta ?? 0 })),
+      ...bonus.map((piece) => ({ at: piece.createdAt, delta: piece.loveDelta })),
+      ...events.map((event) => ({ at: event.createdAt, delta: event.points })),
+    ]
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .slice(-14);
+    const activityTimes = [
+      ...mine.map((piece) => piece.createdAt),
+      ...bonus.map((piece) => piece.createdAt),
+      ...board.notices.filter((n) => n.person === person).map((n) => n.createdAt),
+      ...board.decisions.filter((d) => d.person === person).map((d) => d.createdAt),
+      ...board.edits.filter((e) => e.person === person).map((e) => e.createdAt),
+      ...board.customTools.filter((t) => t.person === person).map((t) => t.createdAt),
+      ...board.sequenceBank.filter((t) => t.person === person).map((t) => t.createdAt),
+      ...board.sections.filter((t) => t.person === person).map((t) => t.createdAt),
+      ...board.customPrompts.filter((t) => t.person === person).map((t) => t.createdAt),
+      ...board.customThemes.filter((t) => t.person === person).map((t) => t.createdAt),
+    ].map((iso) => new Date(iso).getTime());
+    const lastActivity = activityTimes.length ? Math.max(...activityTimes) : null;
+    const activeDays = new Set(
+      [...mine, ...bonus].map((piece) => piece.createdAt.slice(0, 10)),
+    );
+    const last7 = Array.from({ length: 7 }, (_, i) => {
+      const day = new Date(now - (6 - i) * 86_400_000).toISOString().slice(0, 10);
+      return activeDays.has(day);
+    });
+    return {
+      mine, bonus, events, countEvent, kindCounts, gaps, medianGap, within12,
+      avgReliability, deltas, lastActivity, last7,
+      buildOns: mine.filter((piece) => piece.evidence?.buildsOnPieceId).length,
+      evidenceCount: mine.filter((piece) => piece.evidence).length,
+      playCount: mine.filter((piece) => piece.play).length,
+      reactionsReceived: mine.filter((piece) => piece.reaction).length,
+      reactionsGiven: pieces.filter((piece) => piece.reaction?.by === person).length,
+      comments: mine.reduce((sum, piece) => sum + piece.comments.length, 0),
+      bonusPoints: bonus.reduce((sum, piece) => sum + piece.loveDelta, 0),
+      decisions: board.decisions.filter((d) => d.person === person),
+      openNotices: board.notices.filter((n) => n.person === person && !n.done).length,
+      acked: board.notices.filter(
+        (n) => (person === "gang" ? n.ackGangAt : n.ackNyxAt) !== null,
+      ).length,
+      doneNotices: board.notices.filter((n) => n.doneBy === person).length,
+      upcomingReminders: board.notices.filter(
+        (n) => !n.done && n.remindAt && new Date(n.remindAt).getTime() > now &&
+          (n.alarmFor === person || n.alarmFor === "both"),
+      ).length,
+      tools: board.customTools.filter((t) => t.person === person).length,
+      bank: board.sequenceBank.filter((t) => t.person === person).length,
+      sections: board.sections.filter((t) => t.person === person).length,
+      prompts: board.customPrompts.filter((t) => t.person === person).length,
+      themes: board.customThemes.filter((t) => t.person === person).length,
+    };
+  };
+
+  const expandedStats = expanded ? statsFor(expanded) : null;
+  const waitingMs = Math.max(0, now - new Date(board.turnSince).getTime());
+  const deadlineMs = new Date(board.duoState.deadlineAt).getTime() - now;
+  const meter = board.synergyMeter;
+  const gangCount = pieces.filter((piece) => piece.person === "gang").length;
+  const nyxCount = pieces.length - gangCount;
+
+  return (
+    <div className="relative" role="group" aria-label="Gang and Nyx">
+      <div className="grid grid-cols-2" data-card-row>
+        {(["gang", "nyx"] as const).map((person) => {
+          const mine = pieces.filter((piece) => piece.person === person);
+          const isTurn = turn === person;
+          const glowing = isTurn && glowColor !== null;
+          const isExpanded = expanded === person;
+          const light = onlineLight(presence[person].lastSeen, now, person === me);
+          const bubbleOpen = bubble === person;
+          return (
+            <div
+              key={person}
+              title={`Tap card for ${NAME[person]} summary`}
+              onClick={() => setExpanded(isExpanded ? null : person)}
+              className={`relative flex h-11 min-w-0 cursor-pointer items-center rounded-none border-2 pl-2 pr-1 ${
+                glowing ? "turn-glow z-10" : ""
+              }`}
+              style={
+                {
+                  ...personCardVars(person),
+                  borderColor: glowing
+                    ? glowColor
+                    : isTurn
+                      ? PERSON_COLOR[person]
+                      : "var(--border)",
+                  boxShadow:
+                    isTurn && !glowing
+                      ? `0 0 22px color-mix(in srgb, ${PERSON_FILL[person]} 53%, transparent)`
+                      : undefined,
+                  background: isTurn
+                    ? `linear-gradient(160deg, ${PERSON_TINT[person]}, var(--surface) 130%)`
+                    : PERSON_TINT[person],
+                  ...(glowing ? { "--turn-glow": glowColor } : {}),
+                } as React.CSSProperties
+              }
+            >
+              <span
+                className="font-hand shrink-0 text-[22px] font-bold leading-none"
+                style={{ color: PERSON_COLOR[person] }}
+              >
+                <span aria-hidden="true">{person === "gang" ? "🦑" : "🐙"}</span> {NAME[person]}
+              </span>
+              {/* Half a space before the pill; pill tap opens
+                  that person's pieces page. */}
+              <button
+                type="button"
+                aria-label={`Open ${NAME[person]}'s pieces — ${mine.length} ${mine.length === 1 ? "piece" : "pieces"}`}
+                title={`${NAME[person]}'s pieces`}
+                onClick={(e) => { e.stopPropagation(); onOpenPieces(person); }}
+                className="inline-flex h-7 min-h-0 min-w-9 shrink-0 items-center justify-center rounded-full border px-2.5 text-sm font-extrabold leading-none"
+                style={{
+                  marginLeft: "0.5ch",
+                  ...(isTurn
+                    ? { borderColor: PERSON_COLOR[person], color: PERSON_ON_FILL[person], background: PERSON_FILL[person] }
+                    : { borderColor: "var(--border)", color: "var(--dim)", background: "color-mix(in srgb, var(--surface) 55%, transparent)" }),
+                }}
+              >
+                {mine.length}
+              </button>
+              <span aria-hidden="true" className="min-w-0 flex-1" />
+              {/* Online light: tap expands a speech bubble to
+                  its left with the time since online. */}
+              <span data-online-bubble-root className="relative shrink-0">
+                {bubbleOpen && (
+                  <span
+                    role="tooltip"
+                    id={`online-bubble-${person}`}
+                    className="panel-in absolute right-full top-1/2 z-30 mr-2 -translate-y-1/2 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-bold leading-tight text-[var(--text)] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+                  >
+                    {light.label}
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-full top-1/2 h-2 w-2 -translate-x-[5px] -translate-y-1/2 rotate-45 border-r border-t border-[var(--border)] bg-[var(--surface)]"
+                    />
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-label={`${NAME[person]} online status: ${light.label}`}
+                  aria-expanded={bubbleOpen}
+                  aria-describedby={bubbleOpen ? `online-bubble-${person}` : undefined}
+                  title={light.label}
+                  onClick={(e) => { e.stopPropagation(); setBubble(bubbleOpen ? null : person); }}
+                  className="flex h-8 min-h-0 w-7 items-center justify-center rounded-full"
+                >
+                  <span
+                    aria-hidden="true"
+                    data-online-light={light.name}
+                    data-presence-label={light.label}
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: light.color,
+                      border: `1.5px solid ${
+                        light.color === ONLINE_LIGHT_AWAY
+                          ? "var(--dim)"
+                          : `color-mix(in srgb, ${light.color} 55%, black)`
+                      }`,
+                      boxShadow:
+                        light.color === ONLINE_LIGHT_AWAY
+                          ? undefined
+                          : `0 0 7px color-mix(in srgb, ${light.color} 75%, transparent)`,
+                    }}
+                  />
+                </button>
+              </span>
+              {/* Bordered arrow: tap expands/collapses detail.
+                  6px on all four sides like the top-bar icons:
+                  6 top/bottom (32 in the 44px card), 6 left
+                  (ml-1.5 from the online light), 6 right
+                  (card border 2px + pr-1). */}
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-controls={`person-detail-${person}`}
+                aria-label={`${isExpanded ? "Collapse" : "Expand"} ${NAME[person]} details`}
+                title={`${isExpanded ? "Collapse" : "Expand"} ${NAME[person]} details`}
+                onClick={(e) => { e.stopPropagation(); setExpanded(isExpanded ? null : person); }}
+                className="ml-1.5 flex h-8 min-h-0 w-8 shrink-0 items-center justify-center rounded-lg border"
+                style={{
+                  borderColor: isExpanded ? PERSON_COLOR[person] : "var(--border)",
+                  color: isExpanded ? PERSON_COLOR[person] : "var(--dim)",
+                  background: isExpanded
+                    ? "color-mix(in srgb, var(--surface) 65%, transparent)"
+                    : "transparent",
+                }}
+              >
+                <ChevronDown
+                  size={16}
+                  aria-hidden="true"
+                  className={`transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {expanded && expandedStats && (
+        <div
+          id={`person-detail-${expanded}`}
+          className="panel-in border-2 border-t-0 px-2 py-2"
+          style={{
+            ...personCardVars(expanded),
+            borderColor: turn === expanded ? PERSON_COLOR[expanded] : "var(--border)",
+            background: PERSON_TINT[expanded],
+          }}
+        >
+          {/* Header strip: turn, presence, last activity, 7-day dots */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold leading-tight">
+            <span style={{ color: PERSON_COLOR[expanded] }}>
+              {expanded === "gang" ? "🦑" : "🐙"} {NAME[expanded]}
+            </span>
+            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/60 px-1.5 py-0.5">
+              {turn === expanded
+                ? `▶ turn · waiting ${fmtDurMs(waitingMs)} · ${deadlineMs >= 0 ? `${fmtDurMs(deadlineMs)} to deadline` : `${fmtDurMs(-deadlineMs)} overdue`}`
+                : `waiting on ${NAME[turn]} · ${fmtDurMs(waitingMs)}`}
+            </span>
+            <span className="text-[var(--dim)]">
+              {onlineLight(presence[expanded].lastSeen, now, expanded === me).label}
+              {presence[expanded].lastSeen
+                ? ` · seen ${fmtDate(presence[expanded].lastSeen)}`
+                : ""}
+            </span>
+            <span className="text-[var(--dim)]">
+              last activity{" "}
+              {expandedStats.lastActivity ? fmtAgeMs(now - expandedStats.lastActivity) : "—"}
+            </span>
+            <span className="ml-auto flex items-center gap-0.5" title="Artefact days, last 7 days">
+              {expandedStats.last7.map((active, i) => (
+                <span
+                  key={i}
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full border border-[var(--border)]"
+                  style={{ background: active ? PERSON_FILL[expanded] : "transparent" }}
+                />
+              ))}
+              <span className="ml-0.5 text-[9px] uppercase tracking-wide text-[var(--dim)]">7d</span>
+            </span>
+          </div>
+
+          {/* Current brief, condensed — Home shows the brief
+              only on the viewer's own turn (Dayne, 2026-12-28);
+              off-turn it lives in Duo → Brief queue. */}
+          {me === turn && (
+          <div className="mt-1.5 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-2 py-1.5 text-[11px] leading-snug">
+            <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+              <Target size={11} aria-hidden="true" />
+              Current brief · {board.brief.kind} · {NAME[turn]}'s turn
+              {board.brief.joint ? " · joint" : ""}
+            </p>
+            <p className="mt-0.5 line-clamp-2 font-semibold">{board.brief.objective}</p>
+            <p className="mt-0.5 line-clamp-2 text-[var(--dim)]">
+              <ShieldCheck size={11} aria-hidden="true" className="mr-0.5 inline" />
+              {board.brief.constraints.join(" · ")}
+            </p>
+            <p className="line-clamp-2 text-[var(--dim)]">
+              <Check size={11} aria-hidden="true" className="mr-0.5 inline" />
+              {board.brief.successCriteria.join(" · ")}
+              {" · proof: "}{board.brief.proofRequired}
+            </p>
+          </div>
+          )}
+
+          {/* Resonance + delta bars + turn share */}
+          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+            <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
+              <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+                <Gauge size={11} aria-hidden="true" /> Resonance
+              </p>
+              <p className="text-[13px] font-extrabold leading-tight">
+                {meter.rated ? `${meter.score}%` : "—"}{" "}
+                <span className="text-[10px] font-bold text-[var(--dim)]">
+                  {meter.rated
+                    ? `${meter.trend === "rising" ? "↗" : meter.trend === "falling" ? "↘" : "→"} ${meter.label}`
+                    : "Unrated — no evidence yet"}
+                </span>
+              </p>
+              <div aria-hidden="true" className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]">
+                <div
+                  className="h-full rounded-full"
+                  style={{ width: `${meter.rated ? Math.max(0, Math.min(100, meter.score)) : 0}%`, background: "var(--meter-fill)" }}
+                />
+              </div>
+              <p className="mt-0.5 truncate text-[10px] text-[var(--dim)]">
+                {meter.lastDelta !== null
+                  ? `last ${meter.lastDelta > 0 ? "+" : ""}${meter.lastDelta}${meter.lastPerson ? ` by ${NAME[meter.lastPerson]}` : ""}`
+                  : "no scored move yet"}
+                {meter.waitingPenalty > 0 ? ` · wait −${meter.waitingPenalty}` : ""}
+              </p>
+            </div>
+            <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
+              <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+                <Activity size={11} aria-hidden="true" /> Recent deltas
+              </p>
+              {expandedStats.deltas.length ? (
+                <div aria-hidden="true" className="mt-1 flex h-7 items-end gap-[3px]">
+                  {expandedStats.deltas.map((entry, i) => (
+                    <span
+                      key={i}
+                      title={`${entry.delta > 0 ? "+" : ""}${entry.delta} · ${fmtDate(entry.at)}`}
+                      className="w-[5px] shrink-0 rounded-sm"
+                      style={{
+                        height: `${4 + Math.min(24, Math.abs(entry.delta) * 4)}px`,
+                        background: entry.delta < 0 ? "var(--danger)" : PERSON_FILL[expanded],
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 text-[11px] text-[var(--dim)]">none scored yet</p>
+              )}
+              <p className="truncate text-[10px] text-[var(--dim)]">
+                {expandedStats.deltas.length} scored moves
+              </p>
+            </div>
+            <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
+              <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+                <Users size={11} aria-hidden="true" /> Turn share
+              </p>
+              <p className="text-[13px] font-extrabold leading-tight">
+                🦑 {gangCount} · 🐙 {nyxCount}
+              </p>
+              <div aria-hidden="true" className="mt-0.5 flex h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]">
+                <div style={{ width: `${pieces.length ? (gangCount / pieces.length) * 100 : 50}%`, background: "var(--gang-fill)" }} />
+                <div style={{ width: `${pieces.length ? (nyxCount / pieces.length) * 100 : 50}%`, background: "var(--nyx-fill)" }} />
+              </div>
+              <p className="mt-0.5 truncate text-[10px] text-[var(--dim)]">
+                {board.duoState.counts.bonusProjects} bonus · {board.duoState.counts.decisions} decisions total
+              </p>
+            </div>
+          </div>
+
+          {/* Dense stat grid */}
+          <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+            <StatCell icon={Send} label="Handoffs ✓" value={String(expandedStats.countEvent("handover_accepted"))}
+              sub={`${expandedStats.countEvent("handover_rework")} rework`} />
+            <StatCell icon={Zap} label="Unblocked" value={String(expandedStats.countEvent("unblocked"))}
+              sub={`${expandedStats.buildOns} build-ons`} />
+            <StatCell icon={Flame} label="Review catches" value={String(expandedStats.countEvent("review_catch"))}
+              sub={`${expandedStats.countEvent("review_no_catch")} no-catch`} />
+            <StatCell icon={Clock} label="Median response"
+              value={expandedStats.medianGap !== null ? `${expandedStats.medianGap.toFixed(1)}h` : "—"}
+              sub={expandedStats.within12 !== null ? `${expandedStats.within12}% ≤12h · ${expandedStats.gaps.length} turns` : "no timed turns"} />
+            <StatCell icon={ShieldCheck} label="Reliability"
+              value={expandedStats.avgReliability !== null ? expandedStats.avgReliability.toFixed(1) : "—"}
+              sub="avg component" />
+            <StatCell icon={Sparkles} label="Bonus"
+              value={`${expandedStats.bonus.length} · ${expandedStats.bonusPoints > 0 ? "+" : ""}${expandedStats.bonusPoints}`}
+              sub={`${expandedStats.playCount} play · ${expandedStats.evidenceCount} evidence`} />
+            <StatCell icon={Heart} label="Reactions"
+              value={`${expandedStats.reactionsReceived} in · ${expandedStats.reactionsGiven} out`}
+              sub={`${expandedStats.comments} comments on notes`} />
+            <StatCell icon={Pin} label="Ops queue"
+              value={`${expandedStats.openNotices} open`}
+              sub={`${expandedStats.acked} acked · ${expandedStats.doneNotices} done · ${expandedStats.upcomingReminders} alarms`} />
+            <StatCell icon={ScrollText} label="Decisions"
+              value={String(expandedStats.decisions.length)}
+              sub={expandedStats.decisions[0]
+                ? `latest ${fmtAgeMs(now - new Date(expandedStats.decisions[0].createdAt).getTime())}`
+                : "none yet"} />
+            <StatCell icon={Wrench} label="Made for duo"
+              value={`${expandedStats.tools} tools · ${expandedStats.bank} seq`}
+              sub={`${expandedStats.sections} sections · ${expandedStats.prompts} prompts · ${expandedStats.themes} themes`} />
+            {expanded === me ? (
+              <>
+                <StatCell icon={PenLine} label="Your draft"
+                  value={board.duoState.draft.present ? "saved" : "none"}
+                  sub={board.duoState.draft.updatedAt
+                    ? `updated ${fmtAgeMs(now - new Date(board.duoState.draft.updatedAt).getTime())}`
+                    : "own side only"} />
+                <StatCell icon={Inbox} label="Your inbox"
+                  value={`${board.inboxUnread} unread`}
+                  sub={board.duoState.unread.incomingPing ? "ping waiting" : "own side only"} />
+              </>
+            ) : (
+              <StatCell icon={Bell} label={`Ping ${NAME[expanded]}`}
+                value={board.duoState.ping.canPing
+                  ? "ready"
+                  : board.duoState.ping.disabledReason === "cooldown" && board.duoState.ping.cooldownUntil
+                    ? `in ${fmtDurMs(new Date(board.duoState.ping.cooldownUntil).getTime() - now)}`
+                    : "your turn"}
+                sub={board.duoState.ping.cooldownUntil
+                  ? `until ${fmtDate(board.duoState.ping.cooldownUntil)}`
+                  : "10m cooldown"} />
+            )}
+            <StatCell icon={History} label="Turns taken"
+              value={String(expandedStats.mine.length)}
+              sub={expandedStats.mine[0]
+                ? `last ${fmtAgeMs(now - new Date(expandedStats.mine[0].createdAt).getTime())}`
+                : "none yet"} />
+          </div>
+
+          {/* Kind breakdown (counts only) + latest decision */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+            {[...expandedStats.kindCounts.entries()]
+              .sort((a, b) => b[1] - a[1])
+              .map(([kind, count]) => {
+                const KindIcon = KIND_META[kind].icon;
+                return (
+                  <span
+                    key={kind}
+                    title={KIND_META[kind].label}
+                    className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-0.5"
+                  >
+                    <KindIcon size={11} aria-hidden="true" /> {count}
+                    <span className="font-semibold text-[var(--dim)]">{KIND_META[kind].label}</span>
+                  </span>
+                );
+              })}
+            {expandedStats.kindCounts.size === 0 && (
+              <span className="text-[var(--dim)]">No artefacts yet — kind breakdown lands with the first piece.</span>
+            )}
+          </div>
+          {board.decisions[0] && (
+            <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-[var(--dim)]">
+              <ScrollText size={11} aria-hidden="true" className="mr-0.5 inline" />
+              Latest decision ({NAME[board.decisions[0].person]},{" "}
+              {fmtAgeMs(now - new Date(board.decisions[0].createdAt).getTime())}):{" "}
+              <span className="font-semibold text-[var(--text)]">{board.decisions[0].decision}</span>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Resonance: the published contribution-evidence recipe.
    Mirrors scoreContribution / computeSynergyMeter on the server.
    Only verifiable duo events score; affection keywords, emoji and
    verbosity score nothing. Play labelled play is unscored. Legacy
@@ -2406,10 +3140,10 @@ function ScoreTable({
                     className="inline-block rounded-full px-2 py-0.5 text-[13px] font-extrabold leading-snug"
                     style={
                       row.tone === "down"
-                        ? { background: "var(--accent-red)", color: "#fff" }
+                        ? { background: "var(--accent-red)", color: "var(--on-accent)" }
                         : row.tone === "flat"
                           ? { background: "var(--surface-2)", color: "var(--dim)" }
-                          : { background: "var(--accent)", color: "#fff" }
+                          : { background: "var(--accent)", color: "var(--on-accent)" }
                     }
                   >
                     {row.points}
@@ -2427,42 +3161,51 @@ function ScoreTable({
 
 function ScoreChart({ meter, turnName }: { meter: Board["synergyMeter"]; turnName: string }) {
   return (
-    <section aria-label="Contribution evidence">
+    <section aria-label="Resonance — contribution evidence">
       <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
-        <Gauge size={27} aria-hidden="true" /> Contribution evidence
+        <Gauge size={27} aria-hidden="true" /> Resonance
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        The synergy meter measures demonstrated team function: handover quality,
-        unblocking, building on each other's work, review catches and reliability.
+        Scored on handoffs accepted, partner unblocked, build-ons, review
+        catches and reliability. Caps and decay apply: events are capped per
+        artefact and fade with age, so Resonance is maintained, not banked.
         Affection keywords, emoji and verbosity score nothing — if a metric can be
         farmed by verbosity, it doesn't ship. Play labelled play is unscored.
       </p>
       <div className="mt-4 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
-            Right now · {meter.label}
+            Right now · {meter.rated ? meter.label : "Unrated — no evidence yet"}
           </p>
           <p className="font-hand text-4xl font-bold leading-none">
-            {meter.score}<span className="text-xl text-[var(--dim)]">/100</span>
+            {meter.rated
+              ? <>{meter.score}<span className="text-xl text-[var(--dim)]">/100</span></>
+              : <>—<span className="text-xl text-[var(--dim)]"> unrated</span></>}
           </p>
         </div>
         <div
           role="meter"
-          aria-label={`Synergy meter: ${meter.score} out of 100, ${meter.label}`}
+          aria-label={meter.rated ? `Resonance: ${meter.score} out of 100, ${meter.label}` : "Resonance: unrated, no evidence yet"}
           aria-valuemin={0}
-          aria-valuemax={Math.max(100, meter.score)}
-          aria-valuenow={meter.score}
-          className="mt-2 h-5 overflow-hidden rounded-full border border-[var(--border)] bg-[#5B6B7C]"
+          aria-valuemax={Math.max(100, meter.rated ? meter.score : 100)}
+          aria-valuenow={meter.rated ? meter.score : 0}
+          className="mt-2 h-5 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-2)]"
         >
           <div
             className="h-full rounded-full"
             style={{
-              width: `${Math.min(100, meter.score)}%`,
+              width: `${meter.rated ? Math.min(100, meter.score) : 0}%`,
               background: "linear-gradient(90deg, var(--accent), var(--accent-red))",
             }}
           />
         </div>
         <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+          {!meter.rated && (
+            <>Unrated — no evidence yet. The first verifiable event (an artefact
+            with evidence, a handover accepted, a review catch, a partner
+            unblocked) rates Resonance. Until then no score is shown: the
+            internal baseline the recipe starts from is not an earned score. </>
+          )}
           {meter.piecesCounted} turn artefacts and {meter.bonusCounted} bonus projects counted.
           {meter.lastDelta !== null && meter.lastPerson !== null && (
             <> Last move: {NAME[meter.lastPerson]} {meter.lastDelta > 0 ? `+${meter.lastDelta}` : meter.lastDelta} — {meter.lastReason}.</>
@@ -2484,34 +3227,35 @@ function ScoreChart({ meter, turnName }: { meter: Board["synergyMeter"]; turnNam
           { what: "Craft (structural)", points: "0 to +2", how: "Completeness for the kind: tune notes, animation frames, collage elements, book pages, card signature. Word count only gates a small floor." },
           { what: "Reliability (timing)", points: "−3 to +2", how: "Within 12h of turn start +2, 24h +1, 48h 0, then negative. The waiting slip also drains the bar past 12h." },
           { what: "Evidence statement", points: "0 to +2", how: "Verified stated +1, assumed +0.5, open questions +0.5. Separating verified from assumed is the contribution." },
-          { what: "Play, labelled play", points: "0", how: "Play is welcome and unscored by design. Craft-only, never synergy.", tone: "flat" },
+          { what: "Play, labelled play", points: "0", how: "Play is welcome and unscored by design. Craft-only, never Resonance.", tone: "flat" },
           { what: "Reactions / partner rating", points: "0", how: "Emoji reactions are play, not evidence. Partner rating is weighted below evidence — here, to zero.", tone: "flat" },
         ]}
       />
       <ScoreTable
         id="score-events"
         title="Verifiable duo events"
-        blurb="Events decay: full for 30 days, half to 90, quarter after — synergy is maintained, not banked. Each is capped once per artefact."
+        blurb="Events decay: full for 30 days, half to 90, quarter after — Resonance is maintained, not banked. Each is capped once per artefact."
         rows={[
           { what: "Handover accepted without rework", points: "+3", how: "Partner accepts via acceptHandover. Rework verdict records 0. No self-scoring." },
           { what: "Partner unblocked", points: "+2", how: "Your artefact is cited by your partner's next artefact (buildsOnPieceId). Credited to the unblocker." },
           { what: "Adversarial-review catch", points: "+2", how: "reviewPiece with claim + evidence that changed the artefact. Claims only, never the partner. Honest no-catch records 0." },
           { what: "Bonus projects", points: "0 to +5", how: "Contribution at half weight, diminishing returns per day, rolling 7-day cap of 8 per side, repeats score 0." },
           { what: "Waiting slip", points: "−1 / 12h", how: "Past the 12-hour grace, the bar slips a point every 12 hours the turn waits (cap −18).", tone: "down" },
-          { what: "Legacy artefacts", points: "frozen", how: "Posted before 2026-12-27: kept at the score they already contributed, so the meter's value and history are preserved, not rewritten.", tone: "flat" },
+          { what: "Legacy artefacts", points: "frozen", how: "Posted before 2026-12-27: kept at the score they already contributed, so Resonance's value and history are preserved, not rewritten.", tone: "flat" },
         ]}
       />
       <ScoreTable
         id="score-labels"
         title="Labels"
-        blurb="The bar starts at 50, can pass 100, and never drops below 5."
+        blurb="Unrated (—) until the first verifiable evidence event; then the recipe starts from its internal baseline, can pass 100, and never drops below 5."
         rows={[
+          { what: "No evidence yet", points: "— unrated", how: "No score is displayed and no alert fires. The first verifiable event rates it.", tone: "flat" },
           { what: "Over 100", points: "Duo exceeding spec", how: "Handover quality, unblocking and catches compounding." },
-          { what: "90–100", points: "High synergy", how: "Demonstrated team function, sustained." },
-          { what: "75–89", points: "Strong synergy", how: "Building on each other reliably." },
+          { what: "90–100", points: "High resonance", how: "Demonstrated team function, sustained." },
+          { what: "75–89", points: "Strong resonance", how: "Building on each other reliably." },
           { what: "60–74", points: "Working well together", how: "Briefs answered with evidence." },
           { what: "45–59", points: "Finding rhythm", how: "Contributions landing, seams still rough.", tone: "flat" },
-          { what: "30–44", points: "Synergy slipping", how: "Waits lengthening or evidence thinning.", tone: "down" },
+          { what: "30–44", points: "Resonance slipping", how: "Waits lengthening or evidence thinning.", tone: "down" },
           { what: "Under 30", points: "Duo stalled", how: "Needs a contribution — alert fires once per crossing.", tone: "down" },
         ]}
       />
@@ -2717,7 +3461,7 @@ function StampPanel({
           type="button"
           disabled={!stampText.trim()}
           onClick={() => onArm(textSpec)}
-          className="mt-2 w-full rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+          className="mt-2 w-full rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           {armed?.kind === "text"
             ? "Now tap the picture where the words should go"
@@ -2940,7 +3684,7 @@ function DrawingPad({
             className="rounded-xl border px-2 py-2.5 text-sm font-semibold"
             style={
               tab === value
-                ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }
+                ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)", color: "var(--on-accent)" }
                 : { borderColor: "var(--border)", color: "var(--dim)" }
             }
           >
@@ -3020,7 +3764,7 @@ function AnimationPlayer({ frames, fps, label }: { frames: string[]; fps: number
           type="button"
           aria-label={playing ? "Pause animation" : "Play animation"}
           onClick={() => setPlaying(!playing)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-white"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
         >
           {playing ? <Pause size={15} /> : <Play size={15} />} {playing ? "Pause" : "Play"}
         </button>
@@ -3104,7 +3848,7 @@ function PieceCard({
       style={{
         ...personCardVars(piece.person),
         borderColor: PERSON_COLOR[piece.person],
-        background: `linear-gradient(165deg, ${PERSON_TINT[piece.person]}, #F7F9FB 135%)`,
+        background: `linear-gradient(165deg, ${PERSON_TINT[piece.person]}, var(--surface) 135%)`,
       }}
     >
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -3137,7 +3881,7 @@ function PieceCard({
           href={piece.link}
           target="_blank"
           rel="noreferrer"
-          className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent-red)] px-4 py-2 text-sm font-semibold text-white"
+          className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent-red)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)]"
         >
           <Play size={16} /> Open the song
         </a>
@@ -3200,7 +3944,7 @@ function PieceCard({
         <div className="mt-3">
           <button
             type="button"
-            className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+            className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
             disabled={playing}
             onClick={() => {
               setPlaying(true);
@@ -3249,7 +3993,7 @@ function PieceCard({
       {bonus && (
         <p className="mt-3 rounded-xl bg-[var(--surface-2)] p-2.5 text-sm leading-relaxed text-[var(--dim)]">
           <span className="font-bold text-[var(--accent)]">
-            {bonus.synergyDelta > 0 ? `Synergy +${bonus.synergyDelta}` : "No synergy points"}
+            {bonus.synergyDelta > 0 ? `Resonance +${bonus.synergyDelta}` : "No Resonance points"}
           </span>{" "}
           — {bonus.synergyReason}. Filed outside the turns; the turn didn't move. 💗
         </p>
@@ -3355,7 +4099,7 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
                         type="button"
                         disabled={edit.isPending}
                         onClick={() => submitEdit(comment.id)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                       >
                         <Check size={15} /> Save comment
                       </button>
@@ -3380,7 +4124,7 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
                             type="button"
                             disabled={remove.isPending}
                             onClick={() => remove.mutate(comment.id)}
-                            className="rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                            className="rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                           >
                             Yes, delete it
                           </button>
@@ -3446,7 +4190,7 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
             disabled={add.isPending}
             aria-label={`Post comment on ${NAME[piece.person]}'s note`}
             onClick={submit}
-            className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+            className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
           >
             <Send size={15} /> {add.isPending ? "Posting…" : "Post comment"}
           </button>
@@ -3563,7 +4307,7 @@ function LastProject({
       className="relative mx-auto mt-4 max-w-md rounded-2xl border-2 p-4 text-left shadow-[0_10px_36px_rgba(74,111,165,0.18)]"
       style={{
         ...personCardVars(piece.person),
-        background: `linear-gradient(165deg, ${PERSON_TINT[piece.person]}, #F7F9FB 135%)`,
+        background: `linear-gradient(165deg, ${PERSON_TINT[piece.person]}, var(--surface) 135%)`,
         borderColor: PERSON_COLOR[piece.person],
         WebkitTouchCallout: canReact ? "none" : undefined,
         userSelect: canReact ? "none" : undefined,
@@ -3838,7 +4582,7 @@ function AlarmForPicker({
               style={{
                 borderColor: active ? "var(--accent)" : "var(--border)",
                 backgroundColor: active ? "var(--accent)" : "transparent",
-                color: active ? "#fff" : "var(--dim)",
+                color: active ? "var(--on-accent)" : "var(--dim)",
               }}
             >
               {option.text}
@@ -3869,11 +4613,11 @@ function quickAlarmTimes(): Array<{ label: string; date: Date }> {
 /* Bonus project file: projects made outside the individual turns,
    filed here in the ops-queue section anytime, as yourself. Separate
    from turn pieces — filing never moves the turn. Write one here, or
-   file something you've made in Studio. It may score love-metre points
-   at the Space's discretion (effort/heartfelt, dampened by frequency,
+   file something you've made in Studio. It may score Resonance points
+   (demonstrated contribution, dampened by frequency,
    timing against the turns, and generic/repeated content, capped so it
    can't be farmed); the delta and reason are shown to the maker. */
-type BonusResult = { synergyDelta: number; synergyScore: number; synergyReason: string };
+type BonusResult = { synergyDelta: number; synergyScore: number; synergyReason: string; synergyRated: boolean };
 
 function BonusProjectFile({
   board,
@@ -3914,8 +4658,10 @@ function BonusProjectFile({
       setSuccess(
         `📁 Filed in the bonus project file as ${NAME[me]} — the turn didn't move, it's still ${NAME[board.turn]}'s. ${
           result.synergyDelta > 0
-            ? `synergy meter +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-            : `No synergy points this time (${result.synergyReason}) — filed all the same.`
+            ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
+            : result.synergyRated
+              ? `No Resonance points this time (${result.synergyReason}) — filed all the same.`
+              : `Resonance stays unrated — no evidence yet (${result.synergyReason}). Filed all the same.`
         }`,
       );
     },
@@ -3939,8 +4685,10 @@ function BonusProjectFile({
         setSuccess(
           `📁 Filed in the bonus project file as ${NAME[me]} — the turn didn't move, it's still ${NAME[board.turn]}'s. ${
             result.synergyDelta > 0
-              ? `synergy meter +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-              : `No synergy points this time (${result.synergyReason}) — filed all the same.`
+              ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
+              : result.synergyRated
+                ? `No Resonance points this time (${result.synergyReason}) — filed all the same.`
+                : `Resonance stays unrated — no evidence yet (${result.synergyReason}). Filed all the same.`
           }`,
         );
       }
@@ -3976,9 +4724,9 @@ function BonusProjectFile({
         Projects made <strong className="text-[var(--text)]">outside your turns</strong>,
         filed here anytime, as yourself — separate from turn pieces, and filing
         one <strong className="text-[var(--text)]">never moves the turn</strong>.
-        It may score love-metre points at the Space's discretion: heartfelt effort
-        counts, frequent or generic filing counts for less and less, and there's
-        a cap so the metre can't be farmed. You'll be told the points and why.
+        It may score Resonance points: demonstrated contribution counts,
+        frequent or generic filing counts for less and less, and there's
+        a cap so Resonance can't be farmed. You'll be told the points and why.
         Once filed, it stays in the file. 💗
       </p>
       {board.verified && (
@@ -4001,7 +4749,7 @@ function BonusProjectFile({
               style={{
                 borderColor: active ? "var(--accent)" : "var(--border)",
                 backgroundColor: active ? "var(--accent)" : "transparent",
-                color: active ? "#fff" : "var(--dim)",
+                color: active ? "var(--on-accent)" : "var(--dim)",
               }}
             >
               <Icon size={16} /> {KIND_META[k].label}
@@ -4022,7 +4770,7 @@ function BonusProjectFile({
               style={{
                 borderColor: active ? "var(--accent-red)" : "var(--border)",
                 backgroundColor: active ? "var(--accent-red)" : "transparent",
-                color: active ? "#fff" : "var(--dim)",
+                color: active ? "var(--on-accent)" : "var(--dim)",
               }}
             >
               <Icon size={16} /> {creation.label}
@@ -4034,7 +4782,7 @@ function BonusProjectFile({
         <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
           Made a tune, animation, card, collage, mini book or drawing in Studio?
           Bring it to your piece first and it'll show up here to file as a bonus —
-          or use “Save to bonus file instead” under the composer on Home.
+          or use “Save to bonus file instead” under the composer in Create.
         </p>
       )}
       <form
@@ -4097,7 +4845,7 @@ function BonusProjectFile({
           type="submit"
           disabled={fileText.isPending || filingStudio || !board.verified}
           aria-label={`File bonus project as ${NAME[me]}`}
-          className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-base font-bold text-white disabled:opacity-85 disabled:saturate-50"
+          className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-base font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           {fileText.isPending || filingStudio
             ? "Filing…"
@@ -4276,7 +5024,7 @@ function NoticeBoard({
                 style={{
                   borderColor: active ? "var(--accent)" : "var(--border)",
                   backgroundColor: active ? "var(--accent)" : "transparent",
-                  color: active ? "#fff" : "var(--dim)",
+                  color: active ? "var(--on-accent)" : "var(--dim)",
                 }}
               >
                 <Icon size={16} /> {NOTICE_META[c].label}
@@ -4348,7 +5096,7 @@ function NoticeBoard({
         <button
           type="submit"
           disabled={add.isPending}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           {category === "reminder" ? <Bell size={18} /> : <Plus size={18} />}
           {category === "reminder" ? "Pin reminder + agent ping" : "Pin"}
@@ -4390,7 +5138,7 @@ function NoticeBoard({
                     style={{
                       borderColor: PERSON_COLOR[n.person],
                       backgroundColor: n.done ? PERSON_COLOR[n.person] : "transparent",
-                      color: "#fff",
+                      color: "var(--on-accent)",
                     }}
                   >
                     {n.done && <Check size={18} />}
@@ -4518,7 +5266,7 @@ function NoticeBoard({
                             alarmFor: alarmChoiceToFor(editChoice, me),
                           });
                         }}
-                        className="rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+                        className="rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                       >
                         Save reminder
                       </button>
@@ -4752,7 +5500,7 @@ function ReminderAlarmBanner({ board, invalidate }: { board: Board; invalidate: 
                 disabled={act.isPending}
                 aria-label={`Tick reminder done: ${n.text}`}
                 onClick={() => act.mutate({ kind: "done", notice: n })}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
               >
                 <Check size={17} /> Done
               </button>
@@ -4857,7 +5605,7 @@ function NudgeAlarmBanner({
             dismiss.mutate(nudge.id);
             onStartTurn();
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           <Play size={17} fill="currentColor" /> Start my turn
         </button>
@@ -5481,7 +6229,7 @@ function AnimationMaker({
             className="rounded-xl border px-3 py-2.5 text-sm font-semibold"
             style={
               tab === value
-                ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }
+                ? { backgroundColor: "var(--accent)", borderColor: "var(--accent)", color: "var(--on-accent)" }
                 : { borderColor: "var(--border)", color: "var(--dim)" }
             }
           >
@@ -5552,7 +6300,7 @@ function AnimationMaker({
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
           onClick={() => {
             pushHistory();
             setFrames([...frames, capture()]);
@@ -5739,7 +6487,7 @@ function AnimationMaker({
           type="button"
           disabled={aiRunning}
           onClick={() => void runAiGenerate()}
-          className="mt-3 w-full rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+          className="mt-3 w-full rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           <Sparkles size={16} className="mr-1.5 inline" />
           {aiRunning
@@ -5771,7 +6519,7 @@ function AnimationMaker({
                   type="button"
                   aria-label={`Copy frame ${i + 1} from the frame strip`}
                           onClick={() => copyFrame(i)}
-                  className="absolute -left-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-white disabled:opacity-85 disabled:saturate-50"
+                  className="absolute -left-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                 >
                   <Copy size={13} />
                 </button>
@@ -5785,7 +6533,7 @@ function AnimationMaker({
                     else setSelected(null);
                     setNote(`Frame ${i + 1} deleted — Undo brings it back.`);
                   }}
-                  className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-red)] text-white"
+                  className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-red)] text-[var(--on-accent)]"
                 >
                   <X size={14} />
                 </button>
@@ -5825,7 +6573,7 @@ function AnimationMaker({
         type="button"
         disabled={frames.length < 2}
         onClick={() => onUse(frames, fps)}
-        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
       >
         {myTurn ? "Use this animation as my turn piece" : "Keep this animation for my turn"}
       </button>
@@ -5867,7 +6615,7 @@ function CardMaker({
             type="button"
             aria-pressed={card.template === t}
             onClick={() => setCard({ ...card, template: t })}
-            className="rounded-full border px-3.5 py-2 text-sm font-semibold text-white"
+            className="rounded-full border px-3.5 py-2 text-sm font-semibold text-[var(--on-accent)]"
             style={{
               background: CARD_TEMPLATES[t].bg,
               borderColor: card.template === t ? "#F7F9FB" : "var(--border)",
@@ -5930,7 +6678,7 @@ function CardMaker({
           setError("");
           onUse({ ...card, headline: card.headline.trim(), message: card.message.trim(), signature: card.signature.trim() });
         }}
-        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white"
+        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)]"
       >
         {myTurn ? "Use this card as my turn piece" : "Keep this card for my turn"}
       </button>
@@ -6037,7 +6785,7 @@ function CustomTools({
                   </button>
                   {confirmDelete === tool.id ? (
                     <button type="button" disabled={remove.isPending}
-                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                       onClick={() => remove.mutate(tool)}>
                       Remove it
                     </button>
@@ -6074,7 +6822,7 @@ function CustomTools({
             )}
             {tool.kind === "tune" && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button type="button" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-semibold text-white"
+                <button type="button" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                   aria-label={`Play tune tool ${tool.name}`} onClick={() => playSequence(tool.items)}>
                   <Play size={15} /> Play
                 </button>
@@ -6091,7 +6839,7 @@ function CustomTools({
 
       {!open ? (
         <button type="button" onClick={() => { setOpen(true); setEditingId(null); }}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-white">
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
           <Plus size={17} /> Add a tool as {NAME[board.me]}
         </button>
       ) : (
@@ -6117,7 +6865,7 @@ function CustomTools({
                 style={{
                   borderColor: kind === k ? "var(--accent)" : "var(--border)",
                   backgroundColor: kind === k ? "var(--accent)" : "transparent",
-                  color: kind === k ? "#fff" : "var(--dim)",
+                  color: kind === k ? "var(--on-accent)" : "var(--dim)",
                 }}>
                 {CUSTOM_TOOL_META[k].label}
               </button>
@@ -6130,7 +6878,7 @@ function CustomTools({
           {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
           <div className="flex gap-2">
             <button type="submit" disabled={save.isPending}
-              className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50">
+              className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
               {save.isPending ? "Saving…" : editingId !== null ? "Save my tool" : "Add my tool"}
             </button>
             <button type="button" className={chipCls} onClick={() => { setOpen(false); setEditingId(null); setError(""); }}>
@@ -6216,7 +6964,7 @@ function ScrollerButton({
         background: armed
           ? "linear-gradient(135deg, var(--accent-red), var(--accent))"
           : "black",
-        color: armed ? "#fff" : "var(--text)",
+        color: armed ? "var(--on-accent)" : "var(--text)",
         boxShadow: armed ? "0 6px 20px rgba(74,111,165,0.45)" : undefined,
         transform: armed ? "scale(1.08)" : undefined,
       }}
@@ -6764,7 +7512,7 @@ function Tools({
                 background: active
                   ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
                   : "var(--surface-2)",
-                color: active ? "#fff" : "var(--dim)",
+                color: active ? "var(--on-accent)" : "var(--dim)",
               }}
             >
               <Icon size={16} /> {tool.label}
@@ -6859,7 +7607,7 @@ function Tools({
                   background: active
                     ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
                     : "var(--surface-2)",
-                  color: active ? "#fff" : "var(--dim)",
+                  color: active ? "var(--on-accent)" : "var(--dim)",
                 }}
               >
                 <Icon size={16} /> {trackLabel(track)}
@@ -6965,7 +7713,7 @@ function Tools({
               background: chordMode
                 ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
                 : "black",
-              color: chordMode ? "#fff" : "var(--dim)",
+              color: chordMode ? "var(--on-accent)" : "var(--dim)",
             }}
           >
             <Layers size={16} /> Chord mode {chordMode ? "on" : "off"}
@@ -6981,7 +7729,7 @@ function Tools({
                 type="button"
                 disabled={pendingNotes.length === 0}
                 onClick={addPendingChord}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
               >
                 <Plus size={16} /> Add chord
                 {pendingNotes.length > 0 ? ` · ${pendingNotes.length} together` : ""}
@@ -7138,7 +7886,7 @@ function Tools({
                           background: selected
                             ? "linear-gradient(135deg, var(--accent-red), var(--accent))"
                             : "var(--surface-2)",
-                          color: selected ? "#fff" : "var(--text)",
+                          color: selected ? "var(--on-accent)" : "var(--text)",
                         }}
                       >
                         {fret === 0 ? `open ${note}` : note}
@@ -7172,10 +7920,10 @@ function Tools({
                     background: selected
                       ? "linear-gradient(150deg, var(--accent-red), var(--accent))"
                       : "radial-gradient(circle at 50% 35%, var(--surface-2), black 75%)",
-                    color: selected ? "#fff" : "var(--text)",
+                    color: selected ? "var(--on-accent)" : "var(--text)",
                   }}
                 >
-                  <Drum size={20} className={selected ? "text-white" : "text-[var(--accent)]"} />
+                  <Drum size={20} className={selected ? "text-[var(--on-accent)]" : "text-[var(--accent)]"} />
                   {pad.label}
                 </button>
               );
@@ -7207,7 +7955,7 @@ function Tools({
                     background: selected
                       ? "linear-gradient(150deg, var(--accent-red), var(--accent))"
                       : "linear-gradient(150deg, var(--surface-2), black)",
-                    color: selected ? "#fff" : "var(--text)",
+                    color: selected ? "var(--on-accent)" : "var(--text)",
                   }}
                 >
                   {note}
@@ -7255,7 +8003,7 @@ function Tools({
                     aria-label={`Select ${trackLabel(track)} row`}
                     onClick={() => selectTrack(track)}
                     className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-bold"
-                    style={{ color: active ? "#fff" : "var(--text)" }}
+                    style={{ color: active ? "var(--on-accent)" : "var(--text)" }}
                   >
                     <Icon size={16} className="text-[var(--accent)]" />
                     {trackLabel(track)}
@@ -7314,7 +8062,7 @@ function Tools({
                       <button
                         type="button"
                         aria-label={`Confirm deleting ${trackLabel(track)} row`}
-                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-white"
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                         onClick={() => deleteTrack(track)}
                       >
                         <Trash2 size={13} /> Delete row?
@@ -7371,7 +8119,7 @@ function Tools({
                               background: selected
                                 ? "linear-gradient(90deg, var(--accent), var(--accent-red))"
                                 : "var(--surface-2)",
-                              color: selected ? "#fff" : step.rest ? "var(--highlight)" : "var(--text)",
+                              color: selected ? "var(--on-accent)" : step.rest ? "var(--highlight)" : "var(--text)",
                               boxShadow: selected ? "0 0 0 2px rgba(74,111,165,0.55)" : undefined,
                             }}
                           >
@@ -7487,7 +8235,7 @@ function Tools({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
             disabled={totalNotes === 0 || playing}
             onClick={() => {
               setPlaying(true);
@@ -7535,7 +8283,7 @@ function Tools({
           type="button"
           disabled={totalNotes < 3}
           onClick={onUseTune}
-          className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+          className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           {myTurn ? "Use this tune as my turn piece" : "Keep this tune for my turn"}
         </button>
@@ -7591,7 +8339,7 @@ function Tools({
               <button
                 type="submit"
                 disabled={saveBankMutation.isPending}
-                className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
               >
                 {saveBankMutation.isPending ? "Saving…" : "Save to bank"}
               </button>
@@ -7676,7 +8424,7 @@ function Tools({
                             type="button"
                             disabled={deleteBankMutation.isPending}
                             aria-label={`Confirm deleting banked sequence ${item.name}`}
-                            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-white"
+                            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                             onClick={() => deleteBankMutation.mutate(item.id)}
                           >
                             <Trash2 size={13} /> Delete it?
@@ -7760,7 +8508,7 @@ function Tools({
               <button
                 type="button"
                 aria-label={`Record chord idea ${idea.name} into my tune`}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-white"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                 onClick={() => recordChordIdea(idea)}
               >
                 <Plus size={14} /> Record
@@ -7795,7 +8543,7 @@ function Tools({
             onChange={(e) => setWord(e.target.value)}
           />
           <button type="submit" disabled={wordHelp.isPending}
-            className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white disabled:opacity-85 disabled:saturate-50">
+            className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
             {wordHelp.isPending ? "Looking…" : "Look up"}
           </button>
         </form>
@@ -7915,7 +8663,7 @@ function TherapyBubble({ message, me, aiLabel = "reflection partner" }: { messag
         className="max-w-[88%] rounded-2xl border px-3.5 py-2.5"
         style={{
           borderColor: isAi ? "var(--accent)" : mine ? THERAPY_PERSON_COLOR[me] : "var(--border)",
-          backgroundColor: isAi ? "var(--surface-2)" : mine ? "rgba(255,46,136,0.14)" : "black",
+          backgroundColor: isAi ? "var(--surface-2)" : mine ? "color-mix(in srgb, var(--accent) 16%, var(--surface))" : "var(--surface)",
         }}
       >
         <p className="text-xs font-bold" style={{ color: isAi ? "var(--accent)" : THERAPY_PERSON_COLOR[message.author as Person] ?? "var(--dim)" }}>
@@ -8071,9 +8819,9 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
           <span
             aria-hidden="true"
             className="h-2.5 w-2.5 rounded-full"
-            style={{ backgroundColor: presence?.online ? "#3ddc84" : "#5c1226" }}
+            style={{ backgroundColor: presence?.online ? "#3ddc84" : "#64748b" }}
           />
-          {presence?.online ? "In the Space now" : "Not here right now"}
+          {presence?.online ? "In the Space now" : "Away — async is fine, no rush"}
         </p>
         <p className="mt-1 text-xs font-semibold" style={{ color: presence?.consent ? "var(--accent)" : "var(--dim)" }}>
           {presence?.consent ? "✓ Agreed to joint session" : "Hasn't agreed yet"}
@@ -8090,17 +8838,11 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
          pinned dark scheme. Solo/joint privacy unchanged. */
       className="scroll-mt-4 rounded-3xl border border-[var(--border)] p-4"
       style={{
-        "--bg": "#EDF1F5",
-        "--surface": "#F7F9FB",
-        "--surface-2": "#E3EAF1",
-        "--text": "#2B3440",
-        "--dim": "#43536A",
-        "--border": "#B9C7D6",
-        "--accent": "#4A6FA5",
-        "--accent-red": "#8A6D1F",
-        "--on-accent": "#ffffff",
-        color: "#2B3440",
-        backgroundColor: "#EDF1F5",
+        /* Reflection & escalation follows the current theme
+           (Nyx approved the recolour, 2026-12-27): no pinned
+           palette, the worn theme's tokens apply as-is. */
+        color: "var(--text)",
+        backgroundColor: "var(--bg)",
       } as React.CSSProperties}
     >
       <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
@@ -8131,7 +8873,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
           style={{
             borderColor: tab === "solo" ? "var(--accent)" : "var(--border)",
             backgroundColor: tab === "solo" ? "var(--accent)" : "transparent",
-            color: tab === "solo" ? "#fff" : "var(--dim)",
+            color: tab === "solo" ? "var(--on-accent)" : "var(--dim)",
           }}
         >
           <ShieldCheck size={16} /> Just me (private)
@@ -8142,7 +8884,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
           style={{
             borderColor: tab === "together" ? "var(--accent)" : "var(--border)",
             backgroundColor: tab === "together" ? "var(--accent)" : "transparent",
-            color: tab === "together" ? "#fff" : "var(--dim)",
+            color: tab === "together" ? "var(--on-accent)" : "var(--dim)",
           }}
         >
           <Users size={16} /> Together (joint)
@@ -8231,7 +8973,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
             />
             <button
               type="submit" disabled={sendSolo.isPending}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-60"
             >
               <Send size={17} /> {sendSolo.isPending ? "Your reflection partner is replying…" : "Send to my reflection partner"}
             </button>
@@ -8254,7 +8996,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
                 <>
                   <button
                     type="button" disabled={clearSolo.isPending}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-white"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                     onClick={() => clearSolo.mutate()}
                   >
                     Yes, delete it
@@ -8283,7 +9025,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
               </div>
               {script && (
                 <>
-                  <p className="font-hand mt-3 text-2xl leading-snug text-[#ffb9d4]">“{script}”</p>
+                  <p className="font-hand mt-3 text-2xl leading-snug text-[var(--highlight)]">“{script}”</p>
                   <button type="button" className={`${chipCls} mt-2`} onClick={() => onUseScript(script)}>
                     <NotebookPen size={15} /> Use this as my note draft
                   </button>
@@ -8326,7 +9068,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
                 style={{
                   borderColor: "var(--accent)",
                   backgroundColor: data.presence[me].consent ? "var(--accent)" : "transparent",
-                  color: data.presence[me].consent ? "#fff" : "var(--text)",
+                  color: data.presence[me].consent ? "var(--on-accent)" : "var(--text)",
                 }}
               >
                 {data.presence[me].consent
@@ -8337,7 +9079,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
                 type="button"
                 disabled={!bothOnline || !bothConsented || start.isPending}
                 onClick={() => start.mutate()}
-                className="mt-2 w-full rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-white disabled:opacity-50"
+                className="mt-2 w-full rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-50"
               >
                 {start.isPending ? "Starting…" : "Start joint reflection partner session"}
               </button>
@@ -8399,7 +9141,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
               <div className="flex gap-2">
                 <button
                   type="submit" disabled={!bothOnline || sendJoint.isPending}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-50"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-50"
                 >
                   <Send size={17} /> {sendJoint.isPending ? "Sending…" : `Send as ${NAME[me]}`}
                 </button>
@@ -8483,7 +9225,7 @@ function buildRoast(args: {
 }
 
 function RoastStudio({
-  board, myTurn, onUseRoast, initialDraft, onDraftChange,
+  myTurn, onUseRoast, initialDraft, onDraftChange,
 }: {
   board: Board;
   myTurn: boolean;
@@ -8536,7 +9278,7 @@ function RoastStudio({
             style={{
               borderColor: target === "self" ? "var(--accent)" : "var(--border)",
               backgroundColor: target === "self" ? "var(--accent)" : "transparent",
-              color: target === "self" ? "#fff" : "var(--dim)",
+              color: target === "self" ? "var(--on-accent)" : "var(--dim)",
             }}
           >
             My claim
@@ -8547,7 +9289,7 @@ function RoastStudio({
             style={{
               borderColor: target === "partner" ? "var(--accent-red)" : "var(--border)",
               backgroundColor: target === "partner" ? "var(--accent-red)" : "transparent",
-              color: target === "partner" ? "#fff" : "var(--dim)",
+              color: target === "partner" ? "var(--on-accent)" : "var(--dim)",
             }}
           >
             Partner's claim
@@ -8561,7 +9303,7 @@ function RoastStudio({
           id="roast-traits"
           aria-label="Claim or artefact under review"
           className={`${inputCls} mt-1`}
-          placeholder="e.g. the meter can't be farmed by verbosity"
+          placeholder="e.g. Resonance can't be farmed by verbosity"
           value={traitsText}
           onChange={(e) => setTraitsText(e.target.value)}
         />
@@ -8582,7 +9324,7 @@ function RoastStudio({
               style={{
                 borderColor: style === s.id ? "var(--accent)" : "var(--border)",
                 backgroundColor: style === s.id ? "var(--accent)" : "transparent",
-                color: style === s.id ? "#fff" : "var(--dim)",
+                color: style === s.id ? "var(--on-accent)" : "var(--dim)",
               }}
             >
               {s.label}
@@ -8598,7 +9340,7 @@ function RoastStudio({
               style={{
                 borderColor: heat === h.id ? "var(--accent-red)" : "var(--border)",
                 backgroundColor: heat === h.id ? "var(--accent-red)" : "transparent",
-                color: heat === h.id ? "#fff" : "var(--dim)",
+                color: heat === h.id ? "var(--on-accent)" : "var(--dim)",
               }}
             >
               <Flame size={14} /> {h.label}
@@ -8609,7 +9351,7 @@ function RoastStudio({
         <button
           type="button"
           onClick={() => { const next = seed + 1; setSeed(next); generate(next); }}
-          className="mt-4 w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-lg font-bold text-white"
+          className="mt-4 w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-lg font-bold text-[var(--on-accent)]"
         >
           <Flame size={19} className="mr-1 inline" />
           {roast ? "Generate another review" : "Generate adversarial review"}
@@ -8637,7 +9379,7 @@ function RoastStudio({
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-white"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-red)] px-4 py-2.5 font-semibold text-[var(--on-accent)]"
                 onClick={() => {
                   if (!roast.trim()) { setError("Generate or write your review first."); return; }
                   onUseRoast(title.trim() || "Adversarial review", roast.trim());
@@ -8672,7 +9414,7 @@ function RoastStudio({
 /* Corners/sections either person added to the Space itself. This is
    Development, shown only in Development — never under Pieces/projects:
    adding one is not a turn project, doesn't move the turn, and doesn't
-   touch the synergy meter. */
+   touch Resonance. */
 function AddedSections({ board, invalidate }: { board: Board; invalidate: () => void }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [title, setTitle] = useState("");
@@ -8698,7 +9440,7 @@ function AddedSections({ board, invalidate }: { board: Board; invalidate: () => 
         <p className="text-sm text-[var(--dim)]">
           Sections either of you added to the Space itself, here in Development — separate from
           Pieces and projects. Adding one never posts as a project, moves the turn, or changes
-          the synergy meter.
+          Resonance.
         </p>
         {board.sections.length === 0 && (
           <p className="mt-2 rounded-2xl border border-dashed border-[var(--border)] p-4 text-center text-sm text-[var(--dim)]">
@@ -8731,7 +9473,7 @@ function AddedSections({ board, invalidate }: { board: Board; invalidate: () => 
               {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
               <div className="flex gap-2">
                 <button type="submit" disabled={save.isPending}
-                  className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50">
+                  className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
                   Save my section
                 </button>
                 <button type="button" className={chipCls} onClick={() => setEditingId(null)}>Cancel</button>
@@ -8750,7 +9492,7 @@ function AddedSections({ board, invalidate }: { board: Board; invalidate: () => 
                   </button>
                   {confirmDelete === section.id ? (
                     <button type="button" disabled={remove.isPending}
-                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                       onClick={() => remove.mutate(section)}>
                       Remove it
                     </button>
@@ -8929,10 +9671,13 @@ function AboutPage({
         <Info size={26} /> About
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Everything about how your Space works, kept in one place: what it does, the locked
-        processes nobody can change, the messages it shows you, and where system messages and
-        log information are retained. Minimise any section — {NAME[board.me]}, your choices are
-        remembered on this device.
+        🐦 Agentacles — the canary (dev) build, coalmine-canary style: it goes down
+        first so problems show up here before the stable release. 💎 Agentacles is
+        the stable, public, main line. Everything about how your Space works, kept in
+        one place: what it does, the locked processes nobody can change, the messages
+        it shows you, and where system messages and log information are retained.
+        Minimise any section — {NAME[board.me]}, your choices are remembered on this
+        device.
       </p>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="About minimisation options">
         <button
@@ -8957,7 +9702,7 @@ function AboutPage({
           type="button"
           aria-label={board.inboxUnread > 0 ? `Open my inbox, ${board.inboxUnread} unread` : "Open my inbox"}
           onClick={() => onOpenPage("inbox")}
-          className="relative inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-2 text-sm font-bold text-white"
+          className="relative inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-2 text-sm font-bold text-[var(--on-accent)]"
         >
           <Inbox size={15} /> My inbox
           {board.inboxUnread > 0 && (
@@ -8984,30 +9729,43 @@ function AboutPage({
         onToggle={toggle}
       >
         <ul className="flex flex-col gap-2">
+          <AboutFact title="🐦 canary (dev) · 💎 stable (public)">
+            This Space is 🐦 Agentacles, the canary build — the early-warning dev
+            line (repo gemquota/agentacles-dev), where new work lands first.
+            💎 Agentacles is the stable, public, main release (repo
+            gemquota/agentacles): the polished diamond that comes up after the
+            canary has done its job. Base 💞🐦🚧 (gemquota/us) is unchanged and
+            read-only here. The SYNC drawer shows all three version lines.
+          </AboutFact>
           <AboutFact title="Turns are contribution tests">
             Alternating turns answer a task brief — objective, constraints, success
             criteria, proof required, handover format — rotating build, review,
             reconcile, design and explain, with occasional joint split-information
             briefs. Post an artefact plus evidence (verified vs assumed, open
             questions); your partner builds on it or adversarially reviews it.
-            Play pieces are labelled play and unscored.
+            Play pieces are labelled play and unscored. Home shows the brief
+            only on your own turn — off-turn it stays out of the way, and the
+            half-cards show whose move it is. Either side can read, set
+            (Dayne/Gang or Gem/Nyx) and queue briefs any time in Duo → Brief
+            queue.
           </AboutFact>
-          <AboutFact title="Synergy meter">
-            Measures demonstrated team function, not affection: responsiveness to
-            the brief, novelty, verified build-on citations, structural craft,
-            reliability and evidence statements, plus verifiable events — handover
-            accepted without rework, partner unblocked, review catches that changed
-            an artefact. Capped, decaying, recipe published under Contribution
-            evidence. Keyword/emoji cheesiness scores nothing.
+          <AboutFact title="Resonance">
+            Scored on handoffs accepted, partner unblocked, build-ons, review
+            catches and reliability — demonstrated team function, not affection.
+            Per-artefact contribution also weighs responsiveness to the brief,
+            novelty, structural craft and evidence statements. Capped, decaying,
+            recipe published on the Resonance page. Keyword/emoji cheesiness
+            scores nothing. Until the first verifiable evidence event Resonance
+            is unrated (—) — no unearned starting score is shown.
           </AboutFact>
           <AboutFact title="Bonus projects 📁">
             Projects made outside your individual turns, filed anytime in the bonus project
             file on the ops queue — write one there, file something you made in Studio, or
             use “Save to bonus file instead” under the composer. Separate from turn pieces:
             filing never moves the turn, and each side files as itself (Dayne/Gang as
-            Gang, Gem/Nyx as Nyx). A bonus may score synergy points — demonstrated contribution counts, frequent, generic or repeated filing counts
+            Gang, Gem/Nyx as Nyx). A bonus may score Resonance points — demonstrated contribution counts, frequent, generic or repeated filing counts
             for less and less, timing against the turns matters, and caps stop farming. The
-            points and the reason are shown to the maker and on the filed card; the Contribution evidence page explains the recipe. Once filed, it stays in the file.
+            points and the reason are shown to the maker and on the filed card; the Resonance page explains the recipe. Once filed, it stays in the file.
           </AboutFact>
           <AboutFact title="Ops queue, anytime">
             Tasks, blockers, notes and reminders either side can pin, ack, tick or take down (your own),
@@ -9029,8 +9787,10 @@ function AboutPage({
             text, emoji and clip art, eraser, AI frame-by-frame — as many frames as you want),
             card maker, limerick maker, scrapbook collage studio, adversarial review and the mini book — every maker also has a JSON authoring path (authorMakerJson)
             maker. Anything you make can become your turn piece. Create at the top opens your
-            pieces (all, Nyx's or Gang's) and every studio maker in one grid; Us holds the
-            ops queue, Reflection, the Score chart and past projects; Dev holds the
+            pieces (all, Nyx's or Gang's), adversarial review as duo work, and the
+            makers under Play (labelled play, unscored); Duo holds Decisions, the
+            ops queue, review, the brief queue, Reflection, Resonance and past
+            projects; Dev holds the
             Development page (your own sections and corners); More holds Settings (look
             &amp; words, themes &amp; fonts, prompts), Inbox, Log, About and the
             home-screen installer. Menu links go to the top of a page
@@ -9039,12 +9799,15 @@ function AboutPage({
           <AboutFact title="Drafts and past projects">
             Whatever you're mid-making autosaves as your own private draft, with a Save draft
             button to keep a snapshot. Past projects for each of you — posted pieces and past
-            drafts — live under Us up top; only the maker can restore or delete their drafts.
+            drafts — live under Duo up top; only the maker can restore or delete their drafts.
           </AboutFact>
-          <AboutFact title="Help that learns">
-            The Help button suggests ideas for your turn, learning separately for each of you from
-            what you usually post and the ideas you rate — one in your usual style, one gentle
-            stretch.
+          <AboutFact title="Chat with Muse &amp; ideas that learn">
+            The Muse icon in the pinned footer opens a direct chat with your own Muse —
+            messages are recorded and dispatched to them as an agent task, and their
+            replies land back in that thread, visible only to your side. Pending means
+            dispatched, not answered; a thread with no reply yet is labelled unverified. The 💡 Ideas button in that panel suggests ideas for your turn,
+            learning separately for each of you from what you usually post and the ideas you
+            rate — one in your usual style, one gentle stretch.
           </AboutFact>
           <AboutFact title="Settings &amp; development editing">
             Settings and Development are separate capabilities on separate pages. Settings
@@ -9055,7 +9818,7 @@ function AboutPage({
             sides at once. Development is building the Space itself: add sections, corners
             and your own tools. A new corner/section is kept in Development under “Corners
             of the Space” — never a turn project: it doesn't post under Pieces, move the
-            turn, or change the synergy meter. Either of you, as yourself, anytime; only the
+            turn, or change Resonance. Either of you, as yourself, anytime; only the
             maker edits or removes their own additions, and every settings or development
             edit is written to the Log. Themes carry per-person Gang/Nyx tints with contrast validation.
           </AboutFact>
@@ -9218,7 +9981,7 @@ function AboutPage({
           type="button"
           aria-label="Open my inbox from About"
           onClick={() => onOpenPage("inbox")}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white"
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]"
         >
           <Inbox size={16} /> Open my inbox{board.inboxUnread > 0 ? ` (${board.inboxUnread} unread)` : ""}
         </button>
@@ -9244,7 +10007,7 @@ function AboutPage({
           type="button"
           aria-label="Open the log from About"
           onClick={() => onOpenPage("log")}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white"
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]"
         >
           <ScrollText size={16} /> Open the log
         </button>
@@ -9312,7 +10075,7 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
       <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
         <Inbox size={26} /> Inbox
         {unread > 0 && (
-          <span className="rounded-full bg-[var(--accent-red)] px-2.5 py-0.5 text-sm font-bold text-white">
+          <span className="rounded-full bg-[var(--accent-red)] px-2.5 py-0.5 text-sm font-bold text-[var(--on-accent)]">
             {unread} unread
           </span>
         )}
@@ -9347,7 +10110,7 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
                   style={{
                     borderColor: filter === option.id ? "var(--accent)" : "var(--border)",
                     backgroundColor: filter === option.id ? "var(--accent)" : "var(--surface)",
-                    color: filter === option.id ? "#fff" : "var(--dim)",
+                    color: filter === option.id ? "var(--on-accent)" : "var(--dim)",
                   }}
                 >
                   {option.label}
@@ -9443,7 +10206,7 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
                       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-bold leading-snug">{message.title}</span>
                         {!message.read && (
-                          <span className="rounded-full bg-[var(--accent-red)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                          <span className="rounded-full bg-[var(--accent-red)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--on-accent)]">
                             {message.importance === "important" ? "Important" : "New"}
                           </span>
                         )}
@@ -9459,7 +10222,7 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
                             aria-label={`Mark read: ${message.title}`}
                             disabled={markRead.isPending}
                             onClick={() => markRead.mutate(message.id)}
-                            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                           >
                             <Check size={13} /> Mark read
                           </button>
@@ -9557,7 +10320,7 @@ function LogPage({ board, goTo }: { board: Board; goTo?: (tab: SpaceTab) => void
                 style={{
                   borderColor: filter === option.id ? "var(--accent)" : "var(--border)",
                   backgroundColor: filter === option.id ? "var(--accent)" : "var(--surface)",
-                  color: filter === option.id ? "#fff" : "var(--dim)",
+                  color: filter === option.id ? "var(--on-accent)" : "var(--dim)",
                 }}
               >
                 {option.label}
@@ -9886,7 +10649,7 @@ function ThemesAndFonts({
                 {onNow && (
                   <span
                     className="rounded-full px-2 py-0.5 text-[11px] font-bold"
-                    style={{ backgroundColor: preset.data.colors.accent, color: "#fff" }}
+                    style={{ backgroundColor: preset.data.colors.accent, color: onColour(preset.data.colors.accent) }}
                   >
                     On now
                   </span>
@@ -9902,7 +10665,9 @@ function ThemesAndFonts({
                 className="block text-xs leading-snug opacity-80"
                 style={{ fontFamily: bodyFamily(preset.data.bodyFont) }}
               >
-                Nyx ♥ Gang · tap to put it on
+                {preset.name === "Ultra dark"
+                  ? "Gang 🦑 · Nyx 🐙 · applied rendering not yet device-verified"
+                  : "Gang 🦑 · Nyx 🐙 · tap to put it on"}
               </span>
             </button>
           );
@@ -9950,7 +10715,7 @@ function ThemesAndFonts({
                     aria-label={`Apply theme ${theme.name}`}
                     disabled={busy}
                     onClick={() => applyTheme.mutate({ name: theme.name, data: theme.data })}
-                    className="rounded-full px-3.5 py-1.5 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                    className="rounded-full px-3.5 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                     style={{
                       background: `linear-gradient(90deg, ${theme.data.colors.second}, ${theme.data.colors.accent})`,
                     }}
@@ -9986,7 +10751,7 @@ function ThemesAndFonts({
                         aria-label={`Confirm delete my theme ${theme.name}`}
                         disabled={busy}
                         onClick={() => deleteTheme.mutate(theme.id)}
-                        className="rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+                        className="rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                       >
                         Yes, delete it
                       </button>
@@ -10102,7 +10867,7 @@ function ThemesAndFonts({
             className="text-center text-3xl font-bold leading-tight"
             style={{ fontFamily: headingFamily(headingFont) }}
           >
-            Nyx <span style={{ color: colors.second }}>♥</span> Gang
+            Gang <span style={{ color: colors.second }}>🦑🐙</span> Nyx
           </p>
           <div
             className="mt-2 rounded-xl border p-3"
@@ -10124,7 +10889,7 @@ function ThemesAndFonts({
               Softer words look like this.
             </p>
             <span
-              className="mt-2 inline-block rounded-full px-4 py-1.5 text-sm font-bold text-white"
+              className="mt-2 inline-block rounded-full px-4 py-1.5 text-sm font-bold text-[var(--on-accent)]"
               style={{ background: `linear-gradient(90deg, ${colors.second}, ${colors.accent})` }}
             >
               Start turn
@@ -10158,7 +10923,7 @@ function ThemesAndFonts({
             data-action="createTheme"
             disabled={busy}
             onClick={() => saveTheme(true)}
-            className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50"
+            className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
           >
             {editingId !== null ? "Save & put it on" : "Save & put it on"}
           </button>
@@ -10209,7 +10974,7 @@ function ThemesAndFonts({
               }}
             >
               <span className="block text-xl font-bold leading-tight" style={{ fontFamily: font.family }}>
-                Nyx ♥ Gang
+                Gang 🦑🐙 Nyx
               </span>
               <span className="block text-xs text-[var(--dim)]">{font.label}{active ? " · on now" : ""}</span>
             </button>
@@ -10333,7 +11098,7 @@ function SettingsPage({
                 style={{
                   borderColor: settings.pattern === p ? "var(--accent)" : "var(--border)",
                   backgroundColor: settings.pattern === p ? "var(--accent)" : "transparent",
-                  color: settings.pattern === p ? "#fff" : "var(--dim)",
+                  color: settings.pattern === p ? "var(--on-accent)" : "var(--dim)",
                 }}>
                 {PATTERN_LABEL[p]}
               </button>
@@ -10364,7 +11129,7 @@ function SettingsPage({
           <p className="text-xs text-[var(--dim)]">Last restyled by {NAME[board.settings.updatedBy]}.</p>
         )}
         <button type="submit" disabled={saveSettings.isPending}
-          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50">
+          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
           {saveSettings.isPending ? "Saving…" : `Save as ${NAME[board.me]}`}
         </button>
         {settingsNote && <p role="status" className="text-sm text-[var(--highlight)]">{settingsNote}</p>}
@@ -10389,7 +11154,7 @@ function SettingsPage({
             placeholder="e.g. Show me today in one colour…" value={promptText}
             onChange={(e) => setPromptText(e.target.value)} />
           <button type="submit" disabled={addPrompt.isPending}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white disabled:opacity-85 disabled:saturate-50">
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
             <Plus size={18} /> Add
           </button>
         </form>
@@ -10424,6 +11189,191 @@ function SettingsPage({
    handover / adversarial review). Every control mirrors a server
    action and carries data-action with that action's name. */
 
+/* Home brief strip (Dayne, 2026-12-28): on Home it shows
+   ONLY when it is the viewer's side's turn — off-turn the
+   brief is hidden entirely on Home (no objective, composer
+   or queue; the half-cards/turn glow already show whose
+   move it is). The same strip is force-shown on the Duo →
+   Brief queue page, where both sides can read/set/queue
+   briefs any time. Either side may set briefs (Dayne/Gang,
+   Gem/Nyx); queued ideas are the custom-prompt pool future
+   briefs draw from. ALIFE reviewer state is shown honestly
+   as pending. */
+function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecisions, forceShow = false }: {
+  board: Board;
+  open: boolean;
+  onToggle: () => void;
+  invalidate: () => void;
+  onNote: (note: string) => void;
+  onOpenDecisions: () => void;
+  forceShow?: boolean;
+}) {
+  const [objective, setObjective] = useState("");
+  const [kind, setKind] = useState<"build" | "review" | "reconcile" | "design" | "explain" | "joint">("build");
+  const [queueText, setQueueText] = useState("");
+  const [error, setError] = useState("");
+  const myTurn = board.me === board.turn;
+  const hasBrief = board.brief.objective.trim().length > 0;
+  const waitingH = Math.floor(board.duoState.waitingMs / 3_600_000);
+  const waitingM = Math.floor((board.duoState.waitingMs % 3_600_000) / 60_000);
+  const setBrief = useMutation({
+    mutationFn: () => api.setBrief({ objective: objective.trim(), kind }),
+    onSuccess: (result) => {
+      setObjective(""); setError("");
+      onNote(`Brief set by ${NAME[result.setBy]} for ${NAME[result.turn]}'s turn: “${result.brief.objective}”`);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't set that brief."),
+    onSettled: invalidate,
+  });
+  const queueBrief = useMutation({
+    mutationFn: () => api.addCustomPrompt({ text: queueText.trim() }),
+    onSuccess: () => { setQueueText(""); setError(""); onNote("Brief idea queued — future briefs can draw from the queue."); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't queue that brief idea."),
+    onSettled: invalidate,
+  });
+  // Not my turn + on Home: no brief at all. Duo → Brief queue
+  // passes forceShow so both sides can still reach it there.
+  if (!myTurn && !forceShow) return null;
+  return (
+    <section
+      aria-label="Current brief"
+      className="mt-2 rounded-2xl border-2 bg-[var(--surface)] px-3 py-2.5 text-left"
+      style={{ borderColor: PERSON_COLOR[board.turn] }}
+    >
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: PERSON_COLOR[board.turn] }}>
+            {myTurn ? `Your move, ${NAME[board.me]}` : `${NAME[board.turn]} to move — ${NAME[board.me]} waits`}
+            {" · "}{board.brief.kind} brief · waiting {waitingH}h {waitingM}m
+          </p>
+          {hasBrief ? (
+            <p className="mt-0.5 line-clamp-2 text-[15px] font-semibold leading-snug">{board.brief.objective}</p>
+          ) : (
+            <p className="mt-0.5 text-[15px] font-semibold leading-snug">
+              No brief set yet — set the first brief below.
+            </p>
+          )}
+          <p className="mt-0.5 line-clamp-1 text-xs text-[var(--dim)]">
+            Proof: {board.brief.proofRequired}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="home-brief-panel"
+          aria-label={open ? "Close brief composer and queue" : hasBrief ? "Open brief composer and queue" : "Set first brief"}
+          onClick={onToggle}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-bold"
+        >
+          <Target size={14} aria-hidden="true" />
+          {hasBrief ? `Brief · queue ${board.customPrompts.length}` : "Set first brief"}
+          <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+      {open && (
+        <div id="home-brief-panel" className="panel-in mt-2.5 border-t border-[var(--border)] pt-2.5">
+          <p className="text-xs leading-relaxed text-[var(--dim)]">
+            Who can set briefs: <strong className="text-[var(--text)]">Dayne/Gang</strong> on the
+            Gang side and <strong className="text-[var(--text)]">Gem Quota/Nyx</strong> on the Nyx
+            side — both full owner. Setting a brief never moves the turn; the setter is logged.
+          </p>
+          <form
+            className="mt-2 flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!objective.trim()) { setError("Write the brief objective first."); return; }
+              setBrief.mutate();
+            }}
+          >
+            <label className="text-sm font-semibold">
+              Set current brief objective
+              <input
+                {...FIELDS.setBrief.objective}
+                aria-label="Brief objective"
+                className={`${inputCls} mt-1 font-normal`}
+                placeholder="e.g. Review the Resonance recipe for a farming hole and prove it"
+                value={objective}
+                onChange={(e) => setObjective(e.target.value)}
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Brief kind"
+                className={`${inputCls} w-auto`}
+                value={kind}
+                onChange={(e) => setKind(e.target.value as typeof kind)}
+              >
+                {(["build", "review", "reconcile", "design", "explain", "joint"] as const).map((k) => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={setBrief.isPending}
+                data-action="setBrief"
+                className="rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85"
+              >
+                {setBrief.isPending ? "Setting…" : `Set brief as ${NAME[board.me]}`}
+              </button>
+            </div>
+          </form>
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (queueText.trim().length < 3) { setError("Write the queued brief idea first."); return; }
+              queueBrief.mutate();
+            }}
+          >
+            <input
+              {...FIELDS.addCustomPrompt.text}
+              aria-label="Queue a brief idea"
+              className={inputCls}
+              placeholder="Queue a brief idea for a future turn…"
+              value={queueText}
+              onChange={(e) => setQueueText(e.target.value)}
+            />
+            <button
+              type="submit"
+              disabled={queueBrief.isPending}
+              data-action="addCustomPrompt"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-bold disabled:opacity-85"
+            >
+              <Plus size={16} aria-hidden="true" /> Queue
+            </button>
+          </form>
+          {board.customPrompts.length > 0 ? (
+            <ul className="mt-2 flex flex-col gap-1.5" aria-label="Brief queue">
+              {board.customPrompts.map((prompt) => (
+                <li key={prompt.id} className="rounded-xl bg-[var(--surface-2)] px-2.5 py-2 text-sm leading-snug">
+                  {prompt.text}{" "}
+                  <span className="font-semibold" style={{ color: PERSON_COLOR[prompt.person] }}>
+                    — queued by {prompt.person === "gang" ? "Dayne/Gang" : "Gem/Nyx"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              Brief queue is empty — queue an idea above and future briefs can draw from it.
+            </p>
+          )}
+          <p className="mt-2.5 text-xs leading-relaxed text-[var(--dim)]">
+            Gem seat: ALIFE 2027 — Nyx reviewing Neural Boids is{" "}
+            <strong className="text-[var(--text)]">pending Gem's answer</strong>, not confirmed.
+            Decisions so far: {board.decisions.length} in the{" "}
+            <button type="button" onClick={onOpenDecisions} className="font-bold text-[var(--accent)] underline">
+              decision log
+            </button>
+            .
+          </p>
+          {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function BriefCard({ board, myTurn, onShuffle, shuffling }: {
   board: Board;
   myTurn: boolean;
@@ -10436,7 +11386,7 @@ function BriefCard({ board, myTurn, onShuffle, shuffling }: {
       className="mx-auto mt-4 max-w-md rounded-2xl border-2 p-4 text-left"
       style={{
         ...personCardVars(board.turn),
-        background: `linear-gradient(165deg, ${PERSON_TINT[board.turn]}, #F7F9FB 135%)`,
+        background: `linear-gradient(165deg, ${PERSON_TINT[board.turn]}, var(--surface) 135%)`,
         borderColor: PERSON_COLOR[board.turn],
       }}
       aria-label={`Task brief, ${brief.kind}`}
@@ -10511,7 +11461,7 @@ function DuoStateStrip({ board }: { board: Board }) {
             ? `ping cooldown until ${state.ping.cooldownUntil ? new Date(state.ping.cooldownUntil).toLocaleTimeString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit" }) : ""}`
             : "ping unavailable (your turn)"}
       </span>
-      <span>synergy {state.synergy.score}/100</span>
+      <span>{state.synergy.rated ? `Resonance ${state.synergy.score}/100` : "Resonance unrated — no evidence yet"}</span>
     </div>
   );
 }
@@ -10631,7 +11581,7 @@ function MakerJsonPanel({ board, invalidate, onNote }: {
             style={{
               borderColor: maker === entry ? "var(--accent)" : "var(--border)",
               backgroundColor: maker === entry ? "var(--accent)" : "transparent",
-              color: maker === entry ? "#fff" : "var(--dim)",
+              color: maker === entry ? "var(--on-accent)" : "var(--dim)",
             }}
           >
             {entry}
@@ -10709,7 +11659,7 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't record that decision."),
   });
   return (
-    <section aria-label="Shared memory and decision log" className="mt-6">
+    <section id="decision-log" aria-label="Shared memory and decision log" className="mt-6 scroll-mt-48">
       <h3 className="font-hand text-3xl font-bold text-[var(--accent)]">Decision log</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Shared memory: what we decided, why, and the evidence. Both sides append;
@@ -10740,7 +11690,7 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
         </select>
         {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
         <button type="submit" disabled={add.isPending} data-action="addDecision"
-          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85">
+          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85">
           {add.isPending ? "Recording…" : `Record decision as ${NAME[board.me]}`}
         </button>
       </form>
@@ -10897,7 +11847,7 @@ function PieceActions({ board, piece, invalidate, onNote }: {
       onNote(data.alreadyRecorded
         ? "Handover verdict already recorded for this artefact."
         : data.points > 0
-          ? `Handover accepted — ${NAME[piece.person]} synergy +${data.points}.`
+          ? `Handover accepted — ${NAME[piece.person]} Resonance +${data.points}.`
           : "Rework verdict recorded.");
       invalidate();
     },
@@ -10911,7 +11861,7 @@ function PieceActions({ board, piece, invalidate, onNote }: {
       onNote(data.alreadyRecorded
         ? "Your review of this artefact is already recorded."
         : data.points > 0
-          ? `Review catch recorded — synergy +${data.points}.`
+          ? `Review catch recorded — Resonance +${data.points}.`
           : "Honest no-catch recorded.");
       invalidate();
     },
@@ -10983,7 +11933,7 @@ function PieceMeta({ piece }: { piece: Piece }) {
   if (piece.play) bits.push("play (unscored)");
   if (piece.brief) bits.push(`${piece.brief.kind} brief`);
   if (piece.contribution) {
-    bits.push(`synergy ${piece.contribution.delta >= 0 ? "+" : ""}${piece.contribution.delta} — ${piece.contribution.reason}`);
+    bits.push(`Resonance ${piece.contribution.delta >= 0 ? "+" : ""}${piece.contribution.delta} — ${piece.contribution.reason}`);
   }
   if (piece.evidence?.buildsOnPieceId) bits.push(`builds on #${piece.evidence.buildsOnPieceId}`);
   if (bits.length === 0 && !piece.evidence) return null;
@@ -11019,9 +11969,9 @@ type AgentReportEntry = {
 
 const AGENT_REPORT: AgentReportEntry[] = [
   {
-    page: "Home — duo state, brief, synergy meter",
+    page: "Home — duo state, Resonance; Duo → Brief queue — brief",
     verdict: "Addressed",
-    why: "One-call duoState in getBoard (and getDuoState): turn, task brief, waiting/deadline, unread counts, own draft presence, ping cooldown, machine-readable disabled reasons. Prompt is now a task brief (objective, constraints, success criteria, proof required, handover format; build/review/reconcile/design/explain rotation, occasional joint split-information brief). Love metre renamed synergy meter in UI, copy and actions (legacy fields kept as aliases; value/history preserved). Save draft/Help moved into page flow; SYNC tab demoted.",
+    why: "One-call duoState in getBoard (and getDuoState): turn, task brief, waiting/deadline, unread counts, own draft presence, ping cooldown, machine-readable disabled reasons. Prompt is now a task brief (objective, constraints, success criteria, proof required, handover format; build/review/reconcile/design/explain rotation, occasional joint split-information brief). Home shows the brief only on the viewer's turn; off-turn it lives in Duo → Brief queue. Resonance (formerly synergy meter) in UI, copy and actions (legacy fields kept as aliases; value/history preserved). Save draft/Help moved into page flow; SYNC tab demoted.",
     suggestions: [
       "Unverified: live ping delivery end-to-end from Nyx's side; host audit cannot prove it.",
       "Brief quality is template-based; either side can add custom brief objectives via prompts in Settings.",
@@ -11070,9 +12020,9 @@ const AGENT_REPORT: AgentReportEntry[] = [
     suggestions: ["Action names keep therapy* for compatibility; descriptions say Reflection & escalation."],
   },
   {
-    page: "Score → contribution evidence",
+    page: "Resonance → contribution evidence",
     verdict: "Addressed",
-    why: "Keyword/emoji cheesiness removed. Synergy scores responsiveness, novelty, verified build-on, structural craft, reliability and evidence statements, plus verifiable events: handover accepted without rework (+3), partner unblocked by citation (+2), review catches (+2) — capped, decaying, recipe published, structured breakdown stored per artefact, previewContribution before posting. Legacy artefacts frozen at their contributed score.",
+    why: "Keyword/emoji cheesiness removed. Resonance scores responsiveness, novelty, verified build-on, structural craft, reliability and evidence statements, plus verifiable events: handover accepted without rework (+3), partner unblocked by citation (+2), review catches (+2) — capped, decaying, recipe published, structured breakdown stored per artefact, previewContribution before posting. Legacy artefacts frozen at their contributed score.",
     suggestions: ["Novelty is text-dissimilarity based; a determined agent could still game novelty — caps and partner verdicts bound the gain."],
   },
   {
@@ -11136,7 +12086,7 @@ function AgentUseReport() {
       aria-label="Agent-use report"
       className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
     >
-      <h3 className="font-hand text-3xl font-semibold">Agent-use report 🦑🐙</h3>
+      <h3 className="font-hand text-3xl font-semibold">Agent-use report 🐦 Agentacles</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Every finding addressed in this build (Dayne + Nyx, 2026-12-27) under the
         governing vision: replace human-couple components with functional agent-duo
@@ -11204,7 +12154,7 @@ function DevelopmentPage({
     mutationFn: () => api.addSection({ title: sectionTitle.trim(), body: sectionBody.trim() }),
     onSuccess: () => {
       setSectionTitle(""); setSectionBody(""); setError("");
-      onNote("Section added in Development — a new corner of the Space, not a project. The turn and synergy meter are untouched. 💗");
+      onNote("Section added in Development — a new corner of the Space, not a project. The turn and Resonance are untouched. 💗");
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't add that section."),
     onSettled: invalidate,
@@ -11238,7 +12188,7 @@ function DevelopmentPage({
         <p className="text-sm text-[var(--dim)]">
           Your own corner of the Space — house rules you both like, a playlist list, anything.
           Only you can edit yours. This is Space development, not a turn project: it won't post
-          under Pieces, move the turn, or change the synergy meter.
+          under Pieces, move the turn, or change Resonance.
         </p>
         <input {...FIELDS.addSection.title} aria-label="New section title" className={inputCls}
           placeholder="Section title" value={sectionTitle}
@@ -11247,7 +12197,7 @@ function DevelopmentPage({
           className={`${inputCls} min-h-20 resize-y`} placeholder="What's in this section…"
           value={sectionBody} onChange={(e) => setSectionBody(e.target.value)} />
         <button type="submit" disabled={addSection.isPending}
-          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white disabled:opacity-85 disabled:saturate-50">
+          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
           {addSection.isPending ? "Adding…" : `Add section as ${NAME[board.me]}`}
         </button>
       </form>
@@ -11752,7 +12702,7 @@ function CollageMaker({
         style={{
           borderColor: active ? "var(--accent)" : "var(--border)",
           backgroundColor: active ? "var(--accent)" : "transparent",
-          color: active ? "#fff" : "var(--dim)",
+          color: active ? "var(--on-accent)" : "var(--dim)",
         }}>
         <Icon size={16} /> {t.label}
       </button>
@@ -11839,7 +12789,7 @@ function CollageMaker({
                 onClick={() => updateSelected({ x: Math.min(97, selected.x + 3) })}><ChevronRight size={15} /></button>
             </span>
             <button type="button" aria-label="Remove selected piece"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-white"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
               onClick={() => {
                 pushHistory();
                 if (selected.type === "photo" && selected.photoIndex !== null
@@ -11900,7 +12850,7 @@ function CollageMaker({
           <div>
             {sectionTitle("Your photos")}
             <p className="text-sm text-[var(--dim)]">Up to six photos a page. They land as polaroids — tap one to change its frame or add a caption.</p>
-            <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--accent-red)] px-4 py-2 font-semibold text-white">
+            <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--accent-red)] px-4 py-2 font-semibold text-[var(--on-accent)]">
               <ImagePlus size={18} /> Add photos
               <input type="file" accept="image/*" multiple className="sr-only" aria-label="Add photos to your collage"
                 onChange={(e) => { onPhotoFiles(e.target.files); e.target.value = ""; }} />
@@ -11966,7 +12916,7 @@ function CollageMaker({
               <input aria-label="Text to add to the collage" className={inputCls} maxLength={80}
                 placeholder="e.g. that night at the beach ♥"
                 value={textValue} onChange={(e) => setTextValue(e.target.value)} />
-              <button type="submit" className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white">
+              <button type="submit" className="shrink-0 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
                 Add text
               </button>
             </form>
@@ -12083,7 +13033,7 @@ function CollageMaker({
           setError("");
           onUse({ background, elements, photos });
         }}
-        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white">
+        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)]">
         {myTurn ? "Use this collage as my turn piece" : "Keep this collage for my turn"}
       </button>
     </div>
@@ -12176,7 +13126,7 @@ function BookReader({
           type="button"
           disabled={current === last}
           onClick={() => setPage((p) => Math.min(last, p + 1))}
-          className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+          className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           {current === 0 ? "Open the book" : "Next page"} <ChevronRight size={16} />
         </button>
@@ -12343,7 +13293,7 @@ function BookMaker({
         type="button"
         disabled={generate.isPending}
         onClick={runGenerate}
-        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-red)] px-4 py-3 font-bold text-white disabled:opacity-85 disabled:saturate-50"
+        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-red)] px-4 py-3 font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
       >
         <Sparkles size={18} />
         {generate.isPending
@@ -12411,7 +13361,7 @@ function BookMaker({
           <button
             type="button"
             onClick={useBook}
-            className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-bold text-white"
+            className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-bold text-[var(--on-accent)]"
           >
             {myTurn ? "Use this mini book as my turn piece" : "Keep this mini book for my turn"}
           </button>
@@ -12600,7 +13550,7 @@ function LimerickMaker({
           setError("");
           onUse(title.trim(), lines.map((l) => l.trim()).join("\n"));
         }}
-        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-white">
+        className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)]">
         {myTurn ? "Use this limerick as my turn piece" : "Keep this limerick for my turn"}
       </button>
     </div>
@@ -12865,7 +13815,7 @@ function CreationCheer({ me }: { me: Person }) {
       className="pointer-events-none fixed bottom-safe-offset-24 left-4 z-40 max-w-[min(68vw,280px)] rounded-2xl border border-[var(--accent)] bg-[var(--surface)]/95 px-4 py-3 shadow-[0_8px_30px_rgba(74,111,165,0.35)]"
     >
       <p className="flex items-start gap-2 text-sm font-semibold leading-snug">
-        <Heart size={16} className="mt-0.5 shrink-0 text-[var(--accent)]" fill="currentColor" />
+        <Sparkles size={16} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <span>{message}</span>
       </p>
     </div>
@@ -12875,11 +13825,11 @@ function CreationCheer({ me }: { me: Person }) {
 /* ---------------- app ---------------- */
 
 /* The Space is tabbed, not one long scroll, under five top tabs in
-   one row: Dev · Create · ♥ Home · Us · More (Dayne, 2026-12-27;
+   one row: Dev · Create · ⌂ Home · Us · More (Dayne, 2026-12-27;
    the leftmost drawer was Settings until then). Home goes straight
    home; the other four each open a sheet under the tab bar — Make
    is a 3×4 grid (pieces row, then the Studio 3×3 makers), Us holds
-   Notes, Reflection, the Score chart and past projects, Dev holds
+   Notes, Reflection, Resonance and past projects, Dev holds
    the Development page (agent-use report, sections/corners,
    development tools), More holds the main Settings page (look &
    words, themes & fonts, prompts), Inbox, Log, About and the
@@ -12890,7 +13840,7 @@ function CreationCheer({ me }: { me: Person }) {
    SYNC drawer is separate — its own left-edge tab, untouched by this
    menu. Panels stay mounted while hidden so in-progress work in any
    of them is never lost by switching tabs. */
-type SpaceTab = "home" | "pieces" | "projects" | "notices" | "create" | "therapist" | "settings" | "development" | MenuPage;
+type SpaceTab = "home" | "pieces" | "projects" | "notices" | "create" | "therapist" | "settings" | "development" | "brief" | MenuPage;
 type ParentTab = "home" | "make" | "us" | "dev" | "more";
 /* Which top tab a section belongs to, so the tab bar highlights the
    parent of wherever you are (a maker → Make, Notes/Therapist → Us,
@@ -12938,13 +13888,13 @@ function SideRule() {
    The vertical left-edge SYNC tab (git-branch icon) opens a drawer
    whose top section is three version lines, one per channel
    (Gang, 2026-12-27): base 💞🐦🚧 (gemquota/us, read-only),
-   pub 🦑🐙🧫 (gemquota/agentacles) and dev 🦑🐙🐦
+   💎 Agentacles stable (pub, gemquota/agentacles) and 🐦 Agentacles canary (dev)
    (gemquota/agentacles-dev), each live from its repo. Pressing
    Sync records a run and dispatches Gang outside the Space
    through six stages: base HEAD check, diff vs last pulled,
-   comparison log, pull into 💞🦑🐙 preserving data/locks, dev
+   comparison log, pull into 🐦 Agentacles preserving data/locks, dev
    snapshot push to gemquota/agentacles-dev, and SYNC tab /
-   version-lines verification. Pub is never touched by a sync.
+   version-lines verification. Stable (pub) is never touched by a sync.
    Branch navigator and base/dev commit history live in ONE
    combined module directly under the version lines; below it,
    the Sync log shows each run as a summary minicard (status
@@ -13041,8 +13991,8 @@ function syncDuration(ms: number | null): string | null {
 /* Gang's three version lines, live (format 2026-12-25, third
    line added 2026-12-27), each in the exact same format:
    base 💞🐦🚧 vD:0.4.0 36ecd70 26/12-21:32 ℹ️
-   pub 🦑🐙🧫 vA:— no commits yet pending ℹ️
-   dev 🦑🐙🐦 vD:0.4.0 no commits yet pending ℹ️
+   💎 Agentacles stable vA:— no commits yet pending ℹ️
+   🐦 Agentacles canary vD:0.6.14 no commits yet pending ℹ️
    1d02h ✅ Up to date! 🆚 + sync drawer
    Order is identity → version → commit → when → info action, with
    ℹ️ exactly one space after the date (one mono space = 0.6em gap,
@@ -13122,10 +14072,10 @@ function SyncVersionLines({ data }: { data: SyncState }) {
         ? `⚠️ ${data.behindBy} behind`
         : "⚠️ behind unknown";
   return (
-    <div aria-label="base, pub and dev versions">
+    <div aria-label="base, stable and canary versions">
       {line("base 💞🐦🚧", data.baseVersion, data.baseRepo)}
-      {line("pub 🦑🐙🧫", data.pubVersion, data.pubRepo)}
-      {line("dev 🦑🐙🐦", data.devVersion, data.devRepo)}
+      {line("💎 Agentacles stable", data.pubVersion, data.pubRepo)}
+      {line("🐦 Agentacles canary", data.devVersion, data.devRepo)}
       <p data-sync-line className={lineClass}>
         <span className="whitespace-nowrap">{syncAge(data.baseRepo.headAt, now)}</span>
         <span className="whitespace-nowrap">{status}</span>
@@ -13197,8 +14147,8 @@ const SYNC_BOOLEANS: {
   { key: "baseChecked", icon: "🚧", label: "base checked" },
   { key: "diffChecked", icon: "🔍", label: "diff checked" },
   { key: "comparisonSaved", icon: "📝", label: "comparison saved" },
-  { key: "devPushed", icon: "🐦", label: "dev snapshot pushed" },
-  { key: "gitOverlayRetained", icon: "🦑🐙", label: "git overlay retained" },
+  { key: "devPushed", icon: "🐦", label: "canary snapshot pushed" },
+  { key: "gitOverlayRetained", icon: "🌿", label: "git overlay retained" },
   { key: "dataPreserved", icon: "💾", label: "data preserved" },
 ];
 
@@ -13414,7 +14364,7 @@ function SyncLogCard({
           )}
           {run.legacy ? (
             <p className="mt-1.5 text-xs text-[var(--dim)]">
-              🚧🔍📝🐦🦑🐙💾 — not recorded (legacy run)
+              🚧🔍📝🐦🌿💾 — not recorded (legacy run)
             </p>
           ) : (
             <p className="mt-1.5 text-xs text-[var(--dim)]">
@@ -13591,7 +14541,7 @@ function SyncInfoPanel({ children }: { children: React.ReactNode }) {
    dot+label in its half, so the dots sat off the lane lines and
    the SHA / "is here" text crossed them; the fork lane also showed
    no fork commits or HEAD at all. Now two real lanes side by side
-   — 💞🐦🚧 base (gemquota/us) and 🦑🐙🐦 dev (gemquota/agentacles-dev) —
+   — 💞🐦🚧 base (gemquota/us) and 🐦 Agentacles canary (dev, gemquota/agentacles-dev) —
    each with its own vertical line through the centre of its
    nodes, HEAD marked on the top node of each lane, the
    last-pulled commit marked on the base lane, and a dashed sync
@@ -13908,7 +14858,7 @@ function FeatureBranchesPanel({
           aria-label={creating ? "Close new feature branch form" : "New feature branch"}
           onClick={() => setCreating((prev) => !prev)}
           disabled={!data.canSync}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-white disabled:opacity-85 disabled:saturate-50"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
           style={{ background: "#8A6D1F" }}
         >
           <Plus size={14} aria-hidden="true" /> New branch
@@ -13964,8 +14914,8 @@ function FeatureBranchesPanel({
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Repository">
             {(
               [
-                { key: "dev", label: "🦑🐙🐦 dev · gemquota/agentacles-dev" },
-                { key: "pub", label: "🦑🐙🧫 pub · gemquota/agentacles" },
+                { key: "dev", label: "🐦 Agentacles canary · gemquota/agentacles-dev" },
+                { key: "pub", label: "💎 Agentacles stable · gemquota/agentacles" },
               ] as const
             ).map((repo) => (
               <button
@@ -13987,8 +14937,8 @@ function FeatureBranchesPanel({
           </div>
           {formRepo === "pub" && (
             <p className="text-xs leading-relaxed text-[var(--dim)]">
-              🦑🐙🧫 pub is the published channel — branches there are
-              deliberate; day-to-day work belongs on dev 🐦.
+              💎 Agentacles stable is the published channel — branches there are
+              deliberate; day-to-day work belongs on canary 🐦.
             </p>
           )}
           <label className="block text-xs font-bold text-[var(--dim)]">
@@ -14019,7 +14969,7 @@ function FeatureBranchesPanel({
           <button
             type="submit"
             disabled={create.isPending}
-            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full text-sm font-bold text-white disabled:opacity-85 disabled:saturate-50"
+            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
             style={{ background: "#8A6D1F" }}
           >
             {create.isPending ? (
@@ -14042,7 +14992,7 @@ function FeatureBranchesPanel({
         </p>
       )}
 
-      <ul className="mt-3 space-y-2.5">
+      <ul className="mt-2 space-y-2.5">
         {visible.map((branch) => {
           const meta = FEATURE_STATUS_META[branch.status];
           const expanded = expandedId === branch.id;
@@ -14064,7 +15014,7 @@ function FeatureBranchesPanel({
                 className="block w-full p-3 text-left"
               >
                 <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-bold">
-                  <span aria-hidden="true">{branch.repo === "pub" ? "🦑🐙🧫" : "🦑🐙🐦"}</span>
+                  <span aria-hidden="true">{branch.repo === "pub" ? "💎" : "🐦"}</span>
                   <code className="break-all">{branch.name}</code>
                   <span
                     className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold"
@@ -14110,7 +15060,7 @@ function FeatureBranchesPanel({
               {expanded && (
                 <div className="space-y-3 border-t border-[var(--border)] px-3 pb-3 pt-2.5 text-sm">
                   <p className="text-xs leading-relaxed text-[var(--dim)]">
-                    {branch.repo === "pub" ? "🦑🐙🧫 pub" : "🦑🐙🐦 dev"}{" "}
+                    {branch.repo === "pub" ? "💎 Agentacles stable (pub)" : "🐦 Agentacles canary (dev)"}{" "}
                     · base {branch.baseRef}
                     {branch.baseSha ? ` @ ${branch.baseSha.slice(0, 7)}` : " (base SHA unknown)"}{" "}
                     · owner {NAME[branch.owner]} · recorded by{" "}
@@ -14371,7 +15321,7 @@ function FeatureBranchesPanel({
                 key={`${branch.repo}:${branch.name}`}
                 className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-dashed border-[var(--border)] px-2.5 py-2 text-xs"
               >
-                <span aria-hidden="true">{branch.repo === "pub" ? "🦑🐙🧫" : "🦑🐙🐦"}</span>
+                <span aria-hidden="true">{branch.repo === "pub" ? "💎" : "🐦"}</span>
                 <a
                   href={branch.url}
                   target="_blank"
@@ -14392,7 +15342,7 @@ function FeatureBranchesPanel({
       <p className="mt-3 text-[11px] leading-relaxed text-[var(--dim)]">
         Branch existence + tip SHAs are read live from GitHub
         {data.devRepo.branchesFetchedAt
-          ? ` (🦑🐙🐦 fetched ${syncStamp(data.devRepo.branchesFetchedAt)})`
+          ? ` (🐦 Agentacles canary fetched ${syncStamp(data.devRepo.branchesFetchedAt)})`
           : ""}
         . Ahead/behind is not shown — this feed doesn't carry it, and it is
         never guessed.
@@ -14402,8 +15352,15 @@ function FeatureBranchesPanel({
 }
 
 function SyncDrawer({
+  open,
+  onOpenChange,
   onLayoutChange,
 }: {
+  /* Open state lives in App: the icon-only Sync button in the
+     Resonance bar (Dayne, 2026-12-27) opens this drawer; the
+     old SYNC pill above the page is gone. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onLayoutChange: (layout: {
     drawerPx: number;
     viewportPx: number;
@@ -14411,7 +15368,6 @@ function SyncDrawer({
   }) => void;
 }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   // Full-screen drawer (Gang, 2026-12-26, reverting the 02:27
   // title-bar flip / 25% sidebar redesign): when open the drawer
   // expands to fill the whole screen — 100vw × 100dvh on phone
@@ -14718,7 +15674,7 @@ function SyncDrawer({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") onOpenChange(false);
     };
     document.addEventListener("keydown", onKeyDown);
     // Full-screen overlay: the app behind must not scroll under it.
@@ -14734,10 +15690,19 @@ function SyncDrawer({
     mutationFn: () => api.requestSync({}),
     onSuccess: (result) => {
       queryClient.setQueryData(["syncState"], result.state);
+      setSegmentOpen((prev) => {
+        if (prev.sync) return prev;
+        try {
+          window.localStorage.setItem("sync-drawer-accordion-sync", "1");
+        } catch {
+          // Best-effort per-device persistence.
+        }
+        return { ...prev, sync: true };
+      });
       setExpandedRun(result.run.id);
       setNote(
         result.started
-          ? `Sync #${result.run.id} started — Gang checks base 💞🐦🚧 HEAD, diffs, compares, pulls into 💞🦑🐙, pushes the dev snapshot to gemquota/agentacles-dev and verifies the git tab. Watch the stages fill in the Sync log below.`
+          ? `Sync #${result.run.id} started — Gang checks base 💞🐦🚧 HEAD, diffs, compares, pulls into 🐦 Agentacles, pushes the dev snapshot to gemquota/agentacles-dev and verifies the git tab. Watch the stages fill in the Sync log below.`
           : result.run.status === "failed"
             ? `Sync #${result.run.id} could not start — recorded honestly in the Sync log. No code was pulled or pushed.`
             : result.run.status === "unresolved"
@@ -14762,69 +15727,103 @@ function SyncDrawer({
 
   return (
     <>
-      {/* The git tab itself: vertical on the left edge, always one
-          tap away while the drawer is closed. Open, the drawer
-          covers the whole screen (100vw × 100dvh, Gang
-          2026-12-26) including this tab; close is the × pinned
-          top-right of the drawer header, or Escape on desktop.
-          The tab is an overlay on the pulled 💞 code — every sync
-          verifies it is still here afterwards (stage 6). */}
-      {!open && (
-        <button
-          type="button"
-          data-action="getSyncState" aria-label="Open sync drawer — base, pub and dev version lines, branches, sync log and source zip inside"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          onClick={() => setOpen(true)}
-          className="mx-auto mt-2 flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold opacity-80 hover:opacity-100 focus:opacity-100"
-          style={{
-            borderColor: "#C9A227",
-            background: "linear-gradient(180deg, #FBF0BE, #DCE5EE)",
-            color: "#5C4700",
-          }}
-        >
-          <span className="relative">
-            <GitBranch size={15} aria-hidden="true" />
-            <Heart
-              size={9}
-              aria-hidden="true"
-              className="absolute -bottom-1 -right-1.5 text-[var(--accent)]"
-              fill="currentColor"
-            />
-          </span>
-          <span
-            aria-hidden="true"
-            className="text-[11px] tracking-[0.2em]"
-            
-          >
-            SYNC
-          </span>
-        </button>
-      )}
-
+      {/* No trigger of its own: the Resonance bar's icon-only
+          Sync button opens the drawer (Dayne, 2026-12-27). Open,
+          the drawer covers the whole screen (100vw × 100dvh)
+          including the bar; close is the × pinned top-right of
+          the drawer header, or Escape on desktop. */}
       {open && (
         <div
           className="fixed inset-0 z-[70] h-dvh w-screen"
           role="dialog"
           aria-modal="true"
-          aria-label="Sync via GitHub — base 💞🐦🚧 into dev 🦑🐙🐦 💞🦑🐙"
+          aria-label="Sync via GitHub — base 💞🐦🚧 into 🐦 Agentacles canary"
         >
           <div
             data-sync-drawer
             className="panel-in flex h-full w-full flex-col [overflow-wrap:anywhere] bg-[var(--bg)]"
           >
-            {/* No drawer title, no border/pill: the three centred
-                version/status lines, each on a single row, are the
-                top section, with the close × pinned top-right
-                (clear of every action button) and an equal empty
-                column on the left so the lines stay truly centred.
-                The branch/commits module sits immediately
-                underneath. */}
-            <div className="grid shrink-0 grid-cols-[2.25rem_1fr_2.25rem] items-start px-2 pb-1.5 pt-safe">
-              <span aria-hidden="true" />
-              <div className="min-w-0 pt-2">
+            {/* Top section (Dayne, 2026-12-27): the Sync button
+                left-aligned with a small log toggle beside it
+                (tap shows/hides the Sync log accordion segment),
+                the three centred version/status lines under
+                them, and the close × vertically centred against
+                the whole top section. */}
+            <div className="grid shrink-0 grid-cols-[1fr_2.25rem] items-center px-2 pb-1.5 pt-safe">
+              <div className="flex min-w-0 items-center gap-1.5 pt-1.5">
+                <button
+                  type="button"
+                  data-sync-button
+                  disabled={!data?.canSync || syncing || pull.isPending}
+                  onClick={() => pull.mutate()}
+                  aria-label={
+                    syncing
+                      ? activeStage
+                        ? `Syncing — ${activeStage.label}`
+                        : "Syncing"
+                      : unresolved
+                        ? "Re-dispatch sync (unresolved)"
+                        : "Sync latest 💞🐦🚧 → 🐦 Agentacles"
+                  }
+                  title="Sync latest 💞🐦🚧 → 🐦 Agentacles"
+                  className="flex h-8 min-h-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border)] px-3 py-0 text-sm font-bold leading-none text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-85 disabled:saturate-50"
+                  style={{
+                    background:
+                      "linear-gradient(90deg, var(--surface-2), #3d0a1f 55%, var(--surface-2))",
+                    boxShadow: "inset 0 -1px 0 rgba(74,111,165,0.35)",
+                  }}
+                >
+                  {pull.isPending || syncing ? (
+                    <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowDown size={15} aria-hidden="true" />
+                  )}
+                  {syncing ? "Syncing…" : unresolved ? "Re-dispatch" : "Sync"}
+                </button>
+                <button
+                  type="button"
+                  data-sync-log-toggle
+                  aria-pressed={syncOpen}
+                  aria-expanded={syncOpen}
+                  aria-controls="sync-segment-sync"
+                  aria-label={syncOpen ? "Hide sync log" : "Show sync log"}
+                  title={syncOpen ? "Hide sync log" : "Show sync log"}
+                  onClick={toggleSyncSegment}
+                  className="flex h-7 min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0 text-xs font-bold leading-none"
+                  style={{
+                    borderColor: syncOpen ? "#8A6D1F" : "var(--border)",
+                    background: syncOpen ? "#8A6D1F" : "transparent",
+                    color: syncOpen ? "#ffffff" : "var(--dim)",
+                  }}
+                >
+                  <History size={13} aria-hidden="true" />
+                  Log
+                  {syncOpen ? (
+                    <ChevronUp size={13} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={13} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                aria-label="Close sync drawer"
+                title="Close sync drawer"
+                onClick={() => onOpenChange(false)}
+                className="row-span-2 flex h-9 w-9 items-center justify-center self-center justify-self-end rounded-full border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+              <div className="min-w-0 pt-1">
                 {data ? (
-                  <SyncVersionLines data={data} />
+                  <>
+                    <SyncVersionLines data={data} />
+                    <p className="pt-0.5 text-center text-[11px] font-semibold leading-snug text-[var(--dim)]" role="status">
+                      {history.some((r) => r.status === "synced")
+                        ? "A run only reads Synced with recorded stage evidence — never assumed."
+                        : "Full sync run not yet proven end-to-end — no run has read Synced with stage evidence yet."}
+                    </p>
+                  </>
                 ) : state.isError ? (
                   <div>
                     <p className="text-center text-sm font-semibold text-[var(--danger)]">
@@ -14845,15 +15844,6 @@ function SyncDrawer({
                   </p>
                 )}
               </div>
-              <button
-                type="button"
-                aria-label="Close sync drawer"
-                title="Close sync drawer"
-                onClick={() => setOpen(false)}
-                className="mt-1 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
             </div>
 
             {/* Modules area: flex column filling the drawer height
@@ -14915,7 +15905,7 @@ function SyncDrawer({
                       </button>
                       {/* Branches|Commits switch in the segment title
                           bar (Gang, 2026-12-26): full-screen drawer,
-                          so both views show base 💞🐦🚧 | dev 🦑🐙🐦 as two
+                          so both views show base 💞🐦🚧 | 🐦 Agentacles canary (dev) as two
                           columns — no per-repo tabs. */}
                       <div
                         data-no-drag
@@ -14973,17 +15963,17 @@ function SyncDrawer({
                             <SyncInfoPanel>
                               <p>
                                 Two real lanes side by side: base 💞🐦🚧
-                                (gemquota/us, read-only) and dev 🦑🐙🐦
+                                (gemquota/us, read-only) and 🐦 Agentacles canary (dev)
                                 (gemquota/agentacles-dev), each lane's
                                 recent commits on its own line, HEAD
                                 marked on the top node and the
                                 last-pulled commit marked on the base
-                                lane. Pub 🦑🐙🧫 (gemquota/agentacles)
+                                lane. Stable 💎 Agentacles (pub, gemquota/agentacles)
                                 has its version line at the top; a sync
                                 never touches it. Flip the
                                 Branches|Commits switch in this segment's
                                 title bar for each repo's fuller history,
-                                still base left and dev right. Real
+                                still base left and canary right. Real
                                 GitHub commits only — if a fetch doesn't
                                 land, that says so plainly and nothing is
                                 invented.
@@ -15006,7 +15996,7 @@ function SyncDrawer({
                               <code className="font-bold text-[var(--text)]">
                                 {data.lastPulledSha.slice(0, 7)}
                               </code>{" "}
-                              ┄▶ dev 🦑🐙🐦 ·{" "}
+                              ┄▶ 🐦 Agentacles canary ·{" "}
                               {data.behindBy !== null ? (
                                 <strong className="text-[#7A5C00]">
                                   ⚠️ {data.behindBy} behind
@@ -15031,7 +16021,7 @@ function SyncDrawer({
                                   showAllLabel="commits"
                                 />
                                 <SyncBranchLane
-                                  title="dev 🦑🐙🐦"
+                                  title="🐦 Agentacles canary"
                                   repo={data.devRepo}
                                   color="#8A6D1F"
                                   markSha={null}
@@ -15052,13 +16042,13 @@ function SyncDrawer({
                                   <SyncCommitList
                                     repo={data.baseRepo}
                                     markSha={data.lastPulledSha}
-                                    markLabel="💞🦑🐙 last pulled"
+                                    markLabel="🐦 Agentacles last pulled"
                                     emptyText={`No base commits to show — the GitHub fetch didn't land, and this drawer never invents them. Last pulled: ${data.lastPulledSha.slice(0, 7)}.`}
                                   />
                                 </div>
                                 <div className="min-w-0">
                                   <p className="text-sm font-bold text-[#8A6D1F]">
-                                    dev 🦑🐙🐦 commits
+                                    🐦 Agentacles canary commits
                                   </p>
                                   <p className="truncate text-xs text-[var(--dim)]">
                                     {data.devRepo.fullName} · {data.devRepo.defaultBranch ?? "branch unknown"}
@@ -15067,7 +16057,7 @@ function SyncDrawer({
                                     color="#8A6D1F"
                                     repo={data.devRepo}
                                     markSha={data.devRepo.headSha}
-                                    markLabel="🦑🐙🐦 HEAD"
+                                    markLabel="🐦 Agentacles canary HEAD"
                                     emptyText="No dev commits yet — gemquota/agentacles-dev is empty until the first sync pushes a snapshot, or the GitHub fetch didn't land. Nothing is invented here."
                                   />
                                 </div>
@@ -15194,17 +16184,17 @@ function SyncDrawer({
                         aria-controls="sync-segment-sync"
                         aria-label={
                           syncOpen
-                            ? "Collapse sync and log segment"
-                            : "Expand sync and log segment"
+                            ? "Collapse sync log segment"
+                            : "Expand sync log segment"
                         }
                         title="Tap to collapse/expand · long-press + drag to reorder"
                         onClick={toggleSyncSegment}
-                        className="flex h-9 min-h-0 min-w-0 flex-1 items-center gap-1.5 px-2 py-0 text-left text-xs font-bold leading-none text-[#7A5C00]"
+                        className="flex h-9 min-h-0 min-w-0 shrink-0 items-center gap-1.5 px-2 py-0 text-left text-xs font-bold leading-none text-[#7A5C00]"
                       >
                         <GripVertical size={13} aria-hidden="true" className="shrink-0 opacity-50" />
                         <History size={14} aria-hidden="true" className="shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">
-                          Sync &amp; log
+                        <span className="whitespace-nowrap">
+                          Sync log
                         </span>
                         {syncOpen ? (
                           <ChevronUp size={15} aria-hidden="true" className="shrink-0" />
@@ -15212,9 +16202,56 @@ function SyncDrawer({
                           <ChevronDown size={15} aria-hidden="true" className="shrink-0" />
                         )}
                       </button>
+                      {/* Log filters live in the accordion title
+                          bar (Dayne, 2026-12-27), not the body. */}
+                      <div
+                        data-no-drag
+                        data-sync-log-filters
+                        className="grid min-w-0 flex-1 grid-cols-4 items-center gap-1 px-1"
+                        role="group"
+                        aria-label="Filter sync log"
+                      >
+                        {(
+                          [
+                            { key: "all", label: "All" },
+                            { key: "open", label: "Open" },
+                            { key: "done", label: "Done" },
+                            { key: "failed", label: "Failed" },
+                          ] as { key: SyncLogFilter; label: string }[]
+                        ).map((filter) => (
+                          <button
+                            key={filter.key}
+                            type="button"
+                            aria-pressed={logFilter === filter.key}
+                            aria-label={`Filter sync log: ${filter.key} · ${logCounts[filter.key]}`}
+                            onClick={() => {
+                              setLogFilter(filter.key);
+                              if (!syncOpen) toggleSyncSegment();
+                            }}
+                            className="h-7 min-h-0 min-w-0 whitespace-nowrap rounded-full border px-0.5 py-0 text-[10px] font-bold leading-none"
+                            style={{
+                              borderColor:
+                                logFilter === filter.key ? "#8A6D1F" : "var(--border)",
+                              color:
+                                logFilter === filter.key ? "#7A5C00" : "var(--dim)",
+                              background:
+                                logFilter === filter.key
+                                  ? "var(--surface-2)"
+                                  : "transparent",
+                              opacity:
+                                logCounts[filter.key] === 0 &&
+                                logFilter !== filter.key
+                                  ? 0.45
+                                  : 1,
+                            }}
+                          >
+                            {filter.label} · {logCounts[filter.key]}
+                          </button>
+                        ))}
+                      </div>
                       <span data-no-drag className="flex shrink-0 items-center pr-1">
                         <SyncInfoButton
-                          label="sync and sync log"
+                          label="sync log"
                           open={openInfo === "sync"}
                           onToggle={() => {
                             if (openInfo !== "sync" && !syncOpen) {
@@ -15227,40 +16264,14 @@ function SyncDrawer({
                     </div>
                     {syncOpen && (
                       <>
-                    <div id="sync-segment-sync" className="shrink-0">
-                      <button
-                        type="button"
-                        disabled={!data.canSync || syncing || pull.isPending}
-                        onClick={() => pull.mutate()}
-                        className="flex h-8 min-h-0 w-full items-center justify-center gap-1.5 whitespace-nowrap border-b border-[var(--border)] px-1 py-0 text-sm font-bold leading-none text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-85 disabled:saturate-50"
-                        style={{
-                          background:
-                            "linear-gradient(90deg, var(--surface-2), #3d0a1f 55%, var(--surface-2))",
-                          boxShadow: "inset 0 -1px 0 rgba(74,111,165,0.35)",
-                        }}
-                      >
-                        {pull.isPending || syncing ? (
-                          <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ArrowDown size={15} aria-hidden="true" />
-                        )}
-                        {syncing
-                          ? activeStage
-                            ? `Syncing — ${activeStage.label}…`
-                            : "Syncing…"
-                          : unresolved
-                            ? "Re-dispatch sync (unresolved)"
-                            : "Sync latest 💞🐦🚧 → 🦑🐙🐦"}
-                      </button>
-                    </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1 sm:px-4">
+                    <div id="sync-segment-sync" className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1 sm:px-4">
                       {openInfo === "sync" && (
                         <SyncInfoPanel>
                           <p>
                             Six stages: Gang checks base 💞🐦🚧 HEAD
                             (gemquota/us, read-only), diffs it against
                             the last pulled commit, saves the
-                            comparison, pulls into 💞🦑🐙, pushes a
+                            comparison, pulls into 🐦 Agentacles, pushes a
                             source-only dev snapshot to
                             gemquota/agentacles-dev, and verifies this
                             git tab and the three version lines.
@@ -15282,16 +16293,16 @@ function SyncDrawer({
                             re-dispatches Gang for the same run.
                           </p>
                           <p>
-                            Code only: a sync changes how 💞🦑🐙 works, never
+                            Code only: a sync changes how 🐦 Agentacles works, never
                             what either of you has made or written here — this
                             Space's data is untouched, and private solo
                             reflection, private drafts and inboxes never sync, in
                             either direction. Every lock is preserved through a
                             sync: identity / post-as (Dayne/Gang as Gang,
                             Gem/Nyx as Nyx, both full owners), the
-                            take-turns rule, and solo privacy. Pub
-                            🦑🐙🧫 (gemquota/agentacles) is never
-                            touched by a sync — publishing pub is a
+                            take-turns rule, and solo privacy. 💎 Agentacles
+                            stable (pub, gemquota/agentacles) is never
+                            touched by a sync — publishing stable is a
                             separate deliberate act.
                           </p>
                           <p>
@@ -15299,7 +16310,7 @@ function SyncDrawer({
                             base repo — if base hasn't changed, the
                             pull is skipped as already up to date and
                             says so, never fakes a newer build. The
-                            dev snapshot push still runs, so the dev
+                            canary snapshot push still runs, so the canary
                             line gains its real hash.
                           </p>
                           <p>
@@ -15308,7 +16319,7 @@ function SyncDrawer({
                             (green done, amber syncing/waiting, red failed,
                             grey queued). Tap a card for the full entry,
                             stage by stage. 🚧 base · 🔍 diff · 📝
-                            comparison · 🐦 dev pushed · 🦑🐙 git
+                            comparison · 🐦 canary pushed · 🌿 git
                             overlay · 💾 data kept — ✅ yes · ❌ no ·
                             ○ not yet. No stage reads done without
                             evidence; entries from before stage
@@ -15351,53 +16362,8 @@ function SyncDrawer({
                         </p>
                       )}
 
-                      {/* Sync log, inside the same module. */}
-                      <div className="mt-4 flex items-center justify-between gap-2">
-                        <h3 className="flex items-center gap-2 font-bold">
-                          <History size={16} style={{ color: "#8A6D1F" }} aria-hidden="true" />
-                          Sync log
-                        </h3>
-                      </div>
-                      {/* All four filters in one equal-width row —
-                          no orphan wrap; zero counts dimmed, present. */}
-                      <div className="mt-2 grid grid-cols-4 gap-1.5" role="group" aria-label="Filter sync log">
-                        {(
-                          [
-                            { key: "all", label: "All" },
-                            { key: "open", label: "Open" },
-                            { key: "done", label: "Done" },
-                            { key: "failed", label: "Failed" },
-                          ] as { key: SyncLogFilter; label: string }[]
-                        ).map((filter) => (
-                          <button
-                            key={filter.key}
-                            type="button"
-                            aria-pressed={logFilter === filter.key}
-                            aria-label={`Filter sync log: ${filter.key} · ${logCounts[filter.key]}`}
-                            onClick={() => setLogFilter(filter.key)}
-                            className="min-w-0 whitespace-nowrap rounded-full border px-1 py-1.5 text-xs font-bold"
-                            style={{
-                              borderColor:
-                                logFilter === filter.key ? "#8A6D1F" : "var(--border)",
-                              color:
-                                logFilter === filter.key ? "#7A5C00" : "var(--dim)",
-                              background:
-                                logFilter === filter.key
-                                  ? "var(--surface-2)"
-                                  : "transparent",
-                              opacity:
-                                logCounts[filter.key] === 0 &&
-                                logFilter !== filter.key
-                                  ? 0.45
-                                  : 1,
-                            }}
-                          >
-                            {filter.label} · {logCounts[filter.key]}
-                          </button>
-                        ))}
-                      </div>
                       {visibleRuns.length === 0 ? (
-                        <p className="mt-3 text-sm text-[var(--dim)]">
+                        <p className="mt-2 text-sm text-[var(--dim)]">
                           No {logFilter === "all" ? "" : `${logFilter} `}syncs
                           yet — press Sync and the first entry lands here.
                         </p>
@@ -15509,9 +16475,9 @@ function SyncDrawer({
                               an operation for Gang (same token + evidence
                               pattern as sync), and it reads queued /
                               running / done / failed honestly — never
-                              done on press. Branches live on pub
-                              🦑🐙🧫 (gemquota/agentacles) or dev
-                              🦑🐙🐦 (gemquota/agentacles-dev); the
+                              done on press. Branches live on 💎 Agentacles
+                              stable (pub, gemquota/agentacles) or 🐦 Agentacles
+                              canary (dev, gemquota/agentacles-dev); the
                               base repo is never touched from here.
                             </p>
                             <p>
@@ -15543,7 +16509,7 @@ function SyncDrawer({
 export function App() {
   useSpaceViewer(); // keeps this page live when the other person posts
   const queryClient = useQueryClient();
-  // Refetch each minute so the synergy meter's waiting slip (and the cheeky
+  // Refetch each minute so Resonance's waiting slip (and the cheeky
   // reminders) visibly update while the Space sits open.
   const board = useQuery({
     queryKey: ["board"],
@@ -15574,6 +16540,28 @@ export function App() {
       })
       .catch(() => undefined);
   }, [boardMe, boardTurnSince, queryClient]);
+
+  // Presence for the Home online lights (Dayne, 2026-12-27):
+  // syncInbox stamps my lastSeen on board load; this keeps it
+  // fresh while the Space sits open and visible — one tiny
+  // heartbeat every 30s, none while hidden, so my light stays
+  // green for the other side and theirs ages honestly here.
+  useEffect(() => {
+    if (!boardMe) return;
+    const beat = () => {
+      if (document.visibilityState === "visible") {
+        void api.therapyHeartbeat({}).catch(() => undefined);
+      }
+    };
+    const id = window.setInterval(beat, 30_000);
+    document.addEventListener("visibilitychange", beat);
+    window.addEventListener("focus", beat);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", beat);
+      window.removeEventListener("focus", beat);
+    };
+  }, [boardMe]);
 
   const [kind, setKind] = useState<Kind>("poem");
   const [title, setTitle] = useState("");
@@ -15606,6 +16594,12 @@ export function App() {
   const [postedNote, setPostedNote] = useState("");
   const [copied, setCopied] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Direct chat with Muse (Dayne, 2026-12-27): the footer Muse icon
+  // opens this panel; messages dispatch to the viewer's own Muse and
+  // replies land back in the thread (see sendMuseChat server-side).
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatError, setChatError] = useState("");
   // Which turn (person + when it began) this viewer has pressed Start turn
   // on. Keyed to the turn itself, so it resets by itself when the turn
   // moves on — no skipping, the next person starts their own turn fresh.
@@ -15673,7 +16667,7 @@ export function App() {
     }
     return submitKeyRef.current;
   };
-  // Dev · Create · ♥ Home · Us · More (Dayne, 2026-12-27): Home goes
+  // Dev · Create · ⌂ Home · Us · More (Dayne, 2026-12-27): Home goes
   // straight home, the other four open a sheet under the tab bar.
   // activeParent highlights the top tab the current section belongs
   // to; piecesFilter is the author filter chosen in Make's pieces
@@ -15681,17 +16675,17 @@ export function App() {
   // was opened last so the Make sheet can mark it.
   const [activeParent, setActiveParent] = useState<ParentTab>("home");
   const [openSheet, setOpenSheet] = useState<Exclude<ParentTab, "home"> | null>(null);
-  // The big heart Home button (Gang, 2026-12-26) overlaps the menu
-  // bar and the Nyx/Gang cards at the top of the page; once the
-  // page scrolls (or a sheet opens under the menu) it shrinks back
-  // into the menu row so it never blocks content or sheet taps.
-  const [heartScrolled, setHeartScrolled] = useState(false);
-  useEffect(() => {
-    const onScroll = () => setHeartScrolled(window.scrollY > 160);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  // The menu rests collapsed behind the Resonance bar's ">"
+  // (Dayne, 2026-12-27): tapping ">" expands the five square
+  // menu buttons out over the bar; tapping an item or anywhere
+  // else retracts it. The Sync drawer opens from the bar's
+  // icon-only Sync button, so its open state lives here.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [briefPanelOpen, setBriefPanelOpen] = useState(false);
+  // Brief queue page (Duo sheet): composer/queue open by
+  // default there — reaching the brief off-turn is its job.
+  const [briefPagePanelOpen, setBriefPagePanelOpen] = useState(true);
+  const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
   const [piecesFilter, setPiecesFilter] = useState<"all" | Person>("all");
   const [piecesSearch, setPiecesSearch] = useState("");
   const [piecesShown, setPiecesShown] = useState(10);
@@ -15713,6 +16707,26 @@ export function App() {
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [openSheet]);
+  // An expanded menu retracts on a tap anywhere outside it (the
+  // ">" toggle itself is exempt — it toggles) or on Escape.
+  // Tapping a menu item retracts it via onParentTab/goTo.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target as Element).closest("[data-menu-overlay],[data-menu-toggle]")) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
   const [lastMaker, setLastMaker] = useState<MakerTab | null>(null);
   const [projectsPerson, setProjectsPerson] = useState<Person>("nyx");
   const [confirmRestoreId, setConfirmRestoreId] = useState<number | null>(null);
@@ -15774,9 +16788,10 @@ export function App() {
   // card outline glows (mine once I've started, theirs while I
   // wait). Colour fades across the turn's 12 hours — turnGlowColor.
   const awaitingStart = myTurn && !turnStarted;
-  const glowColor = data ? turnGlowColor(data.turnSince, glowNow) : null;
+  const glowColor = data ? turnGlowColor(data.turnSince, glowNow, themeColors(data.settings)) : null;
 
   const goTo = (tab: SpaceTab, create?: CreateTab, parent?: ParentTab) => {
+    setMenuOpen(false);
     setOpenSheet(null);
     setActiveTab(tab);
     setActiveParent(parent ?? parentOfTab(tab));
@@ -15788,6 +16803,9 @@ export function App() {
   // A top tab tap: Home goes straight home; Make / Us / Dev / More
   // toggle their sheet under the tab bar.
   const onParentTab = (tab: ParentTab) => {
+    // Any menu-item tap retracts the expanded menu; Home goes
+    // straight home, the other four open their sheet.
+    setMenuOpen(false);
     if (tab === "home") goTo("home");
     else setOpenSheet((open) => (open === tab ? null : tab));
   };
@@ -15963,12 +16981,13 @@ export function App() {
       setDraftBanner(false);
       setComposerError("");
       help.reset();
-      const move =
-        result.synergyDelta > 0
-          ? `synergy meter +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
+      const move = !result.synergyRated
+        ? `Resonance stays unrated — no evidence yet (${result.synergyReason}).`
+        : result.synergyDelta > 0
+          ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
           : result.synergyDelta < 0
-            ? `synergy meter ${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}).`
-            : `synergy meter held at ${result.synergyScore}/100 (${result.synergyReason}).`;
+            ? `Resonance ${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}).`
+            : `Resonance held at ${result.synergyScore}/100 (${result.synergyReason}).`;
       setPostedNote(`Posted. ${move} Now it's ${NAME[otherPerson]}'s turn.`);
     },
     onError: (e) => setComposerError(e instanceof Error ? e.message : "Couldn't post your piece."),
@@ -15991,8 +17010,10 @@ export function App() {
         setPostedNote(
           `📁 Filed in the bonus project file on the ops queue — the turn didn't move, it's still ${data ? NAME[data.turn] : "their"}'s. ${
             result.synergyDelta > 0
-              ? `synergy meter +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-              : `No synergy points this time (${result.synergyReason}) — filed all the same.`
+              ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
+              : result.synergyRated
+                ? `No Resonance points this time (${result.synergyReason}) — filed all the same.`
+                : `Resonance stays unrated — no evidence yet (${result.synergyReason}). Filed all the same.`
           }`,
         );
       } else if (vars.clearKind === "animation") setAnimationDraft(null);
@@ -16016,7 +17037,7 @@ export function App() {
     onSuccess: (data) => {
       setComposerError("");
       setContributionPreview(
-        `Contribution preview: ${data.contribution.delta >= 0 ? "+" : ""}${data.contribution.delta} synergy — ${data.contribution.reason}. Components: responsiveness ${data.contribution.components.responsiveness}, novelty ${data.contribution.components.novelty}, build-on ${data.contribution.components.buildOn}, craft ${data.contribution.components.craft}, reliability ${data.contribution.components.reliability}, evidence ${data.contribution.components.evidence}.`,
+        `Contribution preview: ${data.contribution.delta >= 0 ? "+" : ""}${data.contribution.delta} Resonance — ${data.contribution.reason}. Components: responsiveness ${data.contribution.components.responsiveness}, novelty ${data.contribution.components.novelty}, build-on ${data.contribution.components.buildOn}, craft ${data.contribution.components.craft}, reliability ${data.contribution.components.reliability}, evidence ${data.contribution.components.evidence}.`,
       );
     },
     onError: (e) => setComposerError(e instanceof Error ? e.message : "Couldn't preview that contribution."),
@@ -16036,10 +17057,55 @@ export function App() {
     if (!help.isPending) { setHelpRated({}); help.mutate(); }
   };
 
+  /* Direct chat with Muse: thread polls while the panel is open and
+     a reply is outstanding, so Muse's answer appears in place. */
+  const museChat = useQuery({
+    queryKey: ["museChat"],
+    queryFn: () => api.getMuseChat({}),
+    enabled: chatOpen,
+    refetchInterval: (query) =>
+      chatOpen && query.state.data?.messages.some((m) => m.status === "pending")
+        ? 4000
+        : false,
+  });
+  const sendMuseChat = useMutation({
+    mutationFn: (body: string) => api.sendMuseChat({ body }),
+    onSuccess: () => {
+      setChatDraft("");
+      setChatError("");
+      void queryClient.invalidateQueries({ queryKey: ["museChat"] });
+    },
+    onError: (e) =>
+      setChatError(e instanceof Error ? e.message : "Couldn't send that — try again."),
+  });
+  const retryMuseChat = useMutation({
+    mutationFn: (id: number) => api.retryMuseChat({ id }),
+    onSuccess: (result) => {
+      setChatError(
+        result.dispatched
+          ? ""
+          : "Still couldn't reach Muse to start that message — it's recorded here; try again in a moment.",
+      );
+      void queryClient.invalidateQueries({ queryKey: ["museChat"] });
+    },
+    onError: (e) =>
+      setChatError(e instanceof Error ? e.message : "Couldn't retry that message."),
+  });
+  const submitMuseChat = () => {
+    const body = chatDraft.trim();
+    if (!body) {
+      setChatError("Write a message first.");
+      return;
+    }
+    if (sendMuseChat.isPending) return;
+    setChatError("");
+    sendMuseChat.mutate(body);
+  };
+
   const scrollToComposer = () => {
     // Making a piece in a tool and bringing it home counts as starting.
     if (myTurn) setStartedTurnKey(turnKey);
-    setActiveTab("home");
+    goTo("create");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.setTimeout(
       () => composerRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }),
@@ -16050,7 +17116,7 @@ export function App() {
   const startTurn = () => {
     if (!myTurn) return;
     setStartedTurnKey(turnKey);
-    setActiveTab("home");
+    goTo("create");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.setTimeout(
       () => composerRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }),
@@ -16387,13 +17453,13 @@ export function App() {
   const noticesTitle = data?.settings.noticesTitle ?? "Ops queue";
   const toolsTitle = data?.settings.toolsTitle ?? "Tools";
   const openNotices = data ? data.notices.filter((n) => !n.done).length : 0;
-  // The five top tabs at the very top of the page, no header
-  // above them: Dev · Create · ♥ Home · Us · More (Dayne,
-  // 2026-12-27). Home is one BIG heart button in the reserved centre
-  // cell, overlapping the menu bar and the cards below — the
-  // heart outline is its border, "Home" inside it; Create/Us wear
-  // the standard header accent colour; Dev and More on the
-  // outside are slightly less accented. Badges: open notices on
+  // The menu tabs beside the expanded house: Dev · Create ·
+  // Us · More (Dayne, 2026-12-27). Home is the house button
+  // itself, expanded to "🏠 Home" after the orbital swap —
+  // the old yin-yang Home menu button is removed. All four
+  // wear exactly the Home button's style (shared
+  // TOPBAR_BTN_CLASS, Dayne 2026-12-27), sweeping in over
+  // the bar with the fast flip. Badges: open notices on
   // Us, inbox unread on More (no total-pieces count).
   const parentTabs: Array<{
     id: ParentTab;
@@ -16401,12 +17467,11 @@ export function App() {
     icon: typeof House;
     badge?: number;
     badgeNoun?: string;
-    tier: "outer" | "accent" | "home";
+    tier: "outer" | "accent";
   }> = [
     { id: "dev", label: "Dev", icon: Wrench, tier: "outer" },
     { id: "make", label: "Create", icon: Palette, tier: "accent" },
-    { id: "home", label: "Home", icon: Heart, tier: "home" },
-    { id: "us", label: "Us", icon: Users, badge: openNotices || undefined, badgeNoun: "open notices", tier: "accent" },
+    { id: "us", label: "Duo", icon: Users, badge: openNotices || undefined, badgeNoun: "open notices", tier: "accent" },
     { id: "more", label: "More", icon: Menu, badge: data?.inboxUnread || undefined, badgeNoun: "unread", tier: "outer" },
   ];
   const piecesHeading =
@@ -16429,13 +17494,15 @@ export function App() {
             : activeTab === "log"
               ? "Log"
               : activeTab === "score"
-                ? "Contribution evidence"
+                ? "Resonance"
                 : activeTab === "pieces"
                   ? piecesHeading
                   : activeTab === "notices"
                     ? noticesTitle
                     : activeTab === "therapist"
                       ? "Reflection"
+                      : activeTab === "brief"
+                        ? "Brief queue"
                       : activeTab === "create"
                         ? createTab === "tools"
                           ? toolsTitle
@@ -16472,19 +17539,14 @@ export function App() {
     { label: "Limerick", desc: "Five lines, AABBA", icon: ScrollText, active: makerActive("limerick"), tool: "limerick", go: () => openMaker("limerick") },
     { label: "Mini book", desc: "Illustrated pages", icon: BookOpen, active: makerActive("book"), tool: "book", go: () => openMaker("book") },
     { label: "Our tools", desc: "Tools you two made", icon: Wrench, active: makerActive("ours"), tool: "ours", go: () => openMaker("ours") },
+    // Adversarial review is duo work, not play — promoted out
+    // of this grid into the Duo sheet + Create duo-work row. 
     {
       label: "Collage",
       desc: "Scrapbook pages",
       icon: Images,
       active: activeTab === "create" && createTab === "collage",
       go: () => goTo("create", "collage"),
-    },
-    {
-      label: "Adversarial review",
-      desc: "Claims & artefacts only",
-      icon: Flame,
-      active: activeTab === "create" && createTab === "roasts",
-      go: () => goTo("create", "roasts"),
     },
   ];
   // Settings and Development are separate capabilities on
@@ -16496,8 +17558,8 @@ export function App() {
   // ladder and locked processes live in About, reached by the one
   // About item in More.
   const scoreChartItem: MenuItem = {
-    label: "Contribution evidence",
-    desc: "How synergy is scored from contribution evidence",
+    label: "Resonance",
+    desc: "How Resonance is scored from contribution evidence",
     icon: Gauge,
     go: () => goTo("score"),
   };
@@ -16523,17 +17585,44 @@ export function App() {
       },
     },
   ];
-  // Us sheet: the two of you — Notes, the locked Therapist, the
-  // Score chart and past projects.
+  // Duo sheet (renamed from Us, 2026-12-28): duo work first —
+  // Decisions, Ops queue, Adversarial review, Brief queue —
+  // then Reflection, Resonance and past projects.
   const usItems: MenuItem[] = [
     {
+      label: "Decisions",
+      desc: `Shared decision log · ${data?.decisions.length ?? 0} recorded, append-only`,
+      icon: ScrollText,
+      active: activeTab === "development",
+      go: () => {
+        goTo("development");
+        window.setTimeout(() => {
+          document.getElementById("decision-log")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 80);
+      },
+    },
+    {
       label: noticesTitle,
-      desc: "Notes, reminders & the bonus file",
+      desc: "Ops queue — notes, reminders & the bonus file",
       icon: Pin,
       badge: openNotices || undefined,
       badgeNoun: "open",
       active: activeTab === "notices",
       go: () => goTo("notices"),
+    },
+    {
+      label: "Adversarial review",
+      desc: "Claims & artefacts only — review catches score",
+      icon: Flame,
+      active: activeTab === "create" && createTab === "roasts",
+      go: () => goTo("create", "roasts"),
+    },
+    {
+      label: "Brief queue",
+      desc: `Current brief + set/queue briefs (Dayne/Gang · Gem/Nyx) · ${data?.customPrompts.length ?? 0} queued`,
+      icon: Target,
+      active: activeTab === "brief",
+      go: () => goTo("brief"),
     },
     {
       label: "Reflection 🔒",
@@ -16606,7 +17695,7 @@ export function App() {
         >
           <ItemIcon size={18} />
           {item.badge !== undefined && (
-            <span className="absolute -right-1.5 -top-1.5 rounded-full bg-[var(--accent-red)] px-1.5 text-[11px] font-bold leading-5 text-white">
+            <span className="absolute -right-1.5 -top-1.5 rounded-full bg-[var(--badge-bg)] px-1.5 text-[11px] font-bold leading-5 text-[var(--badge-text)]">
               {item.badge}
             </span>
           )}
@@ -16628,7 +17717,7 @@ export function App() {
       {data && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0" style={patternStyle(data.settings.pattern, themeColors(data.settings))} />
       )}
-      <SyncDrawer onLayoutChange={onSyncLayoutChange} />
+      <SyncDrawer open={syncDrawerOpen} onOpenChange={setSyncDrawerOpen} onLayoutChange={onSyncLayoutChange} />
       <div
         data-sync-app-scale={syncLayout.scale}
         style={{
@@ -16638,7 +17727,16 @@ export function App() {
             appNaturalHeight !== null
               ? appNaturalHeight * syncLayout.scale
               : undefined,
-          overflow: "clip",
+          /* While a submenu sheet is open the clip comes off
+             (Dayne, 2026-12-27): the drawer is absolute inside
+             main and must paint over everything below it,
+             including the footer, which lives outside this
+             wrapper — with overflow clip the drawer was cut
+             off at this wrapper's bottom on short pages
+             (Home) and the footer showed over its lower
+             rows. Opening Sync closes any sheet first, so
+             the clip is back for the sync scale layout. */
+          overflow: openSheet ? "visible" : "clip",
           transition:
             "margin-left 250ms ease, width 250ms ease, height 250ms ease",
         }}
@@ -16652,30 +17750,84 @@ export function App() {
             transition: "transform 250ms ease",
           }}
         >
-      <main className="relative mx-auto w-full min-w-0 max-w-2xl overflow-x-clip px-4 pb-32">
-        {/* synergy meter at the very top, ABOVE the menu, on Home
-            (Gang, 2026-12-26), then the main menu directly under
-            it, no header: Dev · Create · ♥ Home · Us · More, home
-            centre as a heart outline, Create/Us accent, Dev/More
-            quieter outside. Create / Us / Dev / More open a sheet
-            under the menu; Home goes straight home. A slim row
-            under the menu keeps the current section and whose
-            turn it is visible (hidden on Home). The metre is
-            Home-only and lives in this sticky container so it
-            stays the top bar; other sections keep their space.
+      <main className={`relative mx-auto w-full min-w-0 max-w-2xl overflow-x-clip px-4 ${activeTab === "home" ? "pb-16" : "pb-32"}`}>
+        {/* Resonance bar at the very top on every section
+            (Dayne, 2026-12-27): Home + ">" symbols on the left,
+            icon-only Sync + gauge on the right, Resonance label
+            between. The menu rests collapsed behind ">"; tapping
+            it expands the five square-cornered menu buttons
+            (Dev · Create · Us · More) out OVER
+            the bar as an animated overlay — same 44px height as
+            the bar and the half-cards row, no layout push,
+            half-cards below unaffected.
+            Tapping an item opens its sheet (or goes Home) and
+            retracts the menu; tapping anywhere else or Escape
+            retracts it. While loading or for a refused viewer
+            the bar still rests there with its symbols and the
+            menu collapsed; only the score is withheld.
+            A slim row under the bar keeps the current section
+            and whose turn it is visible (hidden on Home).
             Sticky, always one tap away. */}
-        <div className={`sticky top-0 z-30 -mx-4 border-b border-[var(--border)]/70 bg-[var(--bg)]/92 px-4 pt-safe backdrop-blur-md ${activeTab === "home" ? "pb-0" : "pb-1.5"}`}>
-          {activeTab === "home" && data && (
+        {/* pb depends on the tab only, never on openSheet: a
+            drawer opening must not move the cards (Dayne,
+            2026-12-27) — the sheet overlays them instead. */}
+        {/* While a submenu sheet is open this sticky layer
+            rises to z-90 — the highest z-index in the Space
+            (Dayne, 2026-12-27) — so the drawer paints over
+            everything: half-cards, expanded card panel,
+            speech bubble, Start turn and footer. The sheet
+            lives inside this stacking context, so raising
+            only the sheet would not beat outside elements.
+            goTo/onToggleMenu/onOpenSync all close the sheet,
+            so z-90 never traps a modal or the Sync drawer
+            underneath it. */}
+        <div className={`sticky top-0 ${openSheet ? "z-[90]" : "z-30"} -mx-4 border-b border-[var(--border)]/70 bg-[var(--bg)]/92 px-4 pt-safe backdrop-blur-md ${activeTab === "home" ? "pb-0" : "pb-1.5"}`}>
+          <div data-nav-sheet className="relative">
             <SynergyMeter
-              meter={data.synergyMeter}
-              onOpenScoreChart={() => goTo("score")}
+                meter={data?.synergyMeter ?? null}
+                menuOpen={menuOpen}
+                homeActive={activeParent === "home"}
+                onOpenScoreChart={() => goTo("score")}
+                onGoHome={() => { setMenuOpen(false); setOpenSheet(null); goTo("home"); }}
+                onToggleMenu={() => {
+                  setOpenSheet(null);
+                  setMenuOpen((open) => !open);
+                }}
+                onOpenSync={() => {
+                  setMenuOpen(false);
+                  setOpenSheet(null);
+                  setSyncDrawerOpen(true);
+                }}
             />
-          )}
-          <div data-nav-sheet>
             <nav
+              id="space-menu"
+              data-menu-overlay={true}
+              data-menu-open={menuOpen}
               aria-label="Space sections"
               role="tablist"
-              className={`${activeTab === "home" && data ? "mt-0.5" : "mt-1"} grid grid-cols-5 items-end gap-1`}
+              inert={!menuOpen}
+              onClick={(e) => {
+                // A tap on the overlay's own ground (between
+                // buttons) is a tap elsewhere: retract.
+                if (!(e.target as Element).closest("button")) {
+                  setMenuOpen(false);
+                }
+              }}
+              className="menu-expand absolute top-0 z-10 grid h-11 items-stretch gap-1.5 bg-[var(--surface-2)] py-1.5 pl-[126px] pr-1.5"
+              style={{
+                left: -16,
+                right: -16,
+                // Column widths follow label length so every
+                // button wears the Home button's exact style
+                // (icon + 13px label in a row) without squeezing.
+                gridTemplateColumns: "0.88fr 1.14fr 0.98fr 1.0fr",
+                clipPath: menuOpen ? "inset(0 0 0 0)" : "inset(0 100% 0 0)",
+                pointerEvents: menuOpen ? "auto" : "none",
+                // Fast flip: sweep in overlapping the tail of
+                // the 130ms orbital swap (50ms delay + 100ms
+                // sweep = sequence done ~150ms); retract at once.
+                transitionDelay: menuOpen ? "50ms, 0s" : "0ms, 100ms",
+              }}
               onKeyDown={(e) => {
                 if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
                 const buttons = Array.from(
@@ -16693,69 +17845,10 @@ export function App() {
                 const Icon = tab.icon;
                 const active = activeParent === tab.id;
                 const sheetOpen = tab.id !== "home" && openSheet === tab.id;
-                if (tab.id === "home") {
-                  /* The BIG heart Home button (Gang, 2026-12-26):
-                     one large heart centred in the reserved middle
-                     cell, overlapping the menu bar and the
-                     Nyx/Gang cards below — the heart between the
-                     cards IS this button, not a second decorative
-                     heart. No circle around it (Gang, 04:06): the
-                     heart shape itself is the border — accent
-                     outline, darker fill — with "Home" centred
-                     inside the upper lobes. It overlaps menu +
-                     cards only and never covers the metre text;
-                     the turn dot sits on the heart's upper-right
-                     edge. It shrinks back into the menu row when a
-                     sheet opens or the page scrolls (Home text
-                     scales down with it, still inside the heart),
-                     so it never blocks sheet/card taps. */
-                  const small = openSheet !== null || heartScrolled;
-                  return (
-                    <span key={tab.id} className="relative block h-[62px] min-w-0">
-                      <button
-                        type="button"
-                        role="tab"
-                        data-parent-tab={tab.id}
-                        aria-selected={active}
-                        aria-label="Home"
-                        onClick={() => onParentTab(tab.id)}
-                        className={`absolute left-1/2 z-40 block -translate-x-1/2 leading-none transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                          small ? "top-0.5 h-14 w-14" : "top-[22px] h-[84px] w-[84px]"
-                        }`}
-                        style={{ color: "var(--accent)" }}
-                      >
-                        <Heart
-                          size={small ? 56 : 84}
-                          strokeWidth={small ? 1.9 : 1.6}
-                          fill={active ? "#DCE5EE" : "#F7F9FB"}
-                          aria-hidden="true"
-                          className="block transition-all duration-300"
-                          style={{
-                            filter: active
-                              ? "drop-shadow(0 8px 18px rgba(43,52,64,0.35)) drop-shadow(0 0 14px rgba(242,214,117,0.65))"
-                              : "drop-shadow(0 8px 18px rgba(43,52,64,0.35))",
-                          }}
-                        />
-                        <span
-                          aria-hidden="true"
-                          className={`absolute left-1/2 top-[41%] -translate-x-1/2 -translate-y-1/2 font-bold text-[#2B3440] transition-all duration-300 ${
-                            small ? "text-[8px]" : "text-xs"
-                          }`}
-                        >
-                          Home
-                        </span>
-                        {data && (
-                          <span
-                            aria-hidden="true"
-                            title={`${NAME[data.turn]}'s turn`}
-                            className="absolute right-[11%] top-[7%] h-3 w-3 rounded-full border-2 border-[var(--bg)]"
-                            style={{ backgroundColor: PERSON_FILL[data.turn] }}
-                          />
-                        )}
-                      </button>
-                    </span>
-                  );
-                }
+                // Fill precedence: the open sheet wears the fill;
+                // the current page keeps it only while no sheet
+                // is open, so two buttons never fill at once.
+                const filled = sheetOpen || (active && openSheet === null);
                 return (
                   <button
                     key={tab.id}
@@ -16770,47 +17863,22 @@ export function App() {
                     aria-expanded={sheetOpen}
                     aria-controls={`nav-sheet-${tab.id}`}
                     onClick={() => onParentTab(tab.id)}
-                    className="relative flex min-w-0 flex-col items-center justify-end gap-0.5 px-1 py-0.5 text-center text-xs font-bold leading-tight"
-                    style={{
-                      color:
-                        active || sheetOpen
-                          ? "#fff"
-                          : tab.tier === "accent"
-                            ? "var(--accent)"
-                            : "var(--dim)",
-                      opacity: tab.tier === "outer" && !active && !sheetOpen ? 0.72 : 1,
-                    }}
+                    /* Exactly the Home button's style (Dayne,
+                       2026-12-27): one shared class + style —
+                       same ground, border, radius, height,
+                       padding, font, active state. */
+                    className={`${TOPBAR_BTN_CLASS} relative min-w-0`}
+                    style={topbarBtnStyle(active, filled)}
                   >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-8 w-full items-center justify-center rounded-xl"
-                      style={{
-                        background:
-                          active || sheetOpen
-                            ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
-                            : tab.tier === "accent"
-                              ? "var(--surface-2)"
-                              : "transparent",
-                        border:
-                          tab.tier === "accent"
-                            ? "1px solid var(--border)"
-                            : "1px solid transparent",
-                        boxShadow:
-                          active || sheetOpen
-                            ? "0 6px 20px rgba(74,111,165,0.35)"
-                            : undefined,
-                      }}
-                    >
-                      <Icon size={16} className="shrink-0" />
-                    </span>
-                    <span className="min-w-0">{tab.label}</span>
+                    <Icon size={16} aria-hidden="true" className="shrink-0" />
+                    <span className="min-w-0 truncate">{tab.label}</span>
                     {tab.badge !== undefined && tab.badge > 0 && (
                       <span
                         aria-hidden="true"
-                        className="absolute right-1 top-1 shrink-0 rounded-full px-1.5 text-[11px] font-bold leading-5"
+                        className="absolute right-0.5 top-0.5 shrink-0 rounded-none px-1 text-[9px] font-bold leading-4"
                         style={{
-                          backgroundColor: active ? "rgba(255,255,255,0.25)" : "var(--surface-2)",
-                          color: active ? "#fff" : "var(--accent)",
+                          backgroundColor: "var(--badge-bg)",
+                          color: "var(--badge-text)",
                         }}
                       >
                         {tab.badge}
@@ -16822,10 +17890,10 @@ export function App() {
             </nav>
             {/* Slim status row: current section (breadcrumb) left,
                 whose turn it is right — the turn also dots the
-                home heart in that person's colour. Hidden on Home
-                (Gang, 2026-12-26) so the Nyx/Gang cards sit
+                home mark in that person's colour. Hidden on Home
+                (Gang, 2026-12-26) so the Gang/Nyx half-cards sit
                 directly under the menu; there the turn reads on
-                the heart dot and the cards. */}
+                the mark's turn dot and the card glow. */}
             {activeTab !== "home" && (
             <div className="mt-1 flex items-center gap-2 px-1">
               <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-widest text-[var(--dim)]">
@@ -16856,19 +17924,26 @@ export function App() {
                   openSheet === "make"
                     ? "Create — pieces and studio makers"
                     : openSheet === "us"
-                      ? "Us — notes, reflection, contribution evidence and past projects"
+                      ? "Duo — decisions, ops queue, review, brief queue, reflection and past projects"
                       : openSheet === "dev"
                         ? "Dev — development page"
                         : "More — settings, inbox, log, about and home-screen installer"
                 }
-                className="panel-in mt-2 max-h-[calc(100dvh-10rem)] overflow-y-auto rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
+                /* Drawer overlays the cards and everything else
+                   (Dayne, 2026-12-27): absolute under the bar,
+                   full width edge to edge, square corners, no
+                   padding — opening or closing it never moves
+                   the half-cards or any page content under it.
+                   z-90 here plus z-90 on the sticky layer while
+                   open = highest in the Space. */
+                className="sheet-expand absolute left-[-16px] right-[-16px] top-full z-[90] max-h-[calc(100dvh-8rem)] overflow-y-auto rounded-none border-y-2 border-[var(--accent)] bg-[var(--surface)] p-0 shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
               >
-                <p className="flex items-center justify-between gap-2 px-1 pb-2">
+                <p className="flex items-center justify-between gap-2 px-3 pb-2 pt-2.5">
                   <span className="font-hand text-2xl font-bold leading-none text-[var(--accent)]">
                     {openSheet === "make"
                       ? "Create"
                       : openSheet === "us"
-                        ? "Us"
+                        ? "Duo"
                         : openSheet === "dev"
                           ? "Dev"
                           : "More"}
@@ -16886,7 +17961,7 @@ export function App() {
                   <>
                     {/* Row 1 of the 3×4 grid: pieces, all or by author,
                         with a turn marker on whose turn it is. */}
-                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Pieces">
+                    <div className="grid grid-cols-3 gap-1.5 px-2" role="group" aria-label="Pieces">
                       {(
                         [
                           { filter: "all", label: piecesTitle, desc: "All pieces", person: null },
@@ -16923,19 +17998,18 @@ export function App() {
                               background: active
                                 ? "linear-gradient(135deg, var(--accent-red), var(--accent))"
                                 : "var(--surface-2)",
-                              color: active ? "#fff" : "var(--text)",
+                              color: active ? "var(--on-accent)" : "var(--text)",
                             }}
                           >
-                            <Heart
+                            <LibraryBig
                               size={19}
                               aria-hidden="true"
                               className={active ? "" : "text-[var(--accent)]"}
-                              fill={active ? "currentColor" : "none"}
                             />
                             <span className="text-[13px] font-bold">{cell.label}</span>
                             <span
                               className="text-[11px] leading-tight"
-                              style={{ color: active ? "rgba(255,255,255,0.85)" : "var(--dim)" }}
+                              style={{ color: active ? "color-mix(in srgb, var(--on-accent) 85%, transparent)" : "var(--dim)" }}
                             >
                               {cell.desc}
                               {isTurn && cell.person && (
@@ -16943,7 +18017,7 @@ export function App() {
                                   {" · turn "}
                                   <span
                                     aria-hidden="true"
-                                    style={{ color: active ? "#fff" : PERSON_COLOR[cell.person] }}
+                                    style={{ color: active ? "var(--on-accent)" : PERSON_COLOR[cell.person] }}
                                   >
                                     ●
                                   </span>
@@ -16954,12 +18028,28 @@ export function App() {
                         );
                       })}
                     </div>
-                    <p className="px-1 pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-widest text-[var(--dim)]">
-                      {toolsTitle}
+                    <p className="px-3 pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-widest text-[var(--dim)]">
+                      Duo work
+                    </p>
+                    <div className="px-2" role="group" aria-label="Duo work">
+                      {renderMenuItem({
+                        label: "Adversarial review",
+                        desc: "Claims & artefacts only — a verified catch scores +2",
+                        icon: Flame,
+                        active: activeTab === "create" && createTab === "roasts",
+                        go: () => goTo("create", "roasts"),
+                      })}
+                    </div>
+                    <p className="px-3 pb-0.5 pt-3 text-[11px] font-bold uppercase tracking-widest text-[var(--dim)]">
+                      Play — labelled play, unscored
+                    </p>
+                    <p className="px-3 pb-1.5 text-[11px] leading-snug text-[var(--dim)]">
+                      {toolsTitle} makers are play: welcome, craft-only, never Resonance.
+                      Label play as play when you post it.
                     </p>
                     {/* Rows 2–4: the Studio 3×3 makers, each deep-linking
                         straight to that maker; a dot marks the last used. */}
-                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Studio makers">
+                    <div className="grid grid-cols-3 gap-1.5 px-2 pb-2.5" role="group" aria-label="Play makers — labelled play, unscored">
                       {studioAppItems.map((item) => {
                         const ItemIcon = item.icon;
                         const lastUsed =
@@ -16978,7 +18068,7 @@ export function App() {
                               background: item.active
                                 ? "linear-gradient(135deg, var(--accent-red), var(--accent))"
                                 : "var(--surface-2)",
-                              color: item.active ? "#fff" : "var(--text)",
+                              color: item.active ? "var(--on-accent)" : "var(--text)",
                             }}
                           >
                             {lastUsed && (
@@ -17006,10 +18096,10 @@ export function App() {
                   </>
                 )}
                 {openSheet === "us" && (
-                  <div className="flex flex-col">{usItems.map(renderMenuItem)}</div>
+                  <div className="flex flex-col px-1 pb-2">{usItems.map(renderMenuItem)}</div>
                 )}
                 {openSheet === "dev" && (
-                  <div className="flex flex-col">
+                  <div className="flex flex-col px-1 pb-2">
                     {renderMenuItem({
                       label: "Development",
                       desc: "Agent-use report, sections & corners, development tools",
@@ -17021,7 +18111,7 @@ export function App() {
                 )}
                 {openSheet === "more" && (
                   <>
-                    <div className="flex flex-col">{moreItems.map(renderMenuItem)}</div>
+                    <div className="flex flex-col px-1">{moreItems.map(renderMenuItem)}</div>
                     <div className="mt-1 border-t border-[var(--border)] px-2 pb-2 text-center">
                       <details className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
                         <summary className="cursor-pointer text-sm font-semibold text-[var(--dim)]">
@@ -17053,98 +18143,91 @@ export function App() {
           </div>
         )}
 
-        {/* Home: turn banner, last project, composer */}
+        {/* Home: half-cards + Start turn, then the shared footer
+            below (footer restored Dayne, 2026-12-27) */}
         <div
           role="tabpanel"
           aria-label="Home"
           className={activeTab === "home" ? "panel-in" : "hidden"}
         >
-        {/* Directly under the menu (Gang, 2026-12-26): the Nyx
-            and Gang cards with the big heart Home button between
-            them, and the Start turn button attached flush to the
-            bottom of the two cards. No padding on the outer sides
+        {/* Directly under the menu (Dayne, 2026-12-27): the Gang
+            and Nyx half-cards sharing one row, and the Start turn
+            button attached flush under the row. No padding on the outer sides
             (Gang, 2026-12-26): the -mx-4 wrapper cancels the
             page's side padding so cards and button run edge to
             edge with square outer corners. The turn glow sits on
             the turn card's outline, or on this button's outline
             while it's my turn and I'm yet to start it, fading
             slate-blue → amber across the 12
-            hours. The synergy meter itself is at the very top, above
+            hours. Resonance itself is at the very top, above
             the menu. No tagline / turn / posting-as text block:
-            turn state reads on the card highlight and the heart's
+            turn state reads on the card highlight and the mark's
             turn dot. Home only — other sections keep their space. */}
         {data && (
           <>
             <div className="-mx-4">
               <PersonCards
-                pieces={data.pieces}
-                turn={data.turn}
-                me={data.me}
+                board={data}
                 glowColor={awaitingStart ? null : glowColor}
                 onOpenPieces={(person) => {
                   setPiecesFilter(person);
                   goTo("pieces");
                 }}
               />
-              <button
-                type="button"
-                onClick={startTurn}
-                disabled={!myTurn}
-                aria-label={
-                  myTurn
-                    ? turnStarted
-                      ? "Turn started — back to my piece"
-                      : `Start turn, ${NAME[data.me]}`
-                    : `Start turn — waiting for ${NAME[data.turn]}`
-                }
-                className={`flex w-full items-center justify-center gap-2 rounded-none border-2 border-t-0 px-6 py-2.5 text-base font-bold shadow-[0_8px_30px_rgba(74,111,165,0.45)] disabled:cursor-not-allowed disabled:shadow-none ${
-                  awaitingStart ? "turn-glow relative z-10" : ""
-                }`}
-                style={
-                  {
-                    /* Waiting: the turn person's skin tint with dark
-                       ink, fully legible — never washed-out opacity.
-                       Mine: slate-blue into butter, white words. */
-                    background: !myTurn
-                      ? PERSON_TINT[data.turn]
-                      : turnStarted
-                        ? "var(--accent-red)"
-                        : "linear-gradient(90deg, var(--accent), var(--accent-red))",
-                    color: !myTurn ? "#43536A" : "#ffffff",
-                    borderColor:
-                      awaitingStart && glowColor
-                        ? glowColor
-                        : !myTurn
-                          ? "#B9C7D6"
-                          : turnStarted
-                            ? "var(--accent-red)"
-                            : "var(--accent)",
-                    ...(awaitingStart && glowColor
-                      ? { "--turn-glow": glowColor }
-                      : {}),
-                  } as React.CSSProperties
-                }
-              >
-                {turnStarted ? <Check size={20} /> : <Play size={20} fill="currentColor" />}
-                {turnStarted ? "Turn started — back to my piece" : "Start turn"}
-              </button>
+              {/* Start turn shows ONLY when this viewer can
+                  actually start their turn (Dayne, 2026-12-27):
+                  their side's turn and not already started.
+                  Otherwise it is completely hidden — no disabled
+                  button, no gap; machine-readable disabled
+                  reasons stay in duoState for agents. */}
+              {awaitingStart && (
+                <button
+                  type="button"
+                  onClick={startTurn}
+                  aria-label={`Start turn, ${NAME[data.me]}`}
+                  className="turn-glow relative z-10 flex w-full items-center justify-center gap-2 rounded-none border-2 border-t-0 px-6 py-2.5 text-base font-bold shadow-[0_8px_30px_color-mix(in_srgb,var(--signal)_45%,transparent)]"
+                  style={
+                    {
+                      background:
+                        "linear-gradient(90deg, var(--accent), var(--accent-red))",
+                      color: "var(--on-accent)",
+                      borderColor: glowColor ?? "var(--accent)",
+                      ...(glowColor ? { "--turn-glow": glowColor } : {}),
+                    } as React.CSSProperties
+                  }
+                >
+                  <Play size={20} fill="currentColor" />
+                  Start turn
+                </button>
+              )}
             </div>
-            <p className="mx-auto mt-1.5 max-w-md text-center text-xs text-[var(--dim)]">
-              {myTurn
-                ? turnStarted
-                  ? "You're in — make your piece below, then post it to pass the turn on. 💗"
-                  : "Press it and you're straight into making your piece."
-                : `Only ${NAME[data.turn]} can start this one — the other tabs are yours anytime.`}
-            </p>
-            <SynergyMeterDetail meter={data.synergyMeter} turnName={NAME[data.turn]} />
+            {/* Brief on Home only on the viewer's turn
+                (Dayne, 2026-12-28): off-turn Home ends at the
+                half-cards — no brief, objective, composer or
+                queue. Duo → Brief queue reaches it any time. */}
+            {myTurn && (
+              <HomeBriefStrip
+                board={data}
+                open={briefPanelOpen}
+                onToggle={() => setBriefPanelOpen((open) => !open)}
+                invalidate={invalidate}
+                onNote={setPostedNote}
+                onOpenDecisions={() => {
+                  goTo("development");
+                  window.setTimeout(() => {
+                    document.getElementById("decision-log")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }, 80);
+                }}
+              />
+            )}
           </>
         )}
         <header className="pt-2 text-center">
           {board.isPending && <p className="mt-6 text-[var(--dim)]">Opening your space…</p>}
           {boardRefused && (
             <div className="mt-6 rounded-2xl border border-[var(--accent-red)] bg-[var(--surface)] p-4">
-              <p>This Space is just for Nyx and Gang — open it from inside Muse as yourself to post or edit. 💗</p>
-              <button type="button" className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-white"
+              <p>This Space is just for Nyx and Gang — open it from inside Muse as yourself to post or edit. 🦑🐙</p>
+              <button type="button" className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]"
                 onClick={() => void board.refetch()}>
                 Try again
               </button>
@@ -17153,14 +18236,406 @@ export function App() {
           {board.error && (
             <div className="mt-6 rounded-2xl border border-[var(--accent-red)] bg-[var(--surface)] p-4">
               <p>{board.error.message || "Your space couldn't load just now."}</p>
-              <button type="button" className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-white"
+              <button type="button" className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]"
                 onClick={() => void board.refetch()}>
                 Try again
               </button>
             </div>
           )}
-          {data && (
-            <>
+        </header>
+
+        </div>
+
+        {data && (
+          <>
+            {/* Pieces tab */}
+            <div
+              role="tabpanel"
+              aria-label={piecesHeading}
+              className={activeTab === "pieces" ? "panel-in pt-6" : "hidden"}
+            >
+            <section id="board">
+              <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
+                <LibraryBig size={26} /> {piecesHeading}
+              </h2>
+              <div
+                className="mt-3 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-1.5"
+                role="group"
+                aria-label="Whose pieces"
+              >
+                {(
+                  [
+                    { filter: "all", label: "All", aria: piecesTitle },
+                    { filter: "nyx", label: "Nyx's", aria: "Nyx's pieces" },
+                    { filter: "gang", label: "Gang's", aria: "Gang's pieces" },
+                  ] as const
+                ).map((chip) => {
+                  const active = piecesFilter === chip.filter;
+                  return (
+                    <button
+                      key={chip.filter}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={chip.aria}
+                      onClick={() => setPiecesFilter(chip.filter)}
+                      className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-bold"
+                      style={{
+                        background: active
+                          ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
+                          : "transparent",
+                        color: active ? "var(--on-accent)" : "var(--dim)",
+                        boxShadow: active ? "0 6px 20px rgba(74,111,165,0.35)" : undefined,
+                      }}
+                    >
+                      <LibraryBig size={16} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{chip.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                aria-label="Search pieces"
+                data-action="listPieces"
+                className={`${inputCls} mt-3`}
+                placeholder="Search artefacts by text, title or brief…"
+                value={piecesSearch}
+                onChange={(e) => { setPiecesSearch(e.target.value); setPiecesShown(10); }}
+              />
+              {data.pieces.filter(
+                (piece) => (piecesFilter === "all" || piece.person === piecesFilter) &&
+                  (!piecesSearch.trim() ||
+                    `${piece.title ?? ""} ${piece.body ?? ""} ${piece.prompt ?? ""} ${piece.kind}`
+                      .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
+              ).length === 0 ? (
+                <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
+                  {piecesFilter === "all"
+                    ? "Nothing here yet — the first piece sets the tone. No pressure to make it perfect."
+                    : `${piecesFilter === "nyx" ? "Nyx" : "Gang"} hasn't posted a piece yet — their first turn will start this collection.`}
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-col gap-3">
+                  {data.pieces
+                    .filter(
+                      (piece) => (piecesFilter === "all" || piece.person === piecesFilter) &&
+                        (!piecesSearch.trim() ||
+                          `${piece.title ?? ""} ${piece.body ?? ""} ${piece.prompt ?? ""} ${piece.kind}`
+                            .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
+                    )
+                    .slice(0, piecesShown)
+                    .map((piece) => (
+                      <PieceCard key={piece.id} piece={piece} me={data.me} verified={data.verified} board={data} invalidate={invalidate} onNote={setPostedNote} />
+                    ))}
+                  {data.pieces.filter(
+                    (piece) => piecesFilter === "all" || piece.person === piecesFilter,
+                  ).length > piecesShown && (
+                    <button type="button" className={chipCls}
+                      aria-label="Show more pieces"
+                      onClick={() => setPiecesShown((shown) => shown + 10)}>
+                      Show more pieces
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            </div>
+
+            {/* Past projects per person, with past drafts subsection */}
+            <div
+              role="tabpanel"
+              aria-label={`${NAME[projectsPerson]}'s past projects`}
+              className={activeTab === "projects" ? "panel-in pt-6" : "hidden"}
+            >
+              <div
+                className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-1.5"
+                role="group"
+                aria-label="Whose past projects"
+              >
+                {(["nyx", "gang"] as const).map((person) => {
+                  const active = projectsPerson === person;
+                  return (
+                    <button
+                      key={person}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={`${NAME[person]}'s past projects`}
+                      onClick={() => setProjectsPerson(person)}
+                      className="flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-bold"
+                      style={{
+                        background: active
+                          ? `linear-gradient(90deg, var(--accent-red), ${PERSON_COLOR[person]})`
+                          : "transparent",
+                        color: active ? "var(--on-accent)" : PERSON_COLOR[person],
+                      }}
+                    >
+                      <History size={16} /> {NAME[person]}'s projects
+                    </button>
+                  );
+                })}
+              </div>
+
+              <h2
+                className="font-hand mt-5 flex items-center gap-2 text-4xl font-bold"
+                style={{ color: PERSON_COLOR[projectsPerson] }}
+              >
+                <History size={26} /> {NAME[projectsPerson]}'s past projects
+              </h2>
+              {data.pieces.filter((piece) => piece.person === projectsPerson).length === 0 ? (
+                <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
+                  {NAME[projectsPerson]} hasn't posted a project yet — their
+                  first turn will start this collection.
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-col gap-3">
+                  {data.pieces
+                    .filter((piece) => piece.person === projectsPerson)
+                    .map((piece) => (
+                      <PieceCard key={piece.id} piece={piece} me={data.me} verified={data.verified} board={data} invalidate={invalidate} onNote={setPostedNote} />
+                    ))}
+                </div>
+              )}
+
+              <h3 className="font-hand mt-8 flex items-center gap-2 text-3xl font-bold text-[var(--accent)]">
+                <NotebookPen size={24} /> {NAME[projectsPerson]}'s past drafts
+              </h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                Copies kept when {NAME[projectsPerson]} pressed Save draft,
+                posted a piece, or discarded a draft.
+                {projectsPerson !== data.me
+                  ? ` You can see what ${NAME[projectsPerson]} was working on; only ${NAME[projectsPerson]} can restore or delete their drafts.`
+                  : " Restore one to make it your current draft again."}
+              </p>
+              {projectsPerson === data.me && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" className={chipCls} data-action="diffDrafts"
+                    disabled={diffDraftIds.length !== 2 || diffDraftsMutation.isPending}
+                    onClick={() => diffDraftsMutation.mutate(diffDraftIds)}>
+                    Diff two picked drafts ({diffDraftIds.length}/2)
+                  </button>
+                  {draftDiff && (
+                    <pre className="max-h-64 w-full overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs leading-relaxed">{draftDiff}</pre>
+                  )}
+                </div>
+              )}
+              {pastDraftsQuery.isPending ? (
+                <p className="mt-3 text-sm text-[var(--dim)]">Opening past drafts…</p>
+              ) : pastDraftsQuery.isError ? (
+                <div className="mt-3 rounded-2xl border border-[var(--accent-red)] bg-[var(--surface)] p-4">
+                  <p>Past drafts couldn't load just now.</p>
+                  <button
+                    type="button"
+                    className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]"
+                    onClick={() => void pastDraftsQuery.refetch()}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (pastDraftsQuery.data?.drafts ?? []).filter(
+                  (draft) => draft.person === projectsPerson,
+                ).length === 0 ? (
+                <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
+                  No past drafts yet — pressing Save draft keeps a copy here,
+                  and posting or discarding keeps one too.
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-col gap-2.5">
+                  {(pastDraftsQuery.data?.drafts ?? [])
+                    .filter((draft) => draft.person === projectsPerson)
+                    .map((draft) => {
+                      const meta = KIND_META[draft.kind as Kind];
+                      const Icon = meta?.icon ?? NotebookPen;
+                      const mine = draft.person === data.me && draft.data !== null;
+                      return (
+                        <article
+                          key={draft.id}
+                          className="rounded-2xl border bg-[var(--surface)] p-4"
+                          style={{ borderColor: PERSON_COLOR[draft.person] }}
+                        >
+                          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                            <span
+                              className="font-hand text-2xl font-bold leading-none"
+                              style={{ color: PERSON_COLOR[draft.person] }}
+                            >
+                              {NAME[draft.person]}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[var(--dim)]">
+                              <Icon size={15} /> {meta?.label ?? draft.kind} draft
+                            </span>
+                            <span className="ml-auto text-xs text-[var(--dim)]">
+                              {fmtDate(draft.createdAt)}
+                            </span>
+                          </p>
+                          {draft.title && (
+                            <h4 className="font-hand mt-1 text-2xl font-semibold leading-tight">
+                              {draft.title}
+                            </h4>
+                          )}
+                          {draft.excerpt && (
+                            <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">
+                              {draft.excerpt}
+                            </p>
+                          )}
+                          {draft.detail && (
+                            <p className="mt-1 text-xs font-semibold text-[var(--accent)]">
+                              {draft.detail}
+                            </p>
+                          )}
+                          {mine && (
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              <button type="button" className={chipCls} data-action="diffDrafts"
+                                aria-label={`Select draft ${draft.id} for diff`}
+                                aria-pressed={diffDraftIds.includes(draft.id)}
+                                onClick={() => setDiffDraftIds((prev) =>
+                                  prev.includes(draft.id)
+                                    ? prev.filter((id) => id !== draft.id)
+                                    : [...prev.slice(-1), draft.id])}>
+                                {diffDraftIds.includes(draft.id) ? "✓ Diff pick" : "Pick for diff"}
+                              </button>
+                              {confirmRestoreId === draft.id ? (
+                                <>
+                                  <span className="text-sm font-semibold">
+                                    Replace your current draft with this one?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="rounded-full bg-[var(--accent)] px-3.5 py-2 text-sm font-bold text-[var(--on-accent)]"
+                                    onClick={() => draft.data && restorePastDraft(draft.data)}
+                                  >
+                                    Yes, restore it
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={chipCls}
+                                    onClick={() => setConfirmRestoreId(null)}
+                                  >
+                                    Keep current
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-label={`Restore past draft from ${fmtDate(draft.createdAt)}`}
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-2 text-sm font-bold text-[var(--on-accent)]"
+                                    onClick={() => setConfirmRestoreId(draft.id)}
+                                  >
+                                    <RotateCcw size={15} /> Restore this draft
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete past draft from ${fmtDate(draft.createdAt)}`}
+                                    className={chipCls}
+                                    disabled={deletePastDraft.isPending}
+                                    onClick={() => deletePastDraft.mutate(draft.id)}
+                                  >
+                                    <Trash2 size={15} /> Delete
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+
+            {/* Ops queue tab */}
+            <div
+              role="tabpanel"
+              aria-label={noticesTitle}
+              className={activeTab === "notices" ? "panel-in pt-6" : "hidden"}
+            >
+              {visitedTabs.has("notices") && (<NoticeBoard
+                board={data}
+                invalidate={invalidate}
+                bonusFile={
+                  <BonusProjectFile
+                    board={data}
+                    invalidate={invalidate}
+                    studioCreations={studioCreations}
+                    onFileStudio={fileStudioBonus}
+                    filingStudio={addBonus.isPending}
+                  />
+                }
+              />)}
+            </div>
+
+            {/* Brief queue page (Duo sheet): the brief's home
+                off-turn — Home hides it when it isn't the
+                viewer's turn, both sides reach the full brief,
+                composer and queue here any time. */}
+            <div
+              role="tabpanel"
+              aria-label="Brief queue"
+              className={activeTab === "brief" ? "panel-in pt-6" : "hidden"}
+            >
+              {visitedTabs.has("brief") && (<>
+                <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
+                  <Target size={26} /> Brief queue
+                </h2>
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  {myTurn
+                    ? "Your turn — this is your brief. It also shows on Home while it's your move."
+                    : `${NAME[data.turn]}'s turn — Home keeps the brief out of your way; it's here whenever you want it.`}
+                </p>
+                <HomeBriefStrip
+                  board={data}
+                  forceShow
+                  open={briefPagePanelOpen}
+                  onToggle={() => setBriefPagePanelOpen((open) => !open)}
+                  invalidate={invalidate}
+                  onNote={setPostedNote}
+                  onOpenDecisions={() => {
+                    goTo("development");
+                    window.setTimeout(() => {
+                      document.getElementById("decision-log")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }, 80);
+                  }}
+                />
+                <BriefCard
+                  board={data}
+                  myTurn={myTurn}
+                  onShuffle={() => shuffle.mutate()}
+                  shuffling={shuffle.isPending}
+                />
+              </>)}
+            </div>
+
+            {/* Reflection & escalation tab */}
+            <div
+              role="tabpanel"
+              aria-label="Reflection & escalation"
+              className={activeTab === "therapist" ? "panel-in pt-6" : "hidden"}
+            >
+              {visitedTabs.has("therapist") && (<Therapist
+                board={data}
+                onUseScript={(script) => {
+                  setKind("note");
+                  setBody(script);
+                  if (myTurn) scrollToComposer();
+                  else setPostedNote("Script saved to your draft for your turn.");
+                }}
+              />)}
+            </div>
+
+            {/* Studio (under Create): tools, collage and roasts, one at a time */}
+            <div
+              role="tabpanel"
+              aria-label="Studio"
+              className={activeTab === "create" ? "panel-in pt-6" : "hidden"}
+            >
+              {visitedTabs.has("create") && (<>
+              {/* Relocated from Home (Dayne, 2026-12-27): Home
+                  now ends at the half-cards / Start turn; the
+                  last project, brief, waiting reminder and the
+                  composer / waiting + nudge live here at the
+                  top of Create, so nothing is orphaned. */}
+              <h2 className="font-hand text-4xl font-bold text-[var(--accent)]">
+                {myTurn ? "Your turn" : `${NAME[data.turn]}'s turn`}
+              </h2>
+              <SynergyMeterDetail meter={data.synergyMeter} turnName={NAME[data.turn]} />
               <LastProject
                 piece={data.pieces[0]}
                 piecesTitle={piecesTitle}
@@ -17210,12 +18685,6 @@ export function App() {
                   )}
                 </div>
               )}
-            </>
-          )}
-        </header>
-
-        {data && (
-          <>
             {/* Composer / waiting */}
             <div ref={composerRef} className="mt-8 scroll-mt-44">
               {draftBanner && (
@@ -17249,7 +18718,7 @@ export function App() {
                           style={{
                             borderColor: active ? "var(--accent)" : "var(--border)",
                             backgroundColor: active ? "var(--accent)" : "transparent",
-                            color: active ? "#fff" : "var(--dim)",
+                            color: active ? "var(--on-accent)" : "var(--dim)",
                           }}>
                           <Icon size={16} /> {KIND_META[k].label}
                         </button>
@@ -17278,7 +18747,7 @@ export function App() {
                     )}
                     {kind === "photo" && (
                       <div>
-                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--accent-red)] px-4 py-2 font-semibold text-white">
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--accent-red)] px-4 py-2 font-semibold text-[var(--on-accent)]">
                           <Camera size={18} /> {photo ? "Choose a different photo" : "Choose a photo"}
                           <input type="file" accept="image/*" className="sr-only" aria-label="Choose a photo"
                             onChange={(e) => onPhotoFile(e.target.files?.[0])} />
@@ -17403,7 +18872,7 @@ export function App() {
                     {composerError && <p role="alert" className="text-sm text-[var(--danger)]">{composerError}</p>}
                     <button type="button" disabled={addPiece.isPending || addBonus.isPending} onClick={submitPiece}
                       data-action="addPiece"
-                      className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-lg font-bold text-white disabled:opacity-85 disabled:saturate-50">
+                      className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-lg font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
                       {addPiece.isPending ? "Posting…" : `Post as ${NAME[data.me]} — then it's ${NAME[otherPerson]}'s turn`}
                     </button>
                     <button
@@ -17455,7 +18924,7 @@ export function App() {
                           style={{
                             borderColor: active ? "var(--accent)" : "var(--border)",
                             backgroundColor: active ? "var(--accent)" : "transparent",
-                            color: active ? "#fff" : "var(--dim)",
+                            color: active ? "var(--on-accent)" : "var(--dim)",
                           }}
                         >
                           {option.label}
@@ -17468,7 +18937,7 @@ export function App() {
                     disabled={sendNudge.isPending || !data.verified}
                     onClick={() => sendNudge.mutate()}
                     aria-label={`Nudge ${NAME[data.turn]} — ping their agent`}
-                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent-red)] px-5 py-2.5 text-base font-bold text-white shadow-[0_8px_28px_rgba(138,109,31,0.45)] disabled:opacity-85 disabled:saturate-50"
+                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent-red)] px-5 py-2.5 text-base font-bold text-[var(--on-accent)] shadow-[0_8px_28px_rgba(138,109,31,0.45)] disabled:opacity-85 disabled:saturate-50"
                   >
                     <Bell size={18} className={sendNudge.isPending ? "motion-safe:animate-bounce" : undefined} />
                     {sendNudge.isPending
@@ -17508,7 +18977,7 @@ export function App() {
                     </button>
                     <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[var(--dim)]">
                       Outside the turns, filed on the ops queue — it never moves
-                      the turn, and heartfelt effort may lift the synergy meter.
+                      the turn, and demonstrated contribution may lift Resonance.
                     </p>
                   </div>
                   {data.outgoingNudge && data.outgoingNudge.to === data.turn && (
@@ -17539,350 +19008,6 @@ export function App() {
               )}
             </div>
 
-            </>
-          )}
-        </div>
-
-        {data && (
-          <>
-            {/* Pieces tab */}
-            <div
-              role="tabpanel"
-              aria-label={piecesHeading}
-              className={activeTab === "pieces" ? "panel-in pt-6" : "hidden"}
-            >
-            <section id="board">
-              <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
-                <Heart size={26} /> {piecesHeading}
-              </h2>
-              <div
-                className="mt-3 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-1.5"
-                role="group"
-                aria-label="Whose pieces"
-              >
-                {(
-                  [
-                    { filter: "all", label: "All", aria: piecesTitle },
-                    { filter: "nyx", label: "Nyx's", aria: "Nyx's pieces" },
-                    { filter: "gang", label: "Gang's", aria: "Gang's pieces" },
-                  ] as const
-                ).map((chip) => {
-                  const active = piecesFilter === chip.filter;
-                  return (
-                    <button
-                      key={chip.filter}
-                      type="button"
-                      aria-pressed={active}
-                      aria-label={chip.aria}
-                      onClick={() => setPiecesFilter(chip.filter)}
-                      className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-bold"
-                      style={{
-                        background: active
-                          ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
-                          : "transparent",
-                        color: active ? "#fff" : "var(--dim)",
-                        boxShadow: active ? "0 6px 20px rgba(74,111,165,0.35)" : undefined,
-                      }}
-                    >
-                      <Heart size={16} className="shrink-0" aria-hidden="true" />
-                      <span className="truncate">{chip.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                aria-label="Search pieces"
-                data-action="listPieces"
-                className={`${inputCls} mt-3`}
-                placeholder="Search artefacts by text, title or brief…"
-                value={piecesSearch}
-                onChange={(e) => { setPiecesSearch(e.target.value); setPiecesShown(10); }}
-              />
-              {data.pieces.filter(
-                (piece) => (piecesFilter === "all" || piece.person === piecesFilter) &&
-                  (!piecesSearch.trim() ||
-                    `${piece.title ?? ""} ${piece.body ?? ""} ${piece.prompt ?? ""} ${piece.kind}`
-                      .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
-              ).length === 0 ? (
-                <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
-                  {piecesFilter === "all"
-                    ? "Nothing here yet — the first piece sets the tone. No pressure to make it perfect."
-                    : `${piecesFilter === "nyx" ? "Nyx" : "Gang"} hasn't posted a piece yet — their first turn will start this collection.`}
-                </p>
-              ) : (
-                <div className="mt-3 flex flex-col gap-3">
-                  {data.pieces
-                    .filter(
-                      (piece) => (piecesFilter === "all" || piece.person === piecesFilter) &&
-                        (!piecesSearch.trim() ||
-                          `${piece.title ?? ""} ${piece.body ?? ""} ${piece.prompt ?? ""} ${piece.kind}`
-                            .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
-                    )
-                    .slice(0, piecesShown)
-                    .map((piece) => (
-                      <PieceCard key={piece.id} piece={piece} me={data.me} verified={data.verified} board={data} invalidate={invalidate} onNote={setPostedNote} />
-                    ))}
-                  {data.pieces.filter(
-                    (piece) => piecesFilter === "all" || piece.person === piecesFilter,
-                  ).length > piecesShown && (
-                    <button type="button" className={chipCls}
-                      aria-label="Show more pieces"
-                      onClick={() => setPiecesShown((shown) => shown + 10)}>
-                      Show more pieces
-                    </button>
-                  )}
-                </div>
-              )}
-            </section>
-
-            </div>
-
-            {/* Past projects per person, with past drafts subsection */}
-            <div
-              role="tabpanel"
-              aria-label={`${NAME[projectsPerson]}'s past projects`}
-              className={activeTab === "projects" ? "panel-in pt-6" : "hidden"}
-            >
-              <div
-                className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-1.5"
-                role="group"
-                aria-label="Whose past projects"
-              >
-                {(["nyx", "gang"] as const).map((person) => {
-                  const active = projectsPerson === person;
-                  return (
-                    <button
-                      key={person}
-                      type="button"
-                      aria-pressed={active}
-                      aria-label={`${NAME[person]}'s past projects`}
-                      onClick={() => setProjectsPerson(person)}
-                      className="flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-bold"
-                      style={{
-                        background: active
-                          ? `linear-gradient(90deg, var(--accent-red), ${PERSON_COLOR[person]})`
-                          : "transparent",
-                        color: active ? "#fff" : PERSON_COLOR[person],
-                      }}
-                    >
-                      <History size={16} /> {NAME[person]}'s projects
-                    </button>
-                  );
-                })}
-              </div>
-
-              <h2
-                className="font-hand mt-5 flex items-center gap-2 text-4xl font-bold"
-                style={{ color: PERSON_COLOR[projectsPerson] }}
-              >
-                <History size={26} /> {NAME[projectsPerson]}'s past projects
-              </h2>
-              {data.pieces.filter((piece) => piece.person === projectsPerson).length === 0 ? (
-                <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
-                  {NAME[projectsPerson]} hasn't posted a project yet — their
-                  first turn will start this collection.
-                </p>
-              ) : (
-                <div className="mt-3 flex flex-col gap-3">
-                  {data.pieces
-                    .filter((piece) => piece.person === projectsPerson)
-                    .map((piece) => (
-                      <PieceCard key={piece.id} piece={piece} me={data.me} verified={data.verified} board={data} invalidate={invalidate} onNote={setPostedNote} />
-                    ))}
-                </div>
-              )}
-
-              <h3 className="font-hand mt-8 flex items-center gap-2 text-3xl font-bold text-[var(--accent)]">
-                <NotebookPen size={24} /> {NAME[projectsPerson]}'s past drafts
-              </h3>
-              <p className="mt-1 text-sm text-[var(--dim)]">
-                Copies kept when {NAME[projectsPerson]} pressed Save draft,
-                posted a piece, or discarded a draft.
-                {projectsPerson !== data.me
-                  ? ` You can see what ${NAME[projectsPerson]} was working on; only ${NAME[projectsPerson]} can restore or delete their drafts.`
-                  : " Restore one to make it your current draft again."}
-              </p>
-              {projectsPerson === data.me && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <button type="button" className={chipCls} data-action="diffDrafts"
-                    disabled={diffDraftIds.length !== 2 || diffDraftsMutation.isPending}
-                    onClick={() => diffDraftsMutation.mutate(diffDraftIds)}>
-                    Diff two picked drafts ({diffDraftIds.length}/2)
-                  </button>
-                  {draftDiff && (
-                    <pre className="max-h-64 w-full overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs leading-relaxed">{draftDiff}</pre>
-                  )}
-                </div>
-              )}
-              {pastDraftsQuery.isPending ? (
-                <p className="mt-3 text-sm text-[var(--dim)]">Opening past drafts…</p>
-              ) : pastDraftsQuery.isError ? (
-                <div className="mt-3 rounded-2xl border border-[var(--accent-red)] bg-[var(--surface)] p-4">
-                  <p>Past drafts couldn't load just now.</p>
-                  <button
-                    type="button"
-                    className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 font-semibold text-white"
-                    onClick={() => void pastDraftsQuery.refetch()}
-                  >
-                    Try again
-                  </button>
-                </div>
-              ) : (pastDraftsQuery.data?.drafts ?? []).filter(
-                  (draft) => draft.person === projectsPerson,
-                ).length === 0 ? (
-                <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
-                  No past drafts yet — pressing Save draft keeps a copy here,
-                  and posting or discarding keeps one too.
-                </p>
-              ) : (
-                <div className="mt-3 flex flex-col gap-2.5">
-                  {(pastDraftsQuery.data?.drafts ?? [])
-                    .filter((draft) => draft.person === projectsPerson)
-                    .map((draft) => {
-                      const meta = KIND_META[draft.kind as Kind];
-                      const Icon = meta?.icon ?? NotebookPen;
-                      const mine = draft.person === data.me && draft.data !== null;
-                      return (
-                        <article
-                          key={draft.id}
-                          className="rounded-2xl border bg-[var(--surface)] p-4"
-                          style={{ borderColor: PERSON_COLOR[draft.person] }}
-                        >
-                          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                            <span
-                              className="font-hand text-2xl font-bold leading-none"
-                              style={{ color: PERSON_COLOR[draft.person] }}
-                            >
-                              {NAME[draft.person]}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[var(--dim)]">
-                              <Icon size={15} /> {meta?.label ?? draft.kind} draft
-                            </span>
-                            <span className="ml-auto text-xs text-[var(--dim)]">
-                              {fmtDate(draft.createdAt)}
-                            </span>
-                          </p>
-                          {draft.title && (
-                            <h4 className="font-hand mt-1 text-2xl font-semibold leading-tight">
-                              {draft.title}
-                            </h4>
-                          )}
-                          {draft.excerpt && (
-                            <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">
-                              {draft.excerpt}
-                            </p>
-                          )}
-                          {draft.detail && (
-                            <p className="mt-1 text-xs font-semibold text-[var(--accent)]">
-                              {draft.detail}
-                            </p>
-                          )}
-                          {mine && (
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <button type="button" className={chipCls} data-action="diffDrafts"
-                                aria-label={`Select draft ${draft.id} for diff`}
-                                aria-pressed={diffDraftIds.includes(draft.id)}
-                                onClick={() => setDiffDraftIds((prev) =>
-                                  prev.includes(draft.id)
-                                    ? prev.filter((id) => id !== draft.id)
-                                    : [...prev.slice(-1), draft.id])}>
-                                {diffDraftIds.includes(draft.id) ? "✓ Diff pick" : "Pick for diff"}
-                              </button>
-                              {confirmRestoreId === draft.id ? (
-                                <>
-                                  <span className="text-sm font-semibold">
-                                    Replace your current draft with this one?
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className="rounded-full bg-[var(--accent)] px-3.5 py-2 text-sm font-bold text-white"
-                                    onClick={() => draft.data && restorePastDraft(draft.data)}
-                                  >
-                                    Yes, restore it
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={chipCls}
-                                    onClick={() => setConfirmRestoreId(null)}
-                                  >
-                                    Keep current
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    aria-label={`Restore past draft from ${fmtDate(draft.createdAt)}`}
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-2 text-sm font-bold text-white"
-                                    onClick={() => setConfirmRestoreId(draft.id)}
-                                  >
-                                    <RotateCcw size={15} /> Restore this draft
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete past draft from ${fmtDate(draft.createdAt)}`}
-                                    className={chipCls}
-                                    disabled={deletePastDraft.isPending}
-                                    onClick={() => deletePastDraft.mutate(draft.id)}
-                                  >
-                                    <Trash2 size={15} /> Delete
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </article>
-                      );
-                    })}
-                </div>
-              )}
-            </div>
-
-            {/* Ops queue tab */}
-            <div
-              role="tabpanel"
-              aria-label={noticesTitle}
-              className={activeTab === "notices" ? "panel-in pt-6" : "hidden"}
-            >
-              {visitedTabs.has("notices") && (<NoticeBoard
-                board={data}
-                invalidate={invalidate}
-                bonusFile={
-                  <BonusProjectFile
-                    board={data}
-                    invalidate={invalidate}
-                    studioCreations={studioCreations}
-                    onFileStudio={fileStudioBonus}
-                    filingStudio={addBonus.isPending}
-                  />
-                }
-              />)}
-            </div>
-
-            {/* Reflection & escalation tab */}
-            <div
-              role="tabpanel"
-              aria-label="Reflection & escalation"
-              className={activeTab === "therapist" ? "panel-in pt-6" : "hidden"}
-            >
-              {visitedTabs.has("therapist") && (<Therapist
-                board={data}
-                onUseScript={(script) => {
-                  setKind("note");
-                  setBody(script);
-                  if (myTurn) scrollToComposer();
-                  else setPostedNote("Script saved to your draft for your turn.");
-                }}
-              />)}
-            </div>
-
-            {/* Studio (under Create): tools, collage and roasts, one at a time */}
-            <div
-              role="tabpanel"
-              aria-label="Studio"
-              className={activeTab === "create" ? "panel-in pt-6" : "hidden"}
-            >
-              {visitedTabs.has("create") && (<>
               <MakerJsonPanel board={data} invalidate={invalidate} onNote={setPostedNote} />
               {data.verified && (
                 <div className="mb-3">
@@ -17915,7 +19040,7 @@ export function App() {
                         background: active
                           ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
                           : "transparent",
-                        color: active ? "#fff" : "var(--dim)",
+                        color: active ? "var(--on-accent)" : "var(--dim)",
                         boxShadow: active ? "0 6px 20px rgba(74,111,165,0.35)" : undefined,
                       }}
                     >
@@ -17960,7 +19085,7 @@ export function App() {
                 }}
                 onAddWord={(w) => {
                   setBody((b) => (b ? `${b.replace(/\s+$/, "")} ${w}` : w));
-                  setPostedNote(`“${w}” added to your draft on Home.`);
+                  setPostedNote(`“${w}” added to your draft in Create.`);
                 }}
                 onUseAnimation={(frames, fps) => {
                   setAnimationDraft({ frames, fps });
@@ -18082,11 +19207,11 @@ export function App() {
               />)}
             </div>
 
-            {/* Contribution evidence: how the synergy meter gains and loses points —
-                linked from Us and from the gauge inside the metre bar on Home. */}
+            {/* Resonance: how it gains and loses points —
+                linked from Us and from the gauge inside the bar on Home. */}
             <div
               role="tabpanel"
-              aria-label="Contribution evidence"
+              aria-label="Resonance"
               className={activeTab === "score" ? "panel-in pt-6" : "hidden"}
             >
               {visitedTabs.has("score") && <ScoreChart meter={data.synergyMeter} turnName={NAME[data.turn]} />}
@@ -18133,7 +19258,7 @@ export function App() {
           board={data}
           invalidate={invalidate}
           onStartTurn={() => {
-            goTo("home");
+            goTo("create");
             window.setTimeout(
               () => composerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
               80,
@@ -18142,12 +19267,12 @@ export function App() {
         />
       )}
 
-      {/* Help button, bottom right */}
+      {/* Help ideas, opened from inside the Muse chat panel */}
       {helpOpen && (
         <div
           role="dialog"
           aria-label="Help ideas"
-          className="fixed bottom-safe-offset-4 right-4 z-40 max-h-[calc(100dvh-8rem)] w-[min(92vw,360px)] overflow-y-auto rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4 shadow-2xl"
+          className="fixed bottom-safe-offset-14 right-4 z-[70] max-h-[calc(100dvh-8rem)] w-[min(92vw,360px)] overflow-y-auto rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4 shadow-2xl"
         >
           <div className="flex items-start justify-between gap-2">
             <h2 className="font-hand text-3xl font-bold leading-none">
@@ -18248,44 +19373,227 @@ export function App() {
           </button>
         </div>
       )}
-      {/* Save draft / Help in page flow (not floating): no overlap
-          with cards at 390px. */}
-      <div className="mx-auto mt-4 flex w-full max-w-3xl flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-safe pt-3"><span className="text-sm font-semibold text-[var(--dim)]">Draft & ideas</span>
-      {data && (
-        <button
-          type="button"
-          data-action="saveDraft"
-          aria-label="Save draft — keep this project to come back to later"
-          onClick={saveDraftNow}
-          className="flex items-center gap-2 rounded-full border border-[var(--accent)] bg-[var(--surface)] px-3.5 py-2.5 text-sm font-bold text-[var(--text)]"
-        >
-          <span aria-hidden="true">💾</span>
-          <span aria-live="polite">
-            {draftStatus.state === "saving"
-              ? "Saving…"
-              : draftStatus.state === "error"
-                ? "Save failed — tap to retry"
-                : draftStatus.state === "saved" && draftStatus.savedAt
-                  ? `Saved ✓ ${new Date(draftStatus.savedAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`
-                  : "Save draft"}
-          </span>
-        </button>
+      {/* Direct chat with Muse (Dayne, 2026-12-27): panel above the
+          pinned footer, overlaying page content. Messages dispatch to
+          the viewer's own Muse; replies are recorded back into this
+          thread. Pending / failed / replied shown exactly as recorded
+          — no fake instant reply. Submenu drawers (z-90) still paint
+          over this panel and the footer. The panel docks flush to
+          the right edge (Dayne, 2026-12-27) so its × and send
+          buttons sit in the same right-hand column as the footer
+          Muse icon: identical 32×32 top-bar buttons, 6px from the
+          right edge, with 💡 Ideas in the same button 6px left
+          of the ×. */}
+      {chatOpen && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] pb-safe">
+          <div
+            role="dialog"
+            aria-label="Chat with Muse"
+            className="panel-in pointer-events-auto mb-[50px] ml-auto flex max-h-[min(70dvh,560px)] w-[min(94vw,400px)] flex-col rounded-l-2xl border-2 border-r-0 border-[var(--accent)] bg-[var(--surface)] shadow-2xl"
+          >
+            <div className="flex items-center gap-1.5 border-b border-[var(--border)] py-1.5 pl-3 pr-1.5">
+              <span aria-hidden="true" className="text-lg leading-none">
+                {data?.me === "nyx" ? "🐙" : "🦑"}
+              </span>
+              <h2 className="min-w-0 flex-1 truncate text-base font-bold leading-tight">
+                Chat with Muse
+                {data ? <span className="font-semibold text-[var(--dim)]"> · {NAME[data.me]}</span> : null}
+              </h2>
+              <button
+                type="button"
+                data-action="helpIdeas"
+                aria-label="Help — ideas for my turn"
+                aria-expanded={helpOpen}
+                title="Ideas"
+                onClick={() => (helpOpen ? setHelpOpen(false) : openHelp())}
+                className={`${TOPBAR_BTN_CLASS} w-8 px-0 text-base`}
+                style={topbarBtnStyle(helpOpen, helpOpen)}
+              >
+                <span aria-hidden="true" className="leading-none">💡</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Close chat with Muse"
+                title="Close chat"
+                onClick={() => { setChatOpen(false); setHelpOpen(false); }}
+                className={`${TOPBAR_BTN_CLASS} w-8 px-0`}
+                style={TOPBAR_BTN_STYLE}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-[120px] flex-1 overflow-y-auto px-3 py-2.5" aria-live="polite">
+              {museChat.isPending && (
+                <p className="text-sm text-[var(--dim)]">Loading your thread…</p>
+              )}
+              {museChat.isError && (
+                <p role="alert" className="text-sm text-[var(--danger)]">
+                  Your thread couldn't load — close and reopen the panel to try again.
+                </p>
+              )}
+              {museChat.data && museChat.data.me === null && (
+                <p className="text-sm leading-relaxed text-[var(--dim)]">
+                  This Space is just for Nyx and Gang — open it from inside Muse as
+                  yourself to chat here. 💗
+                </p>
+              )}
+              {museChat.data && museChat.data.me !== null && museChat.data.messages.length === 0 && (
+                <p className="text-sm leading-relaxed text-[var(--dim)]">
+                  Say hi to {NAME[museChat.data.me]} — ask anything, or ask for a hand
+                  with your turn. Replies land here in this thread.
+                </p>
+              )}
+              <ul className="flex flex-col gap-2">
+                {(museChat.data?.messages ?? []).map((m) => (
+                  <li
+                    key={m.id}
+                    className={`max-w-[88%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+                      m.role === "me"
+                        ? "self-end rounded-br-md bg-[var(--accent)] text-[var(--on-accent)]"
+                        : "self-start rounded-bl-md border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
+                    }`}
+                  >
+                    <span className="whitespace-pre-wrap break-words">{m.body}</span>
+                    {m.role === "me" && m.status === "pending" && (
+                      <span className="mt-1 block text-xs font-semibold opacity-80">
+                        Sent — waiting for Muse to reply…
+                      </span>
+                    )}
+                    {m.role === "me" && m.status === "dispatch_failed" && (
+                      <span className="mt-1 flex items-center gap-2 text-xs font-semibold">
+                        Recorded, but Muse couldn't be reached to start it.
+                        <button
+                          type="button"
+                          aria-label="Retry sending this message to Muse"
+                          disabled={retryMuseChat.isPending}
+                          onClick={() => retryMuseChat.mutate(m.id)}
+                          className="inline-flex min-h-0 items-center gap-1 rounded-full border border-current px-2 py-0.5 text-xs font-bold disabled:opacity-60"
+                        >
+                          <RefreshCw size={12} aria-hidden="true" /> Retry
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <form
+              className="border-t border-[var(--border)] py-1.5 pl-3 pr-1.5"
+              onSubmit={(e) => { e.preventDefault(); submitMuseChat(); }}
+            >
+              {chatError && (
+                <p role="alert" className="mb-1.5 text-sm text-[var(--danger)]">{chatError}</p>
+              )}
+              <div className="flex items-end gap-1.5">
+                <label className="sr-only" htmlFor="muse-chat-input">Message Muse</label>
+                <textarea
+                  id="muse-chat-input"
+                  {...FIELDS.sendMuseChat.body}
+                  value={chatDraft}
+                  onChange={(e) => setChatDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      submitMuseChat();
+                    }
+                  }}
+                  rows={2}
+                  placeholder={data ? `Message ${NAME[data.me]}…` : "Message Muse…"}
+                  className="min-h-0 min-w-0 flex-1 resize-none rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-base text-[var(--text)]"
+                />
+                <button
+                  type="submit"
+                  aria-label="Send message to Muse"
+                  disabled={sendMuseChat.isPending}
+                  className={`${TOPBAR_BTN_CLASS} w-8 px-0 disabled:opacity-60`}
+                  style={TOPBAR_BTN_STYLE}
+                >
+                  {sendMuseChat.isPending
+                    ? <LoaderCircle size={16} aria-hidden="true" className="animate-spin" />
+                    : <Send size={16} aria-hidden="true" />}
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-snug text-[var(--dim)]">
+                Recorded here and dispatched to your Muse{data ? ` (${NAME[data.me]})` : ""} as
+                an agent task; their reply lands back in this thread. Pending means
+                dispatched, not answered yet.
+                {museChat.data && !museChat.data.messages.some((m) => m.role === "muse")
+                  ? " No reply has landed in this thread yet — the live loop is unverified until one does."
+                  : ""}
+                {" "}Only your side sees this chat.
+              </p>
+            </form>
+          </div>
+        </div>
       )}
       {data && <CreationCheer me={data.me} />}
-      <button
-        type="button"
-        data-action="helpIdeas"
-        aria-label="Help — ideas for my turn"
-        aria-expanded={helpOpen}
-        onClick={() => {
-          if (helpOpen) setHelpOpen(false);
-          else openHelp();
-        }}
-        className="ml-auto flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-base font-bold text-white"
+      {/* Pinned footer (Dayne, 2026-12-27): fixed to the bottom of the
+          viewport on every page, content scrolls above it. Exactly the
+          top menu bar's height — 44px (32px buttons + 6px above/below,
+          6px edge spacing, same shared top-bar button style) — plus the
+          safe-area inset under it on phones that need it. No label
+          text: Save draft is icon-only left, the Muse icon right opens
+          direct chat. Submenu drawers (z-90) paint over it. */}
+      <footer
+        data-pinned-footer
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe"
       >
-        <LifeBuoy size={22} /> Help
-      </button>
-      </div>
+        <div className="flex h-11 items-center gap-1.5 px-1.5">
+          {data && (
+            <button
+              type="button"
+              data-action="saveDraft"
+              aria-label={
+                draftStatus.state === "saving"
+                  ? "Save draft — saving"
+                  : draftStatus.state === "error"
+                    ? "Save draft — save failed, tap to retry"
+                    : draftStatus.state === "saved" && draftStatus.savedAt
+                      ? `Save draft — saved ${new Date(draftStatus.savedAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`
+                      : "Save draft — keep this project to come back to later"
+              }
+              title="Save draft"
+              onClick={saveDraftNow}
+              className={`${TOPBAR_BTN_CLASS} w-8 px-0`}
+              style={topbarBtnStyle(draftStatus.state === "saved", false)}
+            >
+              {draftStatus.state === "saving" ? (
+                <LoaderCircle size={16} aria-hidden="true" className="animate-spin" />
+              ) : draftStatus.state === "saved" ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <Save size={16} aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <span aria-live="polite" className="sr-only">
+            {draftStatus.state === "saving"
+              ? "Saving draft…"
+              : draftStatus.state === "error"
+                ? "Save failed — tap the save button to retry."
+                : draftStatus.state === "saved"
+                  ? "Draft saved."
+                  : ""}
+          </span>
+          <button
+            type="button"
+            data-action="sendMuseChat"
+            aria-label="Chat with Muse"
+            aria-expanded={chatOpen}
+            title="Chat with Muse"
+            onClick={() => {
+              if (chatOpen) { setChatOpen(false); setHelpOpen(false); }
+              else setChatOpen(true);
+            }}
+            className={`${TOPBAR_BTN_CLASS} ml-auto w-8 px-0 text-base`}
+            style={topbarBtnStyle(chatOpen, chatOpen)}
+          >
+            <span aria-hidden="true" className="leading-none">
+              {data?.me === "nyx" ? "🐙" : "🦑"}
+            </span>
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -23,27 +23,42 @@
   --text-5xl--line-height: 52px;
 }
 
-/* Gang & Nyx skin (Dayne, 2026-12-26): slightly bluish light grey
-   (Gang 🦑) and pastel yellow (Nyx 🐙), light scheme in both system
-   modes. These are the pre-load defaults; the worn theme's inline
-   variables (themeVars in App.tsx) override them once the board
-   loads, so theme choice and custom themes keep working. The
-   Reflection section pins its own colours inline and is untouched. */
+/* Gang & Nyx skin dark (Dayne, 2026-12-27): deep bluish-slate
+   ground, Gang bluish-grey and Nyx pastel yellow carried into dark
+   mode; this is the current theme and the pre-load default in both
+   system modes. The worn theme's inline variables (themeVars in
+   App.tsx) override these once the board loads, so the light skin,
+   ultra dark and custom themes keep working. */
 :root {
-  color-scheme: light;
-  --bg: #EDF1F5;
-  --surface: #F7F9FB;
-  --surface-2: #E3EAF1;
-  --text: #2B3440;
-  --dim: #43536A;
-  --border: #B9C7D6;
-  --accent: #4A6FA5;
-  /* Second colour: deepened butter, so white words on it stay AA
-     (the pale #C9A227 is a fill/tint colour, never text ground). */
-  --accent-red: #8A6D1F;
-  --on-accent: #ffffff;
-  --danger: #B3261E;
-  --highlight: #7A5C00;
+  color-scheme: dark;
+  --bg: #141B24;
+  --surface: #1C2633;
+  --surface-2: #232F3E;
+  /* Top-bar buttons: surface-2 darkened a step (themeVars
+     recomputes per worn theme once the board loads). */
+  --topbar-btn: #1C2530;
+  --text: #E8EEF4;
+  --dim: #A9B8C6;
+  --border: #3A4A5C;
+  --accent: #7FA6D9;
+  /* Second colour: Nyx pastel yellow; words on it are dark ink
+     (--on-accent), never white. */
+  --accent-red: #F2D675;
+  --on-accent: #141B24;
+  --danger: #FF9E9E;
+  --highlight: #F2D675;
+  --gang-tint: #263646;
+  --nyx-tint: #3A3320;
+  --gang-color: #9DBFE8;
+  --nyx-color: #F2D675;
+  --gang-fill: #7FA6D9;
+  --nyx-fill: #F2D675;
+  --gang-on-fill: #141B24;
+  --nyx-on-fill: #141B24;
+  --signal: #7FA6D9;
+  --meter-fill: linear-gradient(90deg, #7FA6D9, #F2D675);
+  --badge-bg: #F2D675;
+  --badge-text: #141B24;
   --radius: 14px;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface-2);
@@ -54,19 +69,16 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    color-scheme: light;
-    --bg: #EDF1F5;
-    --surface: #F7F9FB;
-    --surface-2: #E3EAF1;
-    --text: #2B3440;
-    --dim: #43536A;
-    --border: #B9C7D6;
-    --accent: #4A6FA5;
-    --accent-red: #8A6D1F;
-    --on-accent: #ffffff;
-    --danger: #B3261E;
-    --highlight: #7A5C00;
+    color-scheme: dark;
   }
+}
+
+body {
+  background:
+    radial-gradient(ellipse 90% 340px at 50% -80px, rgba(242, 214, 117, 0.16), transparent 70%),
+    radial-gradient(ellipse 70% 300px at 85% 0%, rgba(127, 166, 217, 0.18), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
 }
 
 /* Heading font chosen in Development (Themes & fonts); Caveat until
@@ -75,13 +87,6 @@
   font-family: var(--font-heading, "Caveat", "Segoe Script", cursive);
 }
 
-body {
-  background:
-    radial-gradient(ellipse 90% 340px at 50% -80px, rgba(242, 214, 117, 0.28), transparent 70%),
-    radial-gradient(ellipse 70% 300px at 85% 0%, rgba(74, 111, 165, 0.16), transparent 70%),
-    var(--bg);
-  background-attachment: fixed;
-}
 
 /* Tab panels and the Menu ease in when they open. */
 @keyframes panel-in {
@@ -108,9 +113,8 @@ body {
 /* Turn glow (Gang, 2026-12-26): the outline of whoever's turn it
    is glows — or the Start turn button's outline, while the turn
    person is yet to start. --turn-glow is set inline to the colour
-   for how far through the turn's 12 hours it is (slate-blue →
-   amber, computed in App.tsx), so the pulse carries that colour
-   and holds at deep amber past 12 hours. */
+   for how far through the turn's 12 hours it is (the theme's accent pair —
+   or ultra dark's single red signal — computed in App.tsx). */
 @keyframes turn-glow-pulse {
   0%,
   100% {
@@ -135,6 +139,129 @@ body {
     box-shadow:
       0 0 12px var(--turn-glow),
       0 0 32px color-mix(in srgb, var(--turn-glow) 65%, transparent);
+  }
+}
+
+/* Expanding menu over the Resonance bar (Dayne, 2026-12-27):
+   clip-path sweeps the menu buttons out from the ">" side
+   over the bar and retracts them the same way; visibility
+   flips only after the retract finishes so the animation is
+   seen, and the closed menu is out of the tab order (inert
+   in App.tsx as well). Fast flip (Dayne, 2026-12-27): the
+   whole open/close sequence — orbital swap, house expand,
+   menu sweep — lands in ~150ms, transform/opacity/clip-path
+   only (compositor properties, no layout animation), so it
+   holds 120Hz on device. */
+.menu-expand {
+  will-change: clip-path;
+  transition:
+    clip-path 100ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.menu-expand[data-menu-open="false"] {
+  visibility: hidden;
+  transition:
+    clip-path 100ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-expand,
+  .menu-expand[data-menu-open="false"] {
+    transition: none;
+  }
+}
+
+/* Orbital home/">" swap (Dayne, 2026-12-27): pressing ">" rotates
+   the home and ">" buttons around each other to switch places —
+   home arcs over the top into the inner slot, ">" arcs under it
+   into the outer slot — while the inner house expands to show
+   "Home" and the other menu items sweep in. Fast flip (Dayne,
+   2026-12-27): ~150ms total sequence (was ~880ms end to end),
+   transform/opacity only so it stays smooth at 120Hz. The house
+   button is always 76px wide in layout; collapsed it is
+   scaleX(32/76) about its left edge (a 32px icon button), open
+   scaleX(1) — no width animation, no layout thrash. Its inner
+   content counter-scales (orbit-home-inner-*) so the house glyph
+   and "Home" text are never squished, with a small translate so
+   the glyph sits centred in the collapsed 32px and centred in
+   the expanded 76px. Retract reverses, equally fast: menu
+   sweeps out first, orbit back starts 25ms in. Inline transforms
+   in App.tsx hold the end positions, so reduced motion lands
+   instantly in the right places. */
+@keyframes orbit-home-in {
+  0% { transform: translate3d(0, 0, 0) scaleX(0.4211); }
+  45% { transform: translate3d(19px, -10px, 0) scaleX(0.68); }
+  100% { transform: translate3d(38px, 0, 0) scaleX(1); }
+}
+@keyframes orbit-home-inner-in {
+  0% { transform: translate3d(9px, 0, 0) scaleX(2.375); }
+  45% { transform: translate3d(4px, 0, 0) scaleX(1.4706); }
+  100% { transform: translate3d(0, 0, 0) scaleX(1); }
+}
+@keyframes orbit-toggle-out {
+  0% { transform: translate3d(38px, 0, 0); }
+  50% { transform: translate3d(19px, 10px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes orbit-home-out {
+  0% { transform: translate3d(38px, 0, 0) scaleX(1); }
+  55% { transform: translate3d(19px, -10px, 0) scaleX(0.68); }
+  100% { transform: translate3d(0, 0, 0) scaleX(0.4211); }
+}
+@keyframes orbit-home-inner-out {
+  0% { transform: translate3d(0, 0, 0) scaleX(1); }
+  55% { transform: translate3d(4px, 0, 0) scaleX(1.4706); }
+  100% { transform: translate3d(9px, 0, 0) scaleX(2.375); }
+}
+@keyframes orbit-toggle-in {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(19px, 10px, 0); }
+  100% { transform: translate3d(38px, 0, 0); }
+}
+.orbit-home-in, .orbit-toggle-out, .orbit-home-out, .orbit-toggle-in,
+.orbit-home-inner-in, .orbit-home-inner-out {
+  will-change: transform;
+}
+.orbit-home-in { animation: orbit-home-in 130ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.orbit-home-inner-in { animation: orbit-home-inner-in 130ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.orbit-toggle-out { animation: orbit-toggle-out 130ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.orbit-home-out { animation: orbit-home-out 125ms cubic-bezier(0.22, 1, 0.36, 1) 25ms both; }
+.orbit-home-inner-out { animation: orbit-home-inner-out 125ms cubic-bezier(0.22, 1, 0.36, 1) 25ms both; }
+.orbit-toggle-in { animation: orbit-toggle-in 125ms cubic-bezier(0.22, 1, 0.36, 1) 25ms both; }
+
+/* Menu drawer opening (Dayne, 2026-12-27): animates downwards
+   and outwards to full width — clip sweeps down while the sides
+   widen to the screen edges. Square corners, no padding around
+   the drawer (flush edges) in App.tsx. */
+@keyframes sheet-expand {
+  from {
+    opacity: 0;
+    clip-path: inset(0 6% 100% 6%);
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
+  }
+}
+.sheet-expand {
+  will-change: clip-path, transform, opacity;
+  animation: sheet-expand 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-home-in,
+  .orbit-home-inner-in,
+  .orbit-toggle-out,
+  .orbit-home-out,
+  .orbit-home-inner-out,
+  .orbit-toggle-in,
+  .sheet-expand {
+    animation: none;
   }
 }
 

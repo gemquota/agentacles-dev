@@ -1,19 +1,424 @@
-# 💞🦑🐙 changelog
+# 🐦 Agentacles changelog
 
-## Sync run #1 — 2026-12-27 · dev snapshot
+## Sync run #2 — 2026-12-28 · dev snapshot
 
-Sync run #1 comparison (2026-12-27): base 💞🐦🚧 gemquota/us HEAD
+Sync run #2 comparison (2026-12-28): base 💞🐦🚧 gemquota/us HEAD
 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests,
-piano roll") is exactly the last-pulled baseline 36ecd70. Commits
-between: 0. Files changed: none; line stats: empty diff. Nothing new
-to pull, so nothing conflicts with this fork's identity model
-(Dayne/Gang act as Gang, Gem/Nyx act as Nyx, both sides full owner),
-its locks (identity/post-as, take-turns, solo privacy) or the SYNC
-overlay — all untouched. Dev stays vD:0.5.0; no version bump, no code
-change. Private solo reflection, drafts and inboxes were not read or
-synced. This run's only write is the first source-only snapshot of
-💞🦑🐙 to dev 🦑🐙🐦 gemquota/agentacles-dev; base and pub 🦑🐙🧫
-gemquota/agentacles untouched.
+piano roll", 2026-12-26) is exactly the last-pulled baseline 36ecd70.
+Commits between: 0. Files changed: none; line stats: empty diff
+(git log/diff verified on a fresh clone). Nothing new to pull, so
+nothing conflicts with this fork's identity model (Dayne/Gang act as
+Gang, Gem/Nyx act as Nyx, both sides full owner), its locks
+(identity/post-as, take-turns, solo privacy) or the SYNC overlay —
+all untouched, no version bump for a pull. Live 🐦 Agentacles is
+vD:0.6.16 while gemquota/agentacles-dev root still holds the vD:0.5.0
+snapshot (plus art/ Review Tracker at d4df5c4), so this run's write
+is a fresh source-only snapshot of vD:0.6.16 to dev. Private solo
+reflection, drafts and inboxes were not read or synced. Base and pub
+💎 gemquota/agentacles (still empty) untouched.
+
+## vD:0.6.16 — 2026-12-28
+
+Brief off Home when it isn't your turn (Dayne):
+
+- Home brief strip renders only when it is the viewer's
+  side's turn; off-turn Home shows no brief, objective,
+  composer or queue — the half-cards/turn glow already
+  show whose move it is. The expanded half-card's condensed
+  brief is gated the same way. No-brief-set prompting on
+  Home likewise only appears on the viewer's turn.
+- Duo → Brief queue is now its own page (was: jump to Home
+  and open the strip) showing the full brief card plus the
+  composer/queue for both sides any time, turn or not.
+- About + Dev report copy updated to match. Geometry,
+  footer, data and actions unchanged.
+
+## vD:0.6.15 — 2026-12-28
+
+Board completion pass before game start (Dayne: don't start
+the game if the board is halfway complete). Must-fix +
+should-fix:
+
+- Home brief strip under the half-cards: whose move in plain
+  words, current brief objective (or "No brief set yet" +
+  composer), expandable brief composer (new setBrief action —
+  Dayne/Gang or Gem/Nyx, logged, never moves the turn) and
+  brief queue (queued ideas with who queued them), ALIFE
+  Nyx-reviewer shown honestly as pending Gem's answer.
+- Resonance unrated start: pill, Home cards, duo strip and
+  Resonance page show "— / Unrated — no evidence yet" until
+  the first verifiable evidence event; the internal baseline
+  is not displayed as earned, no alert fires unrated, and
+  post/file messages say unrated when it stays unrated.
+  History/recipe preserved.
+- Decision log backfilled (migration 0032, idempotent):
+  duo vision, full-owner both sides, Resonance naming +
+  anti-gaming recipe, 🐦 canary / 💎 stable naming, ALIFE
+  reviewer pending Gem, board-completion before game start —
+  each with source and date.
+- Makers demoted to a labelled Play section in Create
+  (labelled play, unscored); Decisions, Ops queue,
+  Adversarial review and Brief queue promoted in the Duo
+  sheet (renamed from Us); review also a duo-work row in
+  Create. Half-card body tap expands the summary (pill /
+  light / arrow actions unchanged).
+- Presence softened: away is slate, labels read "last seen
+  … — async, no rush" instead of black/dead theatre.
+- Honesty labels: Sync drawer states no full sync run is
+  proven end-to-end until a run reads Synced with stage
+  evidence; Ultra dark preset notes applied rendering is
+  not yet device-verified; Muse chat panel states pending
+  = dispatched not answered, and a thread with no reply yet
+  is labelled unverified.
+- Not proven by this build: a live two-side first exchange
+  and the live Muse chat reply loop (sandbox viewer is
+  identity-refused by design; Nyx side cannot be
+  impersonated). Wiring and guards inspected; see report.
+
+## vD:0.6.14 — 2026-12-27
+
+Renamed 🐦 Agentacles (Dayne).
+
+- This Space is now **🐦 Agentacles** — the canary (dev)
+  build, coalmine-canary early-warning line. The
+  stable/public/main line is **💎 Agentacles** (diamond:
+  polished, valuable release). Base 💞🐦🚧 unchanged.
+- Space name/title, SYNC drawer version lines
+  (💎 Agentacles stable · gemquota/agentacles;
+  🐦 Agentacles canary · gemquota/agentacles-dev),
+  branch/commit lanes, feature-branch repo labels,
+  About, Dev agent-use report heading, capabilities
+  manifest name, source-zip snapshot label, ping/chat
+  dispatch headers and action descriptions all carry
+  the new names. Slug, Gang/Nyx identity, data, turns
+  and Resonance unchanged.
+- DEV_VERSION_CORE realigned with the changelog:
+  0.6.13 → 0.6.14 (it had lagged at 0.6.7 while the
+  changelog moved on), so the canary version line reads
+  the real current version.
+
+## vD:0.6.13 — 2026-12-27
+
+Chat panel button column aligned (Dayne).
+
+- Chat panel docks flush to the right edge above the
+  footer, so its send button and × close button sit in
+  the same right-hand column as the footer Muse icon:
+  identical 32×32 top-bar buttons, 6px from the right
+  edge, same x and width. Composer input flexes left of
+  the send button, 6px gap.
+- Ideas is now a 💡 in an identical 32×32 button,
+  6px left of the × (was a wide labelled pill); it
+  wears the active state while the ideas panel is open.
+  Panel header is 44px like the top bar and footer.
+
+## vD:0.6.12 — 2026-12-27
+
+Pinned footer + direct chat with Muse (Dayne).
+
+- Footer pinned to the bottom of the viewport on every
+  page (fixed, content scrolls above it; submenu drawers
+  z-90 still paint over it). Height lowered to exactly
+  the top menu bar's 44px: 32px buttons, 6px above/below
+  and at the edges, same shared top-bar button style,
+  plus safe-area inset underneath where the phone needs
+  it.
+- "Draft & ideas" label text removed. Save draft stays,
+  icon-only (save/check/spinner states, status in its
+  label). Help button replaced by the Muse icon
+  (🦑 Gang side / 🐙 Nyx side).
+- Muse icon opens a direct chat panel above the footer:
+  messages are recorded in a new private per-side thread
+  (muse_chat_messages), dispatched to that side's own
+  Muse as an agent task, and Muse's reply is recorded
+  back through a single-use token (replyMuseChat).
+  Pending / dispatch-failed (with retry) / replied shown
+  exactly as recorded — no fake instant reply. Help ideas
+  moved inside the panel as its Ideas button.
+
+## vD:0.6.11 — 2026-12-27
+
+Resonance pill + footer back on Home (Dayne).
+
+- Resonance bar centre text line replaced with a
+  rectangular rounded-corner pill centred in the bar:
+  larger percentage (17px) on top, small letter-spaced
+  all-caps "R E S O N A N C E" sub-header (8px,
+  0.22em tracking) underneath. Equal 3px vertical gaps:
+  above the percentage = between percentage and
+  RESONANCE = below RESONANCE. Pill is 34px tall inside
+  the 44px bar; fill visible around it, icon spacing
+  untouched, no duplicate centre label.
+- Footer restored to Home below the half-cards / Start
+  turn — the same Draft & ideas / Save draft / Help
+  footer as every other page.
+- Submenu drawers (Dev/Create/Us/More) on top of
+  everything: while a sheet is open the sticky top-bar
+  layer rises to z-90 (highest in the Space) and the
+  sheet itself is z-90, so it paints over half-cards,
+  expanded card panel, speech bubble, Start turn and
+  footer. Full-width downward/outward animation kept;
+  content underneath unmoved.
+
+## vD:0.6.10 — 2026-12-27
+
+Fast flip, matching menu buttons, overlay drawers (Dayne).
+
+- Home/">" orbital flip-switch + house expand to "🏠 Home"
+  + menu sweep: ~150ms total sequence (was ~880ms end to
+  end: 320ms orbit, then 300ms width expand, then 260ms
+  sweep). Transform/opacity/clip-path only — the house
+  button is 76px in layout always, collapsed scaleX(32/76)
+  with counter-scaled content, no width animation — so it
+  stays smooth at 120Hz. Retract equally fast (~150ms).
+  Reduced motion still lands instantly in place.
+- Dev · Create · Us · More match the Home button exactly:
+  one shared style (ground, border, radius, height,
+  padding, 13px bold label, 16px icon, signal-border +
+  underline active state). Column widths follow label
+  length so nothing squeezes.
+- Menu drawers expand OVER the half-cards: absolute
+  full-width overlay under the bar (downward+outward
+  animation, square corners, no padding kept). Opening or
+  closing a drawer never moves the cards or page content;
+  the sticky bar's padding no longer depends on drawer
+  state either.
+- Footer unchanged: it was removed from Home in vD:0.6.8
+  ("remove the home page's content … down to the foot")
+  and still sits on every other page.
+
+## vD:0.6.9 — 2026-12-27
+
+Same spacing on all 4 sides of all six icons (Dayne).
+
+- One spacing value, 6px, on every side of all six icon
+  buttons: top-bar home, ">", sync, gauge and the two
+  half-card ∨ expand buttons. 6px to the nearest edge or
+  neighbour on each side — adjacent icons sit 6px apart
+  (not 12), outer edges 6px (was 10), card ∨ 6px left of
+  the online light (was 4) and 6px to the card's right edge
+  (border 2px + pr-1, was 10). Top/bottom already 6px:
+  32px icon + 6 + 6 = 44px bar/card height, preserved.
+- Orbital home/">" swap distance follows: 38px (32 + 6 gap).
+  Resonance label keeps 6px clear of the inner icons.
+- Expanded menu buttons keep the rhythm: 32px tall, 6px
+  top/bottom, 6px after the expanded Home button, 6px
+  between items, 6px to the right edge.
+
+## vD:0.6.8 — 2026-12-27
+
+Top bar = card height, darker buttons, Home trimmed (Dayne).
+
+- Resonance top bar and expanded menu row are 44px — exactly
+  the half-cards row height. The 32px icon buttons sit with
+  identical padding to the cards' ∨ button: 6px top/bottom,
+  10px at the outer edge.
+- All top-bar button backgrounds (home, ">", sync, gauge,
+  Dev · Create · Us · More) wear --topbar-btn: the bar ground
+  darkened a step, lower contrast, theme-aware (skin dark,
+  light, ultra); glyphs/labels in theme text colour, legible.
+- Home ends at the half-cards / Start turn: everything from
+  the "Only Nyx/Gang can start this one" line down to the
+  Draft & ideas footer is removed from Home. Relocated to the
+  top of Create (nothing orphaned): Resonance detail, last
+  project, brief card, duo-state strip, waiting reminder,
+  composer / waiting + nudge. Start turn, tool hand-offs and
+  the nudge banner now land on Create. The footer stays on
+  every other page. Loading/refused/error states stay on Home.
+
+## vD:0.6.7 — 2026-12-27
+
+Orbital home/">" swap, flush menu drawers, sync drawer top
+section (Dayne).
+
+- Top bar icons (home, ">", sync, gauge) identically match the
+  half-cards' ∨ button: 32×32px, rounded-lg, bordered,
+  transparent, 16px glyph; bar/menu height 36px.
+- Pressing ">" rotates home and ">" around each other to switch
+  places, the newly-inner house expands to "🏠 Home", then
+  Dev · Create · Us · More sweep in. Yin-yang Home menu button
+  removed. Retract reverses; reduced motion lands instantly.
+- Menu drawers animate downwards and outwards to full width,
+  flush edges, no drawer padding, square corners.
+- Sync drawer: Sync button left-aligned in the version top
+  section with a small Log toggle beside it (shows/hides the
+  Sync log accordion segment); close × vertically centred on
+  the top section; log filters moved into the Sync log
+  accordion title bar. Sync honesty/evidence, version lines,
+  branch ops, identity/privacy unchanged.
+
+## vD:0.6.6 — 2026-12-27
+
+Square menu in the Resonance bar + Start turn only when
+startable (Dayne).
+
+- Menu borders square (border-radius 0); menu height shrunk
+  vertically to the Resonance bar's height exactly (32px).
+- Resonance bar gains three new symbols, each the size of the
+  existing gauge button (28px box, 32px tap target): home icon
+  then ">" on the left; the Sync button moved down into the
+  bar on the right, icon-only, to the left of the gauge, which
+  stays rightmost. The old SYNC pill above the page is gone.
+  The bar is now the resting top bar on every section.
+- Tapping ">" expands the five menu buttons out over the
+  Resonance bar (animated clip sweep from the ">" side,
+  260ms, reduced-motion respected; overlay, no layout push,
+  half-cards unaffected; ">" rotates to "<" while open).
+  Tapping a menu item opens its sheet / goes Home and the menu
+  retracts animated; tapping anywhere else or Escape retracts
+  it with no navigation. Menu hidden/collapsed by default.
+- Start turn button only displays when the viewer can start
+  their turn (their side's turn, not already started);
+  otherwise completely hidden, no disabled state, no gap.
+  Disabled reasons remain machine-readable in duoState.
+- Dev·Create·Home(yin-yang)·Us·More items/drawers, half-card
+  interactions, Resonance scoring, themes, data/identity/
+  privacy and locked turns unchanged.
+
+## vD:0.6.5 — 2026-12-27
+
+Menu bar uniform (Dayne).
+
+- Panel behind the centre menu items removed: Create/Us no
+  longer wear a surface panel behind their icons; all five
+  menu buttons sit directly on the page ground.
+- All five buttons (Dev · Create · Home · Us · More) carry
+  the same visible border and radius, equal height (54px),
+  comparable width. The yin-yang Home button is the same
+  rectangular rounded box as the others, yin-yang + house
+  glyph centred inside it — no overlap, no shrink/grow on
+  scroll or sheet open. Active state keeps the gradient
+  fill, signal border and inset bar on whichever button is
+  active/open.
+- Half-card interactions (Dayne, same build): half a space
+  before a slightly larger pieces pill, pill tap opens that
+  person's pieces page; card-body tap does nothing; online
+  light tap expands a speech bubble to its left with time
+  since online (closes on any other tap/Escape, one at a
+  time); bordered arrow tap expands/collapses the detail.
+  Expanded panel is dense condensed live info, no duplicated
+  pieces: turn/waiting/deadline, brief summary, Resonance +
+  recent-delta bars + turn share, handoffs/unblocked/review
+  catches (contribution events now on the board, verified
+  sides only), median response/reliability, bonus/reactions/
+  ops/decisions/made-for-duo counts, own-side draft/inbox or
+  ping cooldown, kind breakdown counts, latest decision,
+  presence/last activity/7-day dots. Other side's private
+  draft/inbox/solo never shown.
+- Resonance, themes/current theme, data and identity
+  otherwise unchanged.
+
+## vD:0.6.4 — 2026-12-27
+
+Home cards un-broken (Dayne: stacked full-width title rows
+broke them).
+
+- Gang/Nyx cards are half width each again, sharing one row
+  (Gang left, Nyx right, matching the yin-yang halves). Each
+  half is a single title row: name, pieces number in a pill,
+  empty flexible space, online status light, little expand
+  arrow. Nothing else collapsed — no turn/waiting text or
+  extra dots; turn reads from the glow/outline on the active
+  half only. Arrow expands that card's detail (latest piece,
+  contribution, presence, open pieces) full-width below the
+  pair; arrow again collapses. Start turn flush below.
+- Online light by minutes since last seen: green <1m, then
+  yellow-green, yellow, orangey-yellow, orange,
+  reddish-orange, red, dark red every 2 minutes, black from
+  15m (never-seen black, visible border on dark themes).
+  Tooltip/aria "online now" / "last online Xm ago". Light
+  ages on a 30s tick; verified board load stamps own lastSeen
+  (via syncInbox — getBoard stays read-only for peer loads)
+  and the open page heartbeats presence every 30s while
+  visible. Refused viewers still get blank presence.
+- Yin-yang shrinks to fit inside the menu row (62px, 56px
+  shrunk) so it no longer overlaps the half-cards.
+  Resonance rename, themes, data, identity/privacy and locked
+  turns unchanged.
+
+## vD:0.6.3 — 2026-12-27
+
+Synergy meter renamed Resonance (Dayne).
+
+- Home bar label is just "Resonance" with the % inside the bar;
+  Resonance page heading, menu item, About, Dev report, duo-state
+  strip, bonus/handover/review/preview copy, alerts, log/inbox
+  summaries, action descriptions and aria labels all say Resonance.
+  Recipe copy: scored on handoffs accepted, partner unblocked,
+  build-ons, review catches and reliability; caps/decay unchanged.
+- Labels read High/Strong resonance, Resonance slipping. Value,
+  history, scoring logic, thresholds, themes, yin-yang, condensed
+  rows and identity/privacy preserved; internal field names
+  (synergyMeter, synergyDelta, loveDelta…) kept so stored data is
+  untouched. Dev report keeps one historical "formerly synergy
+  meter" note.
+
+## vD:0.6.2 — 2026-12-27
+
+Centre symbol + condensed cards (Dayne: blobs rejected too —
+"try again or just use a Ying Yang symbol"; cards vertically
+condensed to title rows).
+
+- Centre menu button is now a classic yin-yang: Gang bluish-grey
+  half, Nyx pastel-yellow half, dots swapped, house glyph centred
+  on it, no visible word Home (aria-label/title still Home).
+  Theme-token fills: skin dark blue + pastel, light skin deepened
+  pastel, ultra dark two distinguishable neutral greys with red
+  only in the existing sparing signal. Overlap/shrink/tap/active
+  unchanged (84px, 56px shrunk).
+- Home Gang/Nyx cards condensed to one slim 44px title row per
+  person, stacked edge to edge: status dot (filled = turn,
+  hollow/dim = waiting), 🐙 Nyx / 🦑 Gang, presence dot, centre
+  kept clear for the yin-yang overlap, turn/waiting state,
+  pieces count in a pill, chevron. No latest-piece preview while
+  collapsed. Tap expands detail under the row (latest piece,
+  latest contribution, presence/last-here, open pieces); tap
+  again collapses; long-press/right-click expands. Turn glow on
+  the active row retained; Start turn attaches flush under the
+  rows, no overlap. Themes/current skin-dark, data, identity,
+  privacy and locked turns unchanged.
+
+## vD:0.6.1 — 2026-12-27
+
+Centre symbol replaced (Dayne: interlocking rings rejected).
+
+- Centre menu button is now two ooze/shoggoth blobs swirling
+  round the house: Gang bluish-grey blob upper-left, Nyx
+  pastel-yellow blob lower-right, each a bold comma/droplet
+  head with an eye and a tentacle-curl tail tip, chasing each
+  other. House glyph centred between them, no visible word
+  Home; aria-label/title still Home. Not rings, not a heart,
+  not plain circles.
+- Blob fill mixes person fill toward person colour: skin dark
+  keeps blue + pastel, light skin's pastel deepens to read,
+  ultra dark wears two distinguishable neutral greys with red
+  only in the existing sparing signal. Menu order, overlap/
+  shrink, tap target, active state, themes/current theme and
+  all data unchanged.
+
+## vD:0.6.0 — 2026-12-27
+
+Duo symbol + dark themes (Dayne): heart signage retired from the
+menu, skin colours carried into dark mode.
+
+- Centre menu button: two interlocking rings (Gang bluish-grey +
+  Nyx pastel-yellow, Venn/orbit) with a house symbol in the overlap
+  instead of the word Home; aria-label/title still Home. Menu order
+  Dev · Create · ⌂ · Us · More, overlap/shrink behaviour kept.
+  Heart signage also off the synergy meter, pieces heading/chips,
+  sync badge and theme previews (reaction/sticker hearts stay as
+  labelled play). Space name 💞🦑🐙 unchanged.
+- New ready-made themes in Settings (More): "Gang & Nyx skin dark"
+  (deep bluish-slate #141B24, Gang card #263646, Nyx card #3A3320,
+  accent #7FA6D9, second #F2D675, AA text/dim on both tints) and
+  "Ultra dark" (near-black neutrals, single red signal #E01E2B only
+  on the active menu indicator, synergy meter fill, turn glow and
+  unread badge; neutral accent pair, cards differ by shade/label).
+  Light "Gang & Nyx skin" and custom themes/fonts unchanged.
+- Current theme set to Gang & Nyx skin dark for both sides
+  (migration 0030 touches only the worn-theme fields). Person
+  colours are theme tokens now, so cards/pieces/Reflection &
+  escalation follow the worn theme in light, dark and ultra dark.
 
 ## vD:0.5.0 — 2026-12-27
 

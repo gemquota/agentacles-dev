@@ -80,3 +80,134 @@
 - Identity unchanged: Dayne+Gang=Gang, Gem+Nyx=Nyx, both full
   owner, cross-side impersonation refused, solo/inbox/draft
   side-private, locked turns, existing data preserved.
+
+## Duo symbol + dark themes (2026-12-27, Dayne)
+
+- Centre menu button: interlocking Gang/Nyx rings with a house
+  symbol instead of the heart + word Home (aria-label Home kept);
+  heart signage removed from meter/pieces/sync/theme previews.
+- Themes: "Gang & Nyx skin dark" and "Ultra dark" added as
+  ready-made presets beside the light skin; theme colours gained
+  optional tokens (surface2, dim, border, per-person colour/fill,
+  danger, highlight, signal). Ultra dark's single red signal is
+  used only for active indicator, meter fill, turn glow and unread
+  badge; its accent pair is neutral grey.
+- Current theme set to Gang & Nyx skin dark via migration 0030
+  (worn-theme fields only; data/turn/brief/meter/inbox preserved).
+  No new external source.
+
+## Centre symbol replaced (2026-12-27, Dayne)
+
+- Interlocking rings rejected; centre button is now two ooze
+  blobs (Gang bluish-grey upper-left, Nyx pastel-yellow
+  lower-right, comma heads with eyes + tentacle-curl tails)
+  swirling round a centred house glyph, no visible "Home".
+  Blob fill = color-mix(person fill 72%, person colour) so
+  ultra dark reads as two neutral greys, red signal-only.
+  No data/theme/identity change. vD:0.6.1.
+
+## Yin-yang centre + title rows (2026-12-27, Dayne)
+
+- Ooze blobs rejected; centre button is a classic yin-yang
+  (Gang bluish-grey / Nyx pastel-yellow halves, swapped dots,
+  house glyph centred, no visible "Home"), theme-token fills so
+  ultra dark reads as two neutral greys, red signal-only.
+  Overlap/shrink/tap/active unchanged.
+- Home person cards condensed to one 44px title row per person
+  (status dot, emoji + name, presence dot, turn/waiting state,
+  pieces pill, chevron; centre clear for the symbol overlap),
+  tap expands latest piece/contribution/presence/open-pieces,
+  tap again collapses, long-press expands. Turn glow retained,
+  Start turn flush under rows. No data/theme/identity change.
+  vD:0.6.2.
+
+## Resonance rename (2026-12-27, Dayne)
+
+- Synergy meter → Resonance everywhere user-visible (Home bar,
+  Resonance page, About, Dev report with one historical formerly
+  note, alerts, action descriptions, aria labels). Recipe copy:
+  handoffs accepted, partner unblocked, build-ons, review catches,
+  reliability; caps/decay, value/history, scoring and thresholds
+  unchanged. Internal field/column names kept; no data migration.
+  vD:0.6.3.
+
+## Half-cards + online lights (2026-12-27, Dayne)
+
+- Home Gang/Nyx cards half width each sharing one row (Gang
+  left, Nyx right): name, pieces pill, empty space, online
+  status light, expand arrow; nothing else collapsed, turn via
+  glow/outline only, detail full-width below the pair, Start
+  turn flush below. Yin-yang now fits inside the menu row
+  (62px) instead of overlapping the cards.
+- Light by minutes since lastSeen: green <1, yellow-green
+  1–<3, yellow 3–<5, orangey-yellow 5–<7, orange 7–<9,
+  reddish-orange 9–<11, red 11–<13, dark red 13–<15, black
+  ≥15/never-seen (visible border). 30s tick while visible;
+  verified board load stamps own lastSeen via syncInbox
+  (getBoard stays read-only — peer write refusal history) plus
+  a 30s visible-only presence heartbeat; refused viewers get
+  blank presence. No new external source, no data migration.
+  vD:0.6.4.
+
+## Uniform menu bar (2026-12-27, Dayne)
+
+- Centre-item panel removed; all five menu buttons bordered,
+  same radius/height (54px), directly on page ground. Yin-yang
+  Home is the same rectangular rounded box, glyph centred, no
+  overlap or shrink/grow. Active fill/border emphasis kept.
+  No data/theme/identity change. vD:0.6.5.
+
+- Half-card interactions same build: pill→pieces page, card
+  tap inert, online speech bubble, bordered arrow, dense
+  expanded live panel (no pieces duplication). Board now
+  carries contributionEvents (shared, verified-only, refused
+  []). Own-side draft/inbox only; no private cross-side data.
+
+## Square expanding menu + Start turn gate (2026-12-27, Dayne)
+
+- Menu square-cornered, 32px = Resonance bar height; bar gains
+  home + ">" left, icon-only Sync (moved from the SYNC pill)
+  left of the gauge right, all gauge-sized. ">" expands the
+  five menu buttons over the bar (animated clip overlay,
+  retract on item/outside tap/Escape); bar is the resting
+  state on every section. Start turn renders only when the
+  viewer can start (own turn, not started). No new external
+  source, no data migration. vD:0.6.6.
+
+## Orbital swap + flush drawers + sync top section (2026-12-27, Dayne)
+
+- Top-bar 4 icons = card ∨ style/size (32×32 rounded-lg bordered,
+  16px glyph); bar/menu 36px. ">" press: home/">" orbital swap,
+  inner house expands to "Home", then Dev/Create/Us/More sweep
+  in; yin-yang menu button removed; retract reverses.
+- Menu drawers: downwards+outwards expand to full width, flush,
+  no drawer padding, square corners.
+- Sync drawer: Sync button left in version top section, Log
+  toggle beside it shows/hides Sync log segment, close centred
+  on top section, log filters in segment title bar.
+  No new external source, no data migration. vD:0.6.7.
+
+## Uniform 6px icon spacing (2026-12-27, Dayne)
+
+- 6px on all four sides of all six icon buttons (top-bar
+  home, ">", sync, gauge + two half-card ∨): edge/neighbour
+  gaps all 6, adjacent pairs 6 apart, bar/card height stays
+  44px (32 + 6 + 6), orbit distance 38px, expanded menu
+  buttons on the same 6px rhythm. Layout only; no new
+  external source, no data migration. vD:0.6.9.
+
+## Rename to 🐦 Agentacles (2026-12-27, Dayne)
+
+- Space renamed 💕🦑🐙/💞🦑🐙 → **🐦 Agentacles**: canary =
+  dev build (coalmine-canary early-warning reference),
+  repo gemquota/agentacles-dev. Stable/public/main line
+  labelled **💎 Agentacles** (diamond), repo
+  gemquota/agentacles. Base 💞🐦🚧 (gemquota/us) unchanged.
+- Labels only: slug, repos, identity model, data, turns
+  and Resonance unchanged. No new external source, no
+  data migration. vD:0.6.14.
+
+## 2026-12-28 board-completion pass (vD:0.6.15)
+- Source: Dayne's must-fix + should-fix list in chat (parent task), itself from the 2026-12-27 deconstruction/play-test. No new external source.
+- Decision-log backfill rows (migration 0032) are the six decisions named in that task, each carrying its source/date in the evidence field; recorded by the Gang side, original dates 2026-12-27/28. Idempotent inserts (NOT EXISTS on decision prefix).
+- Resonance unrated state is derived in computeSynergyMeter (rated/evidenceCount); no stored score changed.

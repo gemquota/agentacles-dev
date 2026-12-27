@@ -204,6 +204,27 @@
       "when": 1798318902471,
       "tag": "0029_duo_infrastructure_briefs_decisions_contribution",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798324199412,
+      "tag": "0030_skin_dark_current_theme",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798334371825,
+      "tag": "0031_muse_chat_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798381289327,
+      "tag": "0032_decision_log_backfill",
+      "breakpoints": true
     }
   ]
 }
