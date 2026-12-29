@@ -225,6 +225,27 @@
       "when": 1798381289327,
       "tag": "0032_decision_log_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798422145728,
+      "tag": "0033_rre_core_13_invocations",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798510454549,
+      "tag": "0034_rre_runs_duo_duo_phase_1",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798512096361,
+      "tag": "0035_rre_config_history_and_run_config_snapshot",
+      "breakpoints": true
     }
   ]
 }

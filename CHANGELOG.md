@@ -1,21 +1,275 @@
 # 🐦 Agentacles changelog
 
-## Sync run #2 — 2026-12-28 · dev snapshot
+## Sync run #3 — 2026-12-29 · dev snapshot
 
-Sync run #2 comparison (2026-12-28): base 💞🐦🚧 gemquota/us HEAD
+Sync run #3 comparison (2026-12-29): base 💞🐦🚧 gemquota/us HEAD
 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests,
-piano roll", 2026-12-26) is exactly the last-pulled baseline 36ecd70.
-Commits between: 0. Files changed: none; line stats: empty diff
-(git log/diff verified on a fresh clone). Nothing new to pull, so
+piano roll") is exactly the last-pulled baseline 36ecd70. Commits
+between: 0. Files changed: none; line stats: empty diff (git
+rev-list/diff verified on a fresh clone). Nothing new to pull, so
 nothing conflicts with this fork's identity model (Dayne/Gang act as
 Gang, Gem/Nyx act as Nyx, both sides full owner), its locks
 (identity/post-as, take-turns, solo privacy) or the SYNC overlay —
-all untouched, no version bump for a pull. Live 🐦 Agentacles is
-vD:0.6.16 while gemquota/agentacles-dev root still holds the vD:0.5.0
-snapshot (plus art/ Review Tracker at d4df5c4), so this run's write
-is a fresh source-only snapshot of vD:0.6.16 to dev. Private solo
+all untouched, no version bump for a pull. Live 🐦 Agentacles
+changelog head is vD:0.9.1 (DEV_VERSION_CORE in server source still
+reads 0.9.0 — flagged, not changed by this sync) while
+gemquota/agentacles-dev root still holds the vD:0.6.16 snapshot from
+sync run #2 (d8e3abe) plus art/ Review Tracker commits (HEAD
+833d8a0), so this run's write is a fresh source-only snapshot of the
+current canary source to dev, preserving art/. Private solo
 reflection, drafts and inboxes were not read or synced. Base and pub
-💎 gemquota/agentacles (still empty) untouched.
+💎 gemquota/agentacles (still no commits) untouched.
+
+## vD:0.9.1 — 2026-12-29
+
+Phase 1.5 config corrected to source (Dayne, verified straight
+from gemquota/ace cbe9e25 and gemquota/cosmos 51cd501). Canary
+only; 💎 stable untouched; no schema change; Resonance unchanged.
+
+- Naming/provenance: RRE = Recursive Reinforcement Engine,
+  RRP = Recursive Refinement Protocol (ace/modules/rre/README.md).
+  ace (Apr 2026, v1.2.4) is the earlier prototype, reference
+  only — bin/ace-rrp is a thin CLI/FastAPI wrapper, not ported.
+  cosmos (live through 28 Dec) is the real stack
+  (components/rsis3, components/mykb, components/space), so
+  cosmos defaults are canonical. Still absent publicly: no
+  RSIRRP/project-lineage paths in cosmos's tree, and neither
+  repo contains the 198-op / 8-drawer registry or vD:0.7.0.
+- Invented 0–1 dial definitions removed. Source config:
+  U Use Case/mindset (1 Alignment · 2 Ideation · 3 Convergence ·
+  4 Stress Testing · 5 Data Mapping · 6 Determinism) default 4
+  (ace 3); M Execution Mode/pacing (1 Hybrid · 2 Batch · 3 Pulse)
+  default 1 (both); X open questions/round 1–10 default 3
+  (ace 2); Y MCQs 0–5 default 3 (ace per open question, cosmos
+  per answer); Z rounds 3–5 default 3 (ace 5); depth integer
+  default 2 Standard (ace "STANDARD"). U/M are enumerated
+  selectors with named options; X/Y/Z/depth integer ranges;
+  every field tooltip records the ace↔cosmos drift and SHAs.
+- Ambiguity model locked constants from
+  cosmos/components/rsis3/rack/rrp_engine.py: 0.7× shrink per
+  open round, convergence max(requirements, data_model,
+  edge_case, determinism) ≤ 0.05, checkpoint auto-save every
+  even round, token budget warn past 85% of 32,000.
+  ambiguityThreshold is fixed at 0.05; the server refuses any
+  other value (and any invented-dial value) by name.
+- Legacy honesty: run snapshots / config history / remembered
+  drafts written under the invented dials read as legacy /
+  superseded or reset to the config in force — never clamped
+  or mapped onto source values. Budget stays an explicitly
+  Agentacles-local operation cap; evaluator unset/unset
+  unchanged.
+
+## vD:0.9.0 — 2026-12-29
+
+RRE run modes by name (Dayne: "The 6 modes or whatever should
+just have names and show comprehensive tool tips including
+descriptions, the literal and symbolic notation and other
+explanations. In fact, have an in line display under the 6
+selections that displays whatever is currently selected and
+just default to the last remebered state after 1 initially.").
+Canary only; 💎 stable untouched; no data/schema change.
+
+- The six mode selections in Duo → RRE → Start a run show
+  names only (Gang solo / Gang fronts Nyx / Gang + Nyx duo /
+  Nyx solo / Nyx fronts Gang / Nyx fronts Gem; mirrored on
+  Gem's side) instead of "#n symbolic / kind" chips.
+- Inline display directly under the six selections shows the
+  currently selected mode comprehensively: description,
+  literal notation (Dayne Ask, Gang(Nyx) Answer), symbolic
+  notation (A> 12) with the full symbol key and wrap/co-answer
+  operators, asker, answer shape, answerers, wrapped inner,
+  mode, acceptance, Resonance, dispatch, availability and
+  good-for. Long-press tooltip (and hover title) carries the
+  same detail from the same component, so they cannot
+  disagree; full-matrix state tooltips upgraded to match.
+- Selection defaults to state 1 first time on Dayne's side
+  (11, own-agent solo, on Gem's), then the last remembered
+  selection per side on that device (localStorage). Wrap
+  modes are now selectable for inspection; Start stays
+  disabled and labelled Phase 3 while one is selected, and
+  the server refusal by name is unchanged.
+
+RRE internal configuration, Phase 1.5 (Dayne approved in the
+same build). Canary only; 💎 stable untouched; Resonance
+unchanged; no page-load writes.
+
+- Real config state (migration 0035: append-only
+  rre_config_history; rre_runs gains config_json snapshot +
+  config_edited): U/M/X/Y/Z dials, depth, budget, evaluator
+  (ADS id + version), ambiguity threshold, termination
+  conditions. U/M/X/Y/Z meanings are Phase 1.5 operational
+  definitions, labelled as such (v2 names them undefined).
+  Defaults explicit and labelled (dials 0.5, depth 3, budget
+  25, ambiguity 0.35, termination none recorded, evaluator
+  unset/unset) — no history row means defaults in force, and
+  reads never write them as chosen.
+- UI: 🎛️ Engine configuration panel in Duo → RRE → Runs
+  (run setup) and under the Configure drawer in Operations.
+  Named controls with comprehensive tooltips (hover title +
+  visible description), current values inline, default and
+  current labelled per field, draft remembered per side on
+  device, diff-vs-current preview, reset to current/defaults,
+  pending proposals with accept/reject/dispatch, append-only
+  history with causal diffs. getRreConfig action; registry
+  payload carries current config + field definitions.
+- Policy: changes only through rre.configure — full config
+  (partial refused, never completed from defaults), partner
+  acceptance + checkpoint + rationale, never solo-degraded
+  even in solo runs. Applies only when the configure result
+  records completed, appending history with the causal
+  previous config; stale-base proposals record unresolved
+  and apply nothing; failed/unresolved applies nothing;
+  invocation_id unique prevents double-apply.
+- Runs snapshot the config they ran under (current / explicit
+  draft / labelled defaults; explicit snapshot never changes
+  shared config). Rerun preserves the parent snapshot or
+  edits it like the prompt (configEdited). Legacy runs read
+  no snapshot, labelled, never backfilled. Budget is a hard
+  operation cap per run (finish always allowed); gate/finish
+  warn inline, in notes and in dispatch payloads when the
+  evaluator is unset, and finish checks recorded termination
+  conditions (or says none recorded).
+
+
+## vD:0.8.0 — 2026-12-29
+
+RRE runs Phase 1 (Dayne: "Confirmed with Duo-Duo matrix — begin
+Phase 1"; report ~/workspace/your_files/
+rre-agentacles-presentation-report-2026-12-29.md, Part III
+supersedes §7.1). Canary only; 💎 stable untouched; Resonance
+unchanged (runs/invocations earn zero); no new page-load writes.
+
+- Duo-Duo matrix as data (server/src/rre.ts, generated from the
+  duo pairs, validated at load: 20 unique states, no cross-human
+  wrap, no human operation-level answerer): Dayne+Gang (A+1),
+  Gem+Nyx (B+2); A> 1 12 1+2 2 21 2B · 1> 1 1A 2 2B ·
+  B> 2 21 2+1 1 12 1A · 2> 2 2B 1 1A. Phase 1 live: solo/direct
+  1,4,7,9,11,14,17,19 + human co-answer 3,13. Wraps
+  (2,5,6,8,10,12,15,16,18,20) represented in the data model,
+  rendered dashed/labelled Phase 3, refused by name if invoked.
+- Run entity (migration 0034: rre_runs; rre_invocations gains
+  run_id + acceptance_mode, backfilled partner where a partner
+  was recorded): initialization prompt, asker derived from the
+  verified viewer (side + delegate — Dayne/Gang, Gem/Nyx; nobody
+  asks as someone else), answerers (agent sides only), mode
+  solo/duo, evaluator ref, lineage (parent_run_id +
+  prompt_edited), idempotency key. Stored status coarse
+  (queued/active/completed/failed/unresolved); display status
+  derived on read, never written by a read.
+- Actions: createRreRun (stateNumber or answerers, wrap/omitted/
+  wrong-asker refused by name; queued; inbox to other-side
+  answerers), listRreRuns, getRreRun (causal-order invocations,
+  parent/children), rerunRreRun (verbatim or edited fork,
+  original preserved, answerers preserved and re-resolved to the
+  caller's live state), closeRreRun (failed + mandatory reason,
+  asker/answerer side only). invokeRreOperation gains runId:
+  only an answerer side invokes, dispatch to their own Muse
+  only; solo-mode governance ops execute labelled solo
+  (acceptanceMode solo, no duo Resonance, supersedeable), duo
+  co-answer keeps actor≠acceptor parking. recordRreResult:
+  rre.finish closes its run with the recorded outcome.
+  listRreOperations now returns the duoDuo matrix; capabilities
+  manifest updated. Core-13 policy untouched: definition-owned
+  acceptance/Resonance, checkpoint-before-mutation, append-only
+  idempotent ledger, timeout=unresolved never auto-retry, 185
+  parked refused by name.
+- Honest live states, polling-labelled (~10s in UI): queued /
+  dispatched / awaiting / stalled (executing 10m, awaiting 2h,
+  idle 24h) / unresolved (executing 30m) / completed / failed,
+  with awaiting-who named. No invented progress: dial is
+  ops-completed/ops-invoked, stage bar is per-stage
+  completed/invoked.
+- UI: Duo → RRE gains Runs / Operations / Invocation log tabs
+  (Runs default). Nested modular, causally ordered
+  (init → operations → gates/locks → finish): summary lights,
+  start-a-run with answer-shape chips + full 20-state matrix
+  diagram (tap/long-press state tooltip), live + history run
+  cards (status light, answer diagram, per-answerer lights,
+  stage bar, dial), expanded run detail (initialization +
+  fork diff + lineage, per-answerer contribution modules,
+  causal-chain diagram, gates/locks chips, invocation cards,
+  next-operation module ≤5 controls/stage for answerer sides,
+  rerun verbatim / edit-and-fork / close). Existing operations
+  panel and invocation log preserved under their tabs; log cards
+  gain solo-labelled / in-run badges.
+- Not proven by this build: a real duo/co-answer run end-to-end
+  between Gang and Nyx, Nyx-side asking, and Dayne's moto check
+  remain owed. Phase 2 (all-20 visualisation depth) and Phase 3
+  (wraps incl. own-human approval loops) not built.
+
+## vD:0.7.0 — 2026-12-28
+
+RRE core 13 built into the canary (Dayne: "Build core 13 into
+🐦 Agentacles canary", spec RRE Emoji Registry v2):
+
+- Registry as data (server/src/rre.ts): 💡 rre.ideate, ❔ rre.probe,
+  🎯 rre.converge, 🪄 rre.transform, 🧨 rre.failure_inject,
+  🪤 rre.falsifier, 🚦 rre.gate, 🗳️ rre.decide, ⚓ rre.lock,
+  📚 rre.consolidate, 🚨 rre.escalate, 🎛️ rre.configure,
+  🏁 rre.finish — canonical id, version, emoji alias, 8 drawers,
+  kind, definition-owned policy. Duplicate alias/id fails
+  validation loudly at load. Callers asserting
+  requiresPartnerAcceptance/resonanceEligible are refused by name;
+  policy is never caller-asserted.
+- Append-only invocations (migration 0033): idempotency key
+  (retry returns the existing record), session, verified actor
+  side, parameters, input hash + context snapshot, checkpointRef
+  (required for mutating ops, refused without), evaluatorRef
+  (unset until an ADS is recorded, shown plainly), lifecycle
+  proposed/awaiting_partner/accepted/rejected/executing/
+  completed/failed/unresolved. No-ack reads unresolved, never
+  auto-retried.
+- Dispatch generalises sendMuseChat: structured payload to the
+  tapper's OWN Muse only, reply recorded via token-guarded
+  recordRreResult. Partner-acceptance ops (decide/lock/escalate/
+  configure/finish) park at awaiting_partner + partner inbox
+  notice; only the non-actor side can accept/reject (rationale
+  rules enforced); acceptance executes nothing until the actor
+  dispatches. Gang cannot spawn Nyx and vice versa.
+- UI: Duo → RRE · Duo Refinement. Stage switcher with ≤5 primary
+  controls (ideation/validation/governance sets), full core 13 by
+  drawer, search by function name, tap-expands detail with policy
+  + invoke form, long-press multi-section tooltip, append-only
+  invocation log with respond/dispatch controls. The other 185
+  v2 functions are registered-but-parked: labelled count, search
+  placeholder, dispatch refused by name — no 185 buttons.
+- Resonance untouched: invocations earn zero by themselves;
+  resonanceEligible is a definition flag on lock/failure_inject/
+  gate only. Turns, brief, scoring and existing data unchanged;
+  Home layout unchanged; RRE queries lazy-mount on first visit
+  (no new page-load writes).
+
+## vD:0.6.17 — 2026-12-28
+
+Nyx retest vD:0.6.16 defects: four unnamed 409s on page load,
+presence lastSeen null / online false while Home rendered
+"online now".
+
+- Identified the only automatic (no-tap) page-load writes:
+  syncInbox + therapyHeartbeat (inbox retention / presence
+  stamp), fireReminderAlarms (due alarm / undelivered ping)
+  and saveDraft (draft autosave). Reads (getBoard, getDraft,
+  getPastDrafts) were already write-free. A view-role peer's
+  database writes are refused by the platform (409) while
+  reads succeed, so each automatic write is now gated on the
+  viewer role, and one refused anyway is silenced for the
+  session (syncInbox/heartbeat share one presence key)
+  instead of retrying into more 409s. Manual actions still
+  try and report their own error.
+- Draft autosave no longer writes on load: the resumed draft
+  (or untouched composer) is adopted as the autosave
+  baseline. Previously canonical serialisation differing
+  from the stored draft — or no draft at all — triggered a
+  saveDraft ~2.5s after every load.
+- Presence reconciled: my light no longer claims "online
+  now" while the server holds lastSeen null/stale. When
+  presence writes are blocked from this view it reads "here
+  now — presence updates blocked from this view" (amber,
+  unrecorded). syncInbox and therapyHeartbeat return the
+  caller's stamped presence so recording is confirmable.
+- Data, turn, Resonance (unrated) and per-side privacy
+  unchanged. Inbox list stays on its own page under More
+  with the unread badge; Home shows the count only.
 
 ## vD:0.6.16 — 2026-12-28
 

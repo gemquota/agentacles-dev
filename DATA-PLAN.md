@@ -211,3 +211,100 @@
 - Source: Dayne's must-fix + should-fix list in chat (parent task), itself from the 2026-12-27 deconstruction/play-test. No new external source.
 - Decision-log backfill rows (migration 0032) are the six decisions named in that task, each carrying its source/date in the evidence field; recorded by the Gang side, original dates 2026-12-27/28. Idempotent inserts (NOT EXISTS on decision prefix).
 - Resonance unrated state is derived in computeSynergyMeter (rated/evidenceCount); no stored score changed.
+
+## RRE core 13 (2026-12-28, Dayne)
+
+- Source/spec: RRE Emoji Registry v2
+  (`~/workspace/your_files/rre-emoji-registry-v2-2026-12-28.md`),
+  accepted by Dayne tapping "Build core 13 into 🐦 Agentacles
+  canary". Canary only; 💎 stable untouched; no game/turn started.
+- Registry data in `server/src/rre.ts` (13 canonical operations,
+  definition-owned policy, 8 drawers, stage sets, parked count
+  185 = 198 v2 functions − 13 core). Invocations append-only in
+  `rre_invocations` (migration 0033); dispatch to actor's own
+  Muse via spawnTask + token-guarded recordRreResult, mirroring
+  sendMuseChat/replyMuseChat. Partner-acceptance ops park at
+  awaiting_partner with partner inbox notice (category system).
+- No Resonance scoring change (invocations earn 0), no turn/brief
+  change, no existing data rewritten. Evaluator ref defaults
+  unset/unset until an ADS is recorded. vD:0.7.0.
+
+## RRE runs Phase 1 — Duo-Duo matrix (2026-12-29, Dayne)
+
+- Source/spec: presentation + investigative report
+  `~/workspace/your_files/rre-agentacles-presentation-report-2026-12-29.md`
+  (Part III Duo-Duo amendment supersedes §7.1), confirmed by
+  Dayne: "Confirmed with Duo-Duo matrix — begin Phase 1".
+  Canary only; 💎 stable untouched; no external source.
+- Matrix generated in `server/src/rre.ts` from duo pairs
+  (Dayne+Gang A+1, Gem+Nyx B+2), 20 states; Phase 1 live
+  solo/direct 1,4,7,9,11,14,17,19 + co-answer 3,13; wraps
+  represented, refused by name as Phase 3. Runs in `rre_runs`
+  (migration 0034); invocations gain run_id + acceptance_mode
+  (partner/solo/none). Asker derived from verified viewer
+  side+delegate. Solo governance ops labelled solo, zero duo
+  Resonance; Resonance scoring unchanged. Live status derived
+  on read (queued/dispatched/awaiting/stalled/unresolved/
+  completed/failed), polling-labelled ~10s. Rerun verbatim or
+  edited fork with lineage + prompt diff. vD:0.8.0.
+
+## RRE mode names + inline detail (2026-12-29, Dayne)
+
+- Presentation only, no new external source, no data/schema
+  change: six run-mode selections show names only; inline
+  display under them + long-press tooltip show the selected
+  mode's description, literal and symbolic notation (with
+  symbol key), acceptance, Resonance, dispatch, availability
+  and good-for, all derived client-side from the existing
+  duoDuo registry payload. Selection remembered per side in
+  device localStorage; first-time default state 1 on Dayne's
+  side (11 on Gem's). Wraps selectable for inspection only;
+  Start disabled while selected, server refusal unchanged.
+  vD:0.9.0 (with Phase 1.5 below).
+
+## RRE internal configuration Phase 1.5 (2026-12-29, Dayne)
+
+- Source: Dayne approved Phase 1.5 in the same build (parent
+  task): config panel + real config state. No new external
+  source. U/M/X/Y/Z are undefined in the v2 registry spec
+  (checked ~/workspace/your_files/rre-emoji-registry-v2-
+  2026-12-28.md — named only), so their meanings are Phase
+  1.5 operational definitions defined in server/src/rre.ts
+  and labelled as such in UI/changelog, not claimed as spec.
+- Storage: migration 0035 append-only rre_config_history
+  (current = latest row; none = explicit labelled defaults,
+  evaluator unset/unset, never written by reads) and run
+  config snapshots (rre_runs.config_json {config, source} +
+  config_edited; legacy runs null, labelled, not backfilled).
+- Changes only via rre.configure policy: full config,
+  partner acceptance + checkpoint + rationale, no solo
+  degradation, apply on completed result with stale-base
+  guard. Budget hard cap per run (finish allowed); unset
+  evaluator warnings on gate/finish. Draft + mode selection
+  remembered per side in device localStorage only.
+  vD:0.9.0.
+
+## RRE config corrected to source (2026-12-29, Dayne)
+
+- Source: Dayne's verified repo audit in the parent task —
+  gemquota/ace cbe9e25 (earlier v1.2.4 prototype, reference
+  only; ace/modules/rre/README.md for naming: RRE = Recursive
+  Reinforcement Engine, RRP = Recursive Refinement Protocol)
+  and gemquota/cosmos 51cd501 (live stack through 28 Dec:
+  components/rsis3 incl. rack/rrp_engine.py ambiguity math,
+  components/mykb, components/space). Cosmos defaults locked
+  canonical: U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3,
+  depth=2 Standard; ace drift (U=3, X=2, Z=5, depth STANDARD,
+  Y phrasing) recorded per field in server/src/rre.ts and UI
+  tooltips. No new external fetch in this build; values are
+  Dayne-supplied from those SHAs.
+- Ambiguity model constants (rrp_engine.py): 0.7x shrink per
+  open round, convergence max(requirements, data_model,
+  edge_case, determinism) <= 0.05, checkpoint every even
+  round, token warn past 85% of 32,000. Locked, not dials.
+- Open provenance, recorded not resolved: no RSIRRP or
+  project-lineage paths in cosmos's tree; neither ace nor
+  cosmos contains the 198-op / 8-drawer emoji registry or
+  vD:0.7.0. Invented Phase 1.5 dial definitions removed;
+  legacy snapshots/drafts under them read superseded, never
+  mapped. vD:0.9.1.

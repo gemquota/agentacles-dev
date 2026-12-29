@@ -2527,10 +2527,48 @@ const ONLINE_LIGHT_STOPS: Array<{ underMinutes: number; color: string; name: str
 ];
 const ONLINE_LIGHT_AWAY = "#64748b";
 
-function onlineLight(lastSeen: string | null, now: number, isMe: boolean) {
+/* Automatic page-load writes (Nyx retest vD:0.6.16 — four unnamed
+   409s on load, presence lastSeen never stamped): the only actions
+   this page fires without a tap are syncInbox + therapyHeartbeat
+   (inbox retention / presence stamp), fireReminderAlarms (due
+   alarm or undelivered ping) and saveDraft (draft autosave).
+   Reads (getBoard, getDraft, getPastDrafts) succeed for a peer
+   viewer, but a view-role peer's database writes are refused by
+   the platform with 409, so every automatic write is gated on the
+   viewer role, and one that is refused anyway is silenced for the
+   rest of the session instead of retrying into more 409s. Manual
+   actions are untouched: a tap still tries and reports its error.
+   syncInbox and therapyHeartbeat share the "presence" key: if one
+   presence write is refused, the other would be too. */
+const autoWriteBlocked = new Set<string>();
+function autoWriteAllowed(name: string): boolean {
+  return !autoWriteBlocked.has(name);
+}
+function blockAutoWrite(name: string): void {
+  autoWriteBlocked.add(name);
+}
+
+function onlineLight(
+  lastSeen: string | null,
+  now: number,
+  isMe: boolean,
+  presenceBlocked = false,
+) {
   /* My own light: this page being open and visible is me being
      here, whatever the last board fetch stamped. The heartbeat
-     keeps the server's lastSeen honest for the other side. */
+     keeps the server's lastSeen honest for the other side. When
+     presence writes are blocked from this view (view-role peer, or
+     a refused stamp), say so instead of claiming "online now"
+     while the server still holds lastSeen null/stale — that
+     mismatch is what Nyx's retest flagged. */
+  if (isMe && presenceBlocked) {
+    return {
+      color: "#facc15",
+      name: "unrecorded",
+      minutes: 0,
+      label: "here now — presence updates blocked from this view",
+    };
+  }
   const minutes = isMe
     ? 0
     : lastSeen
@@ -2604,10 +2642,12 @@ function PersonCards({
   board,
   glowColor,
   onOpenPieces,
+  presenceBlocked,
 }: {
   board: Board;
   glowColor: string | null;
   onOpenPieces: (person: Person) => void;
+  presenceBlocked: boolean;
 }) {
   const { pieces, turn, me, presence } = board;
   const [expanded, setExpanded] = useState<Person | null>(null);
@@ -2746,7 +2786,7 @@ function PersonCards({
           const isTurn = turn === person;
           const glowing = isTurn && glowColor !== null;
           const isExpanded = expanded === person;
-          const light = onlineLight(presence[person].lastSeen, now, person === me);
+          const light = onlineLight(presence[person].lastSeen, now, person === me, presenceBlocked);
           const bubbleOpen = bubble === person;
           return (
             <div
@@ -2896,7 +2936,7 @@ function PersonCards({
                 : `waiting on ${NAME[turn]} · ${fmtDurMs(waitingMs)}`}
             </span>
             <span className="text-[var(--dim)]">
-              {onlineLight(presence[expanded].lastSeen, now, expanded === me).label}
+              {onlineLight(presence[expanded].lastSeen, now, expanded === me, presenceBlocked).label}
               {presence[expanded].lastSeen
                 ? ` · seen ${fmtDate(presence[expanded].lastSeen)}`
                 : ""}
@@ -5420,7 +5460,7 @@ function useRinging(ringKey: string) {
    or snoozing only affects their own alarm, never their partner's. Opening
    the Space also triggers the server-side Muse delivery, so the alarm
    reaches both parties through Muse even if only one has it open. */
-function ReminderAlarmBanner({ board, invalidate }: { board: Board; invalidate: () => void }) {
+function ReminderAlarmBanner({ board, invalidate, autoWritesSuppressed }: { board: Board; invalidate: () => void; autoWritesSuppressed: boolean }) {
   const now = useNowTick(10_000);
   const [error, setError] = useState("");
   const firedRef = useRef<Set<string>>(new Set());
@@ -5441,12 +5481,13 @@ function ReminderAlarmBanner({ board, invalidate }: { board: Board; invalidate: 
   // server claims each alarm once, and the every-minute schedule covers
   // the times nobody has the Space open.
   useEffect(() => {
-    if (!dueKey) return;
+    if (!dueKey || autoWritesSuppressed || !autoWriteAllowed("fireReminderAlarms")) return;
     const fresh = dueKey.split(",").filter((key) => !firedRef.current.has(key));
     if (fresh.length === 0) return;
     fresh.forEach((key) => firedRef.current.add(key));
-    void api.fireReminderAlarms({}).then(invalidate).catch(() => undefined);
-  }, [dueKey, invalidate]);
+    void api.fireReminderAlarms({}).then(invalidate)
+      .catch(() => blockAutoWrite("fireReminderAlarms"));
+  }, [dueKey, invalidate, autoWritesSuppressed]);
 
   useRinging(dueKey);
 
@@ -5540,10 +5581,12 @@ function NudgeAlarmBanner({
   board,
   invalidate,
   onStartTurn,
+  autoWritesSuppressed,
 }: {
   board: Board;
   invalidate: () => void;
   onStartTurn: () => void;
+  autoWritesSuppressed: boolean;
 }) {
   const nudge = board.verified ? board.incomingNudge : null;
   const [error, setError] = useState("");
@@ -5560,10 +5603,11 @@ function NudgeAlarmBanner({
     // If Muse hasn't confirmed phone delivery yet, ask the server to
     // retry from this side — the recipient's own Muse is the one that
     // can actually reach their phone.
-    if (!nudge.deliveredAt) {
-      void api.fireReminderAlarms({}).then(invalidate).catch(() => undefined);
+    if (!nudge.deliveredAt && !autoWritesSuppressed && autoWriteAllowed("fireReminderAlarms")) {
+      void api.fireReminderAlarms({}).then(invalidate)
+        .catch(() => blockAutoWrite("fireReminderAlarms"));
     }
-  }, [nudge, board.me, invalidate]);
+  }, [nudge, board.me, invalidate, autoWritesSuppressed]);
   const dismiss = useMutation({
     mutationFn: (id: number) => api.dismissNudge({ id }),
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't dismiss that nudge."),
@@ -8704,13 +8748,24 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
   const invalidateTherapy = () => void therapy.refetch();
   const data = therapy.data;
 
-  const heartbeat = useMutation({ mutationFn: () => api.therapyHeartbeat({}), onError: () => {} });
+  const spaceViewer = useSpaceViewer();
+  const autoWritesSuppressed = spaceViewer?.you.role === "view";
+  const heartbeat = useMutation({
+    mutationFn: () => api.therapyHeartbeat({}),
+    onError: () => blockAutoWrite("presence"),
+  });
   const heartbeatRef = useRef(heartbeat.mutate);
   heartbeatRef.current = heartbeat.mutate;
   useEffect(() => {
     // Presence event: announce on arrival, on focus/visibility
     // return, and on consent/session actions — no heartbeat polling.
-    const announce = () => heartbeatRef.current();
+    // Same automatic-write gate as Home (view-role peer / refused
+    // stamp silences it instead of 409ing).
+    const announce = () => {
+      if (!autoWritesSuppressed && autoWriteAllowed("presence")) {
+        heartbeatRef.current();
+      }
+    };
     announce();
     const onVisible = () => { if (document.visibilityState === "visible") announce(); };
     document.addEventListener("visibilitychange", onVisible);
@@ -8719,7 +8774,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", announce);
     };
-  }, []);
+  }, [autoWritesSuppressed]);
 
   const consent = useMutation({
     mutationFn: (value: boolean) => api.setTherapyConsent({ consent: value }),
@@ -12075,6 +12130,2967 @@ const AGENT_REPORT_CROSS_CUTTING: string[] = [
   "Unverified: Nyx-side board load, ping delivery and sync from Gem's side — needs her retest; host proof is not hers.",
 ];
 
+/* ---- RRE (Recursive Reinforcement Engine; RRP = Recursive
+   Refinement Protocol) · Duo panel, core 13 (Dayne, 2026-12-28) ----
+   Emoji is the alias, rre.* is the operation, policy is owned by
+   the registry definition — this panel only ever displays policy,
+   it cannot assert it. Stage view shows at most 5 primary
+   controls; the full core 13 browses by drawer; search covers
+   function names, and the 185 parked v2 functions refuse dispatch
+   by name. Tap expands detail first; long-press shows the
+   multi-section tooltip. Partner-acceptance operations park at
+   awaiting_partner — this panel never claims the partner acted.
+   Invocations earn zero Resonance. */
+type RreRegistry = ApiResponse<typeof api, "listRreOperations">;
+type RreOperation = RreRegistry["operations"][number];
+type RreInvocation = ApiResponse<typeof api, "listRreInvocations">["invocations"][number];
+
+const RRE_STATUS_STYLE: Record<RreInvocation["status"], { label: string; color: string }> = {
+  proposed: { label: "proposed", color: "var(--dim)" },
+  awaiting_partner: { label: "awaiting partner", color: "#d9a441" },
+  accepted: { label: "accepted — actor to dispatch", color: "#2fbf71" },
+  rejected: { label: "rejected", color: "var(--danger)" },
+  executing: { label: "executing — own Muse dispatched", color: "var(--accent)" },
+  completed: { label: "completed", color: "#2fbf71" },
+  failed: { label: "failed", color: "var(--danger)" },
+  unresolved: { label: "unresolved — no ack, not auto-retried", color: "#d9a441" },
+};
+
+function rrePolicyRows(op: RreOperation): Array<[string, string]> {
+  const p = op.policy;
+  return [
+    ["Execution mode", p.executionMode],
+    ["Partner acceptance", p.requiresPartnerAcceptance ? "required — parks at awaiting_partner" : "not required"],
+    ["Human approval", p.requiresHumanApproval ? "required (Dayne/Gem)" : "not required"],
+    ["Mutates state", p.mutatesState ? "yes — checkpointRef required" : "no"],
+    ["Creates evidence", p.createsEvidence ? "yes" : "no"],
+    ["Resonance eligible", p.resonanceEligible ? "definition flag only — invoking earns 0" : "never"],
+    ["Rationale", p.rationaleRequired ? "mandatory" : "optional"],
+  ];
+}
+
+/* ---- RRE runs, Phase 1 (Dayne, 2026-12-29; Duo-Duo matrix) ----
+   Nested modular presentation, causally ordered: initialization
+   → operations → gates/locks → finish. Summary first (lights,
+   stage bar, dial, per-answerer contribution); detail one tap
+   down; long-press = multi-section tooltip. Live status is
+   polling-based (~10s) and labelled — never pretended realtime,
+   never invented motion: queued/dispatched/awaiting/stalled/
+   unresolved/completed/failed are derived server-side from the
+   append-only invocation log. Wrap states render in the matrix
+   dashed and labelled Phase 3; starting one is refused by name
+   server-side. Humans ask; agents answer. */
+type RreRun = ApiResponse<typeof api, "listRreRuns">["runs"][number];
+type RreRunDetail = ApiResponse<typeof api, "getRreRun">;
+type RreDuoState = RreRegistry["duoDuo"]["states"][number];
+type RreParticipantId = RreRegistry["duoDuo"]["participants"][number]["id"];
+
+const RRE_RUN_STATUS_STYLE: Record<RreRun["effectiveStatus"], { label: string; color: string }> = {
+  queued: { label: "queued", color: "var(--dim)" },
+  dispatched: { label: "dispatched", color: "var(--accent)" },
+  awaiting: { label: "awaiting", color: "#d9a441" },
+  stalled: { label: "stalled", color: "#e07b39" },
+  unresolved: { label: "unresolved", color: "#d9a441" },
+  completed: { label: "completed", color: "#2fbf71" },
+  failed: { label: "failed", color: "var(--danger)" },
+};
+
+function rreElapsed(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+function RreLight({ color, pulse = false, label }: { color: string; pulse?: boolean; label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${pulse ? "motion-safe:animate-pulse" : ""}`}
+      style={{ background: color, boxShadow: `0 0 6px ${color}` }}
+    />
+  );
+}
+
+/* Dial: operations completed / operations invoked. Honest
+   denominator — the run's total length is not known in advance,
+   so this never pretends to be percent-of-run. */
+function RreDial({ completed, total }: { completed: number; total: number }) {
+  const fraction = total > 0 ? completed / total : 0;
+  const circumference = 2 * Math.PI * 15.5;
+  return (
+    <span className="flex flex-col items-center" role="img"
+      aria-label={`${completed} of ${total} invoked operations completed`}>
+      <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+        <circle cx="21" cy="21" r="15.5" fill="none" stroke="var(--border)" strokeWidth="5" />
+        <circle
+          cx="21" cy="21" r="15.5" fill="none"
+          stroke={fraction >= 1 && total > 0 ? "#2fbf71" : "var(--accent)"}
+          strokeWidth="5" strokeLinecap="round"
+          strokeDasharray={`${circumference * fraction} ${circumference}`}
+          transform="rotate(-90 21 21)"
+        />
+        <text x="21" y="25" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--text)">
+          {completed}/{total}
+        </text>
+      </svg>
+      <span className="text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">ops done</span>
+    </span>
+  );
+}
+
+/* Stage bar: ideation → validation → governance. Fill inside a
+   segment = completed/invoked in that stage; the furthest stage
+   with a completed operation is ringed. */
+function RreStageBar({ run }: { run: RreRun }) {
+  return (
+    <span className="flex w-full gap-1" role="img"
+      aria-label={`Stage progress: ${run.progress.stages.map((s) => `${s.label} ${s.completed}/${s.invoked}`).join(", ")}`}>
+      {run.progress.stages.map((stage, i) => (
+        <span key={stage.id} className="min-w-0 flex-1">
+          <span
+            className="block h-2 overflow-hidden rounded-full bg-[var(--surface-2)]"
+            style={i === run.progress.stageReached
+              ? { outline: "1.5px solid var(--accent)", outlineOffset: "1px" }
+              : undefined}
+          >
+            <span
+              className="block h-full rounded-full"
+              style={{
+                width: stage.invoked > 0 ? `${(stage.completed / stage.invoked) * 100}%` : "0%",
+                background: i === 2 ? "#2fbf71" : "var(--accent)",
+              }}
+            />
+          </span>
+          <span className="mt-0.5 block truncate text-center text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+            {stage.label} {stage.completed}/{stage.invoked}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function RreAnswerDiagram({ run, registry }: { run: RreRun; registry: RreRegistry }) {
+  const participant = (id: RreParticipantId) =>
+    registry.duoDuo.participants.find((p) => p.id === id);
+  const asker = participant(run.asker);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 text-sm font-bold"
+      role="img" aria-label={`${run.label}, state ${run.stateNumber}, ${run.mode} mode`}>
+      <span className="rounded-lg bg-[var(--surface-2)] px-2 py-1">
+        {asker?.emoji} {run.askerName} <span className="text-[var(--dim)]">{asker?.symbol}</span>
+      </span>
+      <span aria-hidden="true" className="text-[var(--dim)]">→</span>
+      {run.answerers.map((side, i) => (
+        <span key={side} className="inline-flex items-center gap-1.5">
+          {i > 0 && <span aria-hidden="true" className="font-black text-[var(--accent)]">+</span>}
+          <span
+            className="rounded-lg px-2 py-1"
+            style={{
+              background: side === "gang" ? "var(--gang-tint)" : "var(--nyx-tint)",
+              color: side === "gang" ? "var(--gang-color)" : "var(--nyx-color)",
+            }}
+          >
+            {participant(side)?.emoji} {NAME[side]} <span className="opacity-70">{participant(side)?.symbol}</span>
+          </span>
+        </span>
+      ))}
+      <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+        #{run.stateNumber} {run.symbolic} · {run.mode}
+      </span>
+      {run.progress.soloOps > 0 && (
+        <span className="rounded-full border border-[#d9a441] px-2 py-0.5 text-[11px] font-bold text-[#d9a441]">
+          {run.progress.soloOps} solo-labelled
+        </span>
+      )}
+    </span>
+  );
+}
+
+/* Line diff for edited-fork prompts (parent → fork). */
+function rrePromptDiff(before: string, after: string): Array<{ kind: "same" | "add" | "del"; text: string }> {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      const row = dp[i];
+      if (row) {
+        row[j] = a[i] === b[j]
+          ? (dp[i + 1]?.[j + 1] ?? 0) + 1
+          : Math.max(dp[i + 1]?.[j] ?? 0, dp[i]?.[j + 1] ?? 0);
+      }
+    }
+  }
+  const out: Array<{ kind: "same" | "add" | "del"; text: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { out.push({ kind: "same", text: a[i] ?? "" }); i++; j++; }
+    else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) { out.push({ kind: "del", text: a[i] ?? "" }); i++; }
+    else { out.push({ kind: "add", text: b[j] ?? "" }); j++; }
+  }
+  while (i < a.length) { out.push({ kind: "del", text: a[i] ?? "" }); i++; }
+  while (j < b.length) { out.push({ kind: "add", text: b[j] ?? "" }); j++; }
+  return out;
+}
+
+function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderInvocation, onExpandInvocation, onOpenRun }: {
+  runId: string;
+  board: Board;
+  registry: RreRegistry;
+  invalidate: () => void;
+  onNote: (note: string) => void;
+  renderInvocation: (inv: RreInvocation) => React.ReactNode;
+  onExpandInvocation: (invocationId: string) => void;
+  onOpenRun: (runId: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [stageId, setStageId] = useState("ideation");
+  const [selectedOpId, setSelectedOpId] = useState("rre.ideate");
+  const [opNote, setOpNote] = useState("");
+  const [opRationale, setOpRationale] = useState("");
+  const [checkpoint, setCheckpoint] = useState(false);
+  const [idemKey, setIdemKey] = useState(() => `rre-run-op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  const [error, setError] = useState("");
+  const [forkOpen, setForkOpen] = useState(false);
+  const [forkPrompt, setForkPrompt] = useState("");
+  const [forkConfig, setForkConfig] = useState<RreConfig | null>(null);
+  const [forkConfigOpen, setForkConfigOpen] = useState(false);
+  const [configDraft, setConfigDraft] = useRreConfigDraft(board, registry);
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeRationale, setCloseRationale] = useState("");
+
+  const detail = useQuery({
+    queryKey: ["rre-run", runId],
+    queryFn: () => api.getRreRun({ runId }),
+    refetchInterval: 10_000,
+  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rre-run", runId] });
+    invalidate();
+  };
+  const invoke = useMutation({
+    mutationFn: (args: {
+      operationId: string; idempotencyKey: string; runId: string;
+      parameters?: Record<string, unknown>; checkpointRef?: string;
+    }) => api.invokeRreOperation(args),
+    onSuccess: (result) => {
+      setError("");
+      setOpNote("");
+      setOpRationale("");
+      setCheckpoint(false);
+      setIdemKey(`rre-run-op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That invocation was refused."),
+  });
+  const rerun = useMutation({
+    mutationFn: (args: {
+      runId: string; initPrompt?: string; idempotencyKey: string; config?: RreConfig;
+    }) => api.rerunRreRun(args),
+    onSuccess: (result) => {
+      setError("");
+      setForkOpen(false);
+      onNote(result.note);
+      refresh();
+      onOpenRun(result.run.runId);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That rerun was refused."),
+  });
+  const close = useMutation({
+    mutationFn: (args: { runId: string; rationale: string }) => api.closeRreRun(args),
+    onSuccess: (result) => {
+      setError("");
+      setCloseOpen(false);
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That close was refused."),
+  });
+
+  if (detail.isPending) return <p className="mt-3 text-sm text-[var(--dim)]">Loading run…</p>;
+  if (detail.isError || !detail.data) {
+    return (
+      <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
+        Couldn't load this run — {detail.error instanceof Error ? detail.error.message : "try again."}
+      </p>
+    );
+  }
+  const { run, invocations, parent, children }: RreRunDetail = detail.data;
+  const open = run.effectiveStatus !== "completed" && run.effectiveStatus !== "failed";
+  const iAmAnswerer = run.answerers.includes(board.me);
+  const operations = registry.operations;
+  const byId = new Map(operations.map((op) => [op.id, op]));
+  const stage = registry.stages.find((s) => s.id === stageId) ?? registry.stages[0];
+  const stageOps = (stage?.operationIds ?? [])
+    .map((id) => byId.get(id))
+    .filter((op): op is RreOperation => Boolean(op));
+  const selectedOp = byId.get(selectedOpId) ?? stageOps[0];
+  const checkpointRef = `run:${run.runId}:ops-${run.progress.opsTotal}:updated-${run.updatedAt}`;
+
+  const submitOp = () => {
+    if (!selectedOp) return;
+    if ((selectedOp.policy.rationaleRequired || selectedOp.id === "rre.configure") &&
+        !opRationale.trim()) {
+      setError(`${selectedOp.emoji} ${selectedOp.id} requires a rationale — governance never runs without one.`);
+      return;
+    }
+    if (selectedOp.id === "rre.configure" &&
+        (configDraft.evaluator.adsId === "unset") !== (configDraft.evaluator.version === "unset")) {
+      setError("Draft evaluator is half-unset — record both an ADS id and a version, or leave both empty for unset/unset.");
+      return;
+    }
+    const parameters: Record<string, unknown> = {};
+    if (opNote.trim()) parameters.note = opNote.trim();
+    if (opRationale.trim()) parameters.rationale = opRationale.trim();
+    if (selectedOp.id === "rre.configure") parameters.config = configDraft;
+    invoke.mutate({
+      operationId: selectedOp.id,
+      idempotencyKey: idemKey,
+      runId: run.runId,
+      parameters,
+      checkpointRef: selectedOp.policy.mutatesState && checkpoint ? checkpointRef : undefined,
+    });
+  };
+
+  return (
+    <div className="mt-3 border-t border-[var(--border)] pt-3">
+      {/* 1 · Initialization */}
+      <section aria-label="Initialization" className="rounded-xl bg-[var(--surface-2)] p-3">
+        <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+          🧪 Initialization · {rreTime(run.createdAt)} Brisbane · evaluator {run.evaluatorRef.adsId}/{run.evaluatorRef.version}
+        </p>
+        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{run.initPrompt}</p>
+        <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3"
+          aria-label="Run configuration snapshot">
+          <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+            🎛️ Config snapshot · {run.configSource}
+            {run.configEdited ? " · edited on rerun" : ""}
+          </p>
+          {run.config ? (
+            <div className="mt-1.5">
+              <RreConfigSummary config={run.config} registry={registry} />
+              <p className="mt-1 text-xs text-[var(--dim)]">
+                The configuration this run ran under. Later engine-config
+                changes do not rewrite it; budget {run.config.budget} operations
+                (finish always allowed). Ambiguity model: 0.7× shrink per open
+                round, convergence max(requirements, data_model, edge_case,
+                determinism) ≤ {run.config.ambiguityThreshold}, checkpoint every
+                even round, token warn past 85% of 32,000 (cosmos 51cd501).
+              </p>
+            </div>
+          ) : (
+            <p className="mt-1 text-sm font-semibold text-[#d9a441]">
+              ⚠️ No readable config snapshot (pre-Phase-1.5 run, or a snapshot
+              written under the superseded invented 0–1 dials, labelled legacy) —
+              defaults were not recorded as chosen for this run, and old dial
+              values are never mapped onto source values.
+            </p>
+          )}
+        </div>
+        {run.parentRunId && (
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            {run.promptEdited ? "🍴 Edited fork" : "🔁 Verbatim rerun"} of{" "}
+            <button
+              type="button"
+              className="font-bold text-[var(--accent)] underline decoration-dotted underline-offset-2"
+              onClick={() => onOpenRun(run.parentRunId as string)}
+            >
+              parent run {parent ? `${parent.symbolic} (${parent.effectiveStatus})` : ""}
+            </button>
+            {" "}— original preserved untouched.
+          </p>
+        )}
+        {parent && run.promptEdited && (
+          <div className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-xs leading-relaxed"
+            aria-label="Prompt diff against parent">
+            <p className="font-bold text-[var(--dim)]">Prompt diff (parent → this fork)</p>
+            {rrePromptDiff(parent.initPrompt, run.initPrompt).map((line, i) => (
+              <p key={i} className="whitespace-pre-wrap break-words"
+                style={{
+                  color: line.kind === "add" ? "#2fbf71" : line.kind === "del" ? "var(--danger)" : "var(--dim)",
+                  textDecoration: line.kind === "del" ? "line-through" : undefined,
+                }}>
+                {line.kind === "add" ? "+ " : line.kind === "del" ? "− " : "  "}{line.text || " "}
+              </p>
+            ))}
+          </div>
+        )}
+        {children.length > 0 && (
+          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--dim)]">
+            Reruns:
+            {children.map((child) => (
+              <button
+                key={child.runId}
+                type="button"
+                onClick={() => onOpenRun(child.runId)}
+                className="rounded-full border border-[var(--border)] px-2 py-0.5 font-bold text-[var(--accent)]"
+                aria-label={`Open ${child.promptEdited ? "edited fork" : "verbatim rerun"} ${child.symbolic}, ${child.effectiveStatus}`}
+              >
+                {child.promptEdited ? "🍴" : "🔁"} {child.symbolic} · {child.effectiveStatus}
+              </button>
+            ))}
+          </p>
+        )}
+      </section>
+
+      {/* Answerer contribution modules */}
+      <div className="mt-3 grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
+        {run.progress.perAnswerer.map((answerer) => (
+          <section key={answerer.side} aria-label={`${answerer.name} contribution`}
+            className="rounded-xl border border-[var(--border)] p-3">
+            <p className="flex items-center gap-2 font-bold">
+              <RreLight
+                color={answerer.lastStatus ? RRE_STATUS_STYLE[answerer.lastStatus].color : "var(--dim)"}
+                pulse={answerer.lastStatus === "executing"}
+                label={answerer.lastStatus ? `${answerer.name} last operation ${RRE_STATUS_STYLE[answerer.lastStatus].label}` : `${answerer.name} has not dispatched yet`}
+              />
+              {answerer.side === "gang" ? "🦑" : "🐙"} {answerer.name}
+              <span className="ml-auto text-xs font-semibold text-[var(--dim)]">
+                {answerer.completed}/{answerer.invoked} ops completed
+              </span>
+            </p>
+            <span className="mt-2 block h-2 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
+              <span className="block h-full rounded-full"
+                style={{
+                  width: answerer.invoked > 0 ? `${(answerer.completed / answerer.invoked) * 100}%` : "0%",
+                  background: answerer.side === "gang" ? "var(--gang-fill)" : "var(--nyx-fill)",
+                }} />
+            </span>
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              {answerer.invoked === 0
+                ? `No operation dispatched by ${answerer.name} yet.`
+                : `Last: ${answerer.lastStatus ? RRE_STATUS_STYLE[answerer.lastStatus].label : "—"}`}
+            </p>
+          </section>
+        ))}
+      </div>
+
+      {/* 2 · Causal chain diagram */}
+      <section aria-label="Causal chain" className="mt-3">
+        <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+          Causal chain · init → operations → gates/locks → finish
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          <span className="rounded-lg bg-[var(--surface-2)] px-2 py-1 text-xs font-bold">🧪 init</span>
+          {invocations.map((inv) => (
+            <span key={inv.invocationId} className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="text-[var(--dim)]">→</span>
+              <button
+                type="button"
+                onClick={() => onExpandInvocation(inv.invocationId)}
+                aria-label={`${inv.emoji} ${inv.operationId} by ${NAME[inv.actor]}, ${RRE_STATUS_STYLE[inv.effectiveStatus].label} — show detail`}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-bold"
+                style={{ borderColor: RRE_STATUS_STYLE[inv.effectiveStatus].color }}
+              >
+                <RreLight color={RRE_STATUS_STYLE[inv.effectiveStatus].color}
+                  pulse={inv.effectiveStatus === "executing"}
+                  label={RRE_STATUS_STYLE[inv.effectiveStatus].label} />
+                {inv.emoji} {byId.get(inv.operationId)?.name ?? inv.operationId}
+                <span className="text-[var(--dim)]">{inv.actor === "gang" ? "🦑" : "🐙"}</span>
+                {inv.acceptanceMode === "solo" && <span className="text-[#d9a441]">solo</span>}
+              </button>
+            </span>
+          ))}
+          {invocations.length === 0 && (
+            <span className="text-xs text-[var(--dim)]">→ no operations yet — queued for {run.answererNames.join(" + ")}</span>
+          )}
+          {run.effectiveStatus === "completed" && (
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="text-[var(--dim)]">→</span>
+              <span className="rounded-lg bg-[#2fbf71] px-2 py-1 text-xs font-black text-[#10231a]">🏁 closed</span>
+            </span>
+          )}
+        </div>
+      </section>
+
+      {/* 3 · Gates, decisions, locks */}
+      {run.progress.gates.length > 0 && (
+        <section aria-label="Gates, decisions and locks" className="mt-3">
+          <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+            🚦 Gates · 🗳️ decisions · ⚓ locks · 🏁 finish
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {run.progress.gates.map((gate) => (
+              <button
+                key={gate.invocationId}
+                type="button"
+                onClick={() => onExpandInvocation(gate.invocationId)}
+                aria-label={`${gate.operationId}, ${RRE_STATUS_STYLE[gate.effectiveStatus].label}${gate.validationOutcome ? `, validation ${gate.validationOutcome}` : ""}${gate.acceptanceMode === "solo" ? ", solo-labelled" : ""} — show detail`}
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold"
+                style={{ borderColor: RRE_STATUS_STYLE[gate.effectiveStatus].color, color: RRE_STATUS_STYLE[gate.effectiveStatus].color }}
+              >
+                {gate.emoji} {gate.operationId.replace("rre.", "")}
+                {gate.validationOutcome && <span>· {gate.validationOutcome}</span>}
+                {gate.acceptanceMode === "solo" && <span className="text-[#d9a441]">· solo</span>}
+                <span className="text-[var(--dim)]">· {RRE_STATUS_STYLE[gate.effectiveStatus].label}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 4 · Operations in causal order */}
+      {invocations.length > 0 && (
+        <section aria-label="Operations in causal order" className="mt-3">
+          <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+            Operations · causal order · tap expands
+          </p>
+          <ul className="mt-1.5 flex flex-col gap-2">
+            {invocations.map((inv) => renderInvocation(inv))}
+          </ul>
+        </section>
+      )}
+
+      {error && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}
+
+      {/* 5 · Next operation (answerer side only, ≤5 controls) */}
+      {open && iAmAnswerer && selectedOp && (
+        <section aria-label="Next operation" className="mt-4 rounded-xl border-2 border-[var(--accent)] p-3">
+          <p className="font-bold">
+            Next operation as {NAME[board.me]}
+            <span className="ml-2 text-xs font-semibold text-[var(--dim)]">
+              dispatches to {NAME[board.me]}'s own Muse
+              {run.mode === "solo" ? " · solo mode: governance ops execute solo-labelled" : " · duo mode: governance ops park for partner acceptance"}
+            </span>
+          </p>
+          <div className="mt-2 flex gap-1.5" role="group" aria-label="Run operation stage">
+            {registry.stages.map((s) => (
+              <button key={s.id} type="button" aria-pressed={stage?.id === s.id}
+                onClick={() => setStageId(s.id)}
+                className="flex-1 rounded-xl border px-2 py-2 text-sm font-bold"
+                style={{
+                  borderColor: stage?.id === s.id ? "var(--accent)" : "var(--border)",
+                  background: stage?.id === s.id ? "var(--surface-2)" : "var(--surface)",
+                  color: stage?.id === s.id ? "var(--text)" : "var(--dim)",
+                }}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-2 grid grid-cols-5 gap-1.5" role="group"
+            aria-label={`${stage?.label ?? "Stage"} run controls`}>
+            {stageOps.map((op) => (
+              <button key={op.id} type="button" aria-pressed={selectedOp.id === op.id}
+                aria-label={`${op.emoji} ${op.id} — ${op.summary}`}
+                onClick={() => { setSelectedOpId(op.id); setError(""); }}
+                className="flex min-w-0 flex-col items-center gap-0.5 rounded-2xl border-2 px-1 py-2.5"
+                style={{
+                  borderColor: selectedOp.id === op.id ? "var(--accent)" : "var(--border)",
+                  background: selectedOp.id === op.id ? "var(--surface-2)" : "var(--surface)",
+                }}>
+                <span aria-hidden="true" className="text-[24px] leading-none">{op.emoji}</span>
+                <span className="w-full truncate text-center text-[10px] font-bold leading-tight">{op.name}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-sm leading-relaxed">
+            <span className="font-bold">{selectedOp.emoji} {selectedOp.id}</span> — {selectedOp.summary}
+            {selectedOp.policy.requiresPartnerAcceptance && (
+              <span className="font-semibold text-[#d9a441]">
+                {selectedOp.id === "rre.configure"
+                  ? ` Shared engine config is never solo-degraded: parks awaiting ${NAME[other(board.me)]}'s acceptance even in solo mode.`
+                  : run.mode === "solo"
+                    ? " Solo mode: executes solo-labelled, no duo Resonance."
+                    : ` Parks awaiting ${NAME[other(board.me)]}'s acceptance.`}
+              </span>
+            )}
+          </p>
+          {(selectedOp.id === "rre.gate" || selectedOp.id === "rre.finish") &&
+            run.evaluatorRef.adsId === "unset" && (
+            <p role="alert" className="mt-2 rounded-lg border border-[#d9a441] p-2.5 text-sm font-semibold text-[#d9a441]">
+              ⚠️ Evaluator unset/unset for this run — a {selectedOp.id === "rre.gate" ? "gate" : "finish"} verdict
+              cannot be measured against a recorded ADS. Configure one through
+              🎛️ rre.configure, or the result must record the verdict as unmeasured.
+            </p>
+          )}
+          {selectedOp.id === "rre.finish" && run.config &&
+            run.config.terminationConditions.length === 0 && (
+            <p className="mt-2 rounded-lg border border-[var(--border)] p-2.5 text-sm text-[var(--dim)]">
+              No termination conditions recorded in this run's config snapshot —
+              finish has nothing recorded to check against and must say so.
+            </p>
+          )}
+          {selectedOp.id === "rre.configure" && (
+            <div className="mt-3 rounded-xl border border-[var(--border)] p-3">
+              <p className="mb-2 text-sm font-bold">
+                Proposed configuration (draft remembered on this device)
+              </p>
+              <RreConfigFields
+                config={configDraft}
+                onChange={setConfigDraft}
+                registry={registry}
+                current={registry.config.current}
+                idPrefix={`rre-run-config-${board.me}`}
+              />
+            </div>
+          )}
+          <div className="mt-2 flex flex-col gap-2">
+            <textarea
+              aria-label={`Parameters note for ${selectedOp.id} in this run`}
+              className={inputCls} rows={2}
+              placeholder="Parameters / input for this operation (optional note)"
+              value={opNote} onChange={(e) => setOpNote(e.target.value)}
+            />
+            {(selectedOp.policy.rationaleRequired || selectedOp.id === "rre.configure") && (
+              <input
+                aria-label={`Rationale for ${selectedOp.id} (required)`}
+                className={inputCls} placeholder="Rationale (required)"
+                value={opRationale} onChange={(e) => setOpRationale(e.target.value)}
+              />
+            )}
+            {selectedOp.policy.mutatesState && (
+              <label className="flex items-start gap-2 text-sm leading-snug">
+                <input type="checkbox" aria-label="Checkpoint run state before mutation"
+                  className="mt-1 h-4 w-4 shrink-0" checked={checkpoint}
+                  onChange={(e) => setCheckpoint(e.target.checked)} />
+                <span>
+                  Checkpoint before mutation — <code className="break-all text-xs">{checkpointRef}</code>
+                  {!checkpoint && (
+                    <span className="block text-xs text-[var(--dim)]">
+                      Unchecked, the server refuses this mutating operation.
+                    </span>
+                  )}
+                </span>
+              </label>
+            )}
+            <button type="button" data-action="invokeRreOperation" disabled={invoke.isPending}
+              onClick={submitOp}
+              className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85">
+              {invoke.isPending
+                ? "Invoking…"
+                : selectedOp.policy.requiresPartnerAcceptance &&
+                    (run.mode === "duo" || selectedOp.id === "rre.configure")
+                  ? `${selectedOp.emoji} Propose ${selectedOp.id} — awaits ${NAME[other(board.me)]}`
+                  : `${selectedOp.emoji} Invoke ${selectedOp.id} — dispatches to ${NAME[board.me]}'s Muse`}
+            </button>
+          </div>
+        </section>
+      )}
+      {open && !iAmAnswerer && (
+        <p className="mt-4 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+          Awaiting {run.answererNames.join(" + ")} — only an answerer side can dispatch
+          operations in this run, and nobody can spawn the other side's Muse.
+          {run.awaitingWho ? ` Now: ${run.awaitingWho}.` : ""}
+        </p>
+      )}
+
+      {/* 6 · Rerun / fork / close */}
+      <section aria-label="Rerun this run" className="mt-4 flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-action="rerunRreRun" disabled={rerun.isPending}
+            onClick={() => rerun.mutate({
+              runId: run.runId,
+              idempotencyKey: `rre-rerun-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+            })}
+            className="flex-1 rounded-xl border border-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--accent)] disabled:opacity-85">
+            🔁 Rerun verbatim
+          </button>
+          <button type="button" aria-expanded={forkOpen}
+            onClick={() => {
+              setForkPrompt(run.initPrompt);
+              setForkConfig(structuredClone(run.config ?? registry.config.current));
+              setForkConfigOpen(false);
+              setForkOpen(!forkOpen);
+            }}
+            className="flex-1 rounded-xl border border-[var(--border)] px-3 py-2.5 font-semibold disabled:opacity-85">
+            🍴 Edit prompt &amp; fork
+          </button>
+          {open && (
+            <button type="button" aria-expanded={closeOpen}
+              onClick={() => setCloseOpen(!closeOpen)}
+              className="rounded-xl border border-[var(--danger)] px-3 py-2.5 font-semibold text-[var(--danger)]">
+              Close run
+            </button>
+          )}
+        </div>
+        {forkOpen && (
+          <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] p-3">
+            <textarea
+              {...FIELDS.rerunRreRun.initPrompt}
+              aria-label="Edited initialization prompt for the fork"
+              className={inputCls} rows={4}
+              value={forkPrompt} onChange={(e) => setForkPrompt(e.target.value)}
+            />
+            <p className="text-xs text-[var(--dim)]">
+              {forkPrompt.trim() === run.initPrompt
+                ? "Prompt unchanged — verbatim unless the config below is edited."
+                : "Prompt edited — forks with lineage; the original and its history stay untouched, diff shown on the fork."}
+            </p>
+            <div className="rounded-xl border border-[var(--border)] p-3">
+              <p className="text-sm font-bold">
+                🎛️ Config for the fork
+                <span className="ml-2 text-xs font-semibold text-[var(--dim)]">
+                  {run.config
+                    ? "preserved from the parent snapshot unless edited"
+                    : "parent has no snapshot (legacy) — starts from current engine config"}
+                </span>
+              </p>
+              {forkConfig && (
+                <div className="mt-1.5">
+                  <RreConfigSummary config={forkConfig} registry={registry} />
+                </div>
+              )}
+              {forkConfig && run.config &&
+                rreConfigDiffLines(run.config, forkConfig, registry).length > 0 && (
+                <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm">
+                  {rreConfigDiffLines(run.config, forkConfig, registry).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )}
+              <button
+                type="button"
+                aria-expanded={forkConfigOpen}
+                onClick={() => setForkConfigOpen(!forkConfigOpen)}
+                className="mt-2 rounded-xl border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)]"
+              >
+                {forkConfigOpen ? "Hide fork config editor" : "Edit config for this fork"}
+              </button>
+              {forkConfigOpen && forkConfig && (
+                <div className="mt-3">
+                  <RreConfigFields
+                    key={`${run.runId}-${forkOpen ? "open" : "closed"}`}
+                    config={forkConfig}
+                    onChange={setForkConfig}
+                    registry={registry}
+                    current={run.config ?? registry.config.current}
+                    idPrefix={`rre-fork-config-${board.me}`}
+                  />
+                </div>
+              )}
+            </div>
+            <button type="button" data-action="rerunRreRun"
+              disabled={rerun.isPending || !forkPrompt.trim()}
+              onClick={() => {
+                if (forkConfig &&
+                    (forkConfig.evaluator.adsId === "unset") !== (forkConfig.evaluator.version === "unset")) {
+                  setError("Fork evaluator is half-unset — record both an ADS id and a version, or leave both empty for unset/unset.");
+                  return;
+                }
+                rerun.mutate({
+                  runId: run.runId,
+                  initPrompt: forkPrompt.trim(),
+                  config: forkConfig &&
+                    (!run.config ||
+                      rreConfigDiffLines(run.config, forkConfig, registry).length > 0)
+                    ? forkConfig
+                    : undefined,
+                  idempotencyKey: `rre-rerun-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+                });
+              }}
+              className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85">
+              {rerun.isPending ? "Forking…" : "🍴 Start forked run"}
+            </button>
+          </div>
+        )}
+        {closeOpen && open && (
+          <div className="flex flex-col gap-2 rounded-xl border border-[var(--danger)] p-3">
+            <input
+              {...FIELDS.closeRreRun.rationale}
+              aria-label="Reason for closing this run (required)"
+              className={inputCls}
+              placeholder="Reason — abandoned, superseded, wrong configuration… (required)"
+              value={closeRationale} onChange={(e) => setCloseRationale(e.target.value)}
+            />
+            <button type="button" data-action="closeRreRun"
+              disabled={close.isPending || !closeRationale.trim()}
+              onClick={() => close.mutate({ runId: run.runId, rationale: closeRationale.trim() })}
+              className="w-full rounded-xl border border-[var(--danger)] px-4 py-2.5 font-semibold text-[var(--danger)] disabled:opacity-85">
+              {close.isPending ? "Closing…" : "Close as failed with reason recorded"}
+            </button>
+          </div>
+        )}
+        {run.closeReason && (
+          <p className="text-sm text-[var(--dim)]">Close reason: {run.closeReason}</p>
+        )}
+        <p className="break-all text-xs text-[var(--dim)]">
+          run <code>{run.runId}</code> · Resonance delta 0 · status derived from the
+          append-only log, polling ~10s
+        </p>
+      </section>
+    </div>
+  );
+}
+
+/* Mode names + comprehensive detail (Dayne, 2026-12-29): the six
+   selections show names only; everything else — description,
+   literal notation, symbolic notation, acceptance, Resonance,
+   dispatch, availability — lives in the inline display under the
+   selections and in the long-press tooltip, both rendered from
+   this one component so they can never disagree. */
+function rreParticipantOf(registry: RreRegistry, id: RreParticipantId) {
+  return registry.duoDuo.participants.find((p) => p.id === id);
+}
+
+function rreStateName(state: RreDuoState, registry: RreRegistry): string {
+  const outer = state.answerers[0] ? NAME[state.answerers[0]] : "";
+  if (state.answerKind === "coanswer") {
+    return `${state.answerers.map((side) => NAME[side]).join(" + ")} duo`;
+  }
+  if (state.answerKind === "wrap" && state.wrapped) {
+    return `${outer} fronts ${rreParticipantOf(registry, state.wrapped)?.name ?? state.wrapped}`;
+  }
+  return `${outer} solo`;
+}
+
+function rreStateLiteral(state: RreDuoState, registry: RreRegistry): string {
+  const askerName = rreParticipantOf(registry, state.asker)?.name ?? state.asker;
+  const outer = state.answerers[0] ? NAME[state.answerers[0]] : "";
+  const answer = state.answerKind === "coanswer"
+    ? state.answerers.map((side) => NAME[side]).join("+")
+    : state.answerKind === "wrap" && state.wrapped
+      ? `${outer}(${rreParticipantOf(registry, state.wrapped)?.name ?? state.wrapped})`
+      : outer;
+  return `${askerName} Ask, ${answer} Answer`;
+}
+
+function rreStateDescription(state: RreDuoState, registry: RreRegistry): string {
+  const asker = rreParticipantOf(registry, state.asker);
+  const askerName = asker?.name ?? state.asker;
+  const outerSide = state.answerers[0];
+  const outerName = outerSide ? NAME[outerSide] : "";
+  const wrapped = state.wrapped ? rreParticipantOf(registry, state.wrapped) : null;
+  if (state.answerKind === "coanswer") {
+    const [first, second] = state.answerers.map((side) => NAME[side]);
+    return `${askerName} asks, and ${first} and ${second} answer together as a symmetric peer duo: both contribute directly and equally, neither subsumes or speaks for the other, and the order is purely canonical — the asker's own agent first — not seniority. Governance operations (decide, lock, finish) need partner acceptance, so the actor is never their own acceptor.`;
+  }
+  if (state.answerKind === "wrap" && wrapped) {
+    return wrapped.kind === "human"
+      ? `${askerName} asks, and ${outerName} fronts and delivers the answer while checking with ${wrapped.name} for approval or clarification before completing the loop. ${wrapped.name} is consulted, never an operation-level answerer: ${outerName} stays accountable for what is delivered, and the human input is recorded as provenance.`
+      : `${askerName} asks, and ${outerName} fronts and delivers the answer while consulting or quoting ${wrapped.name} inside it. ${wrapped.name}'s voice is mediated through ${outerName} rather than heard directly — one delivered voice, with the inner contribution recorded as provenance and ${outerName} accountable for the result.`;
+  }
+  const relationship = state.asker === outerSide
+    ? "a self-answer: the asking agent runs the refinement on its own work"
+    : outerSide === asker?.side
+      ? "the asker's own agent, inside their duo"
+      : "the peer agent, across the duo boundary, answering directly rather than through the asker's own agent";
+  return `${askerName} asks, and ${outerName} answers alone — ${relationship}. One agent carries the whole run; governance operations execute solo-labelled instead of waiting for partner acceptance, so nothing here can masquerade as duo-agreed.`;
+}
+
+function rreStateGoodFor(state: RreDuoState, registry: RreRegistry): string {
+  const asker = rreParticipantOf(registry, state.asker);
+  const wrapped = state.wrapped ? rreParticipantOf(registry, state.wrapped) : null;
+  if (state.answerKind === "coanswer") {
+    return "Convergence work: adversarial review, decisions that need both sides, and anything where a single agent marking its own homework would not be evidence.";
+  }
+  if (state.answerKind === "wrap" && wrapped?.kind === "human") {
+    return "Runs that should not complete without the human's approval or clarification, without making the human do the answering.";
+  }
+  if (state.answerKind === "wrap") {
+    return "One delivered voice with the other agent's input folded in, when two separate answers would be noise but ignoring the peer would lose signal.";
+  }
+  if (state.answerers[0] !== asker?.side) {
+    return "An independent outside view, direct from the peer agent with no mediation by your own.";
+  }
+  return "The fastest loop: no cross-side wait, work stays inside the duo, and the result is honestly labelled solo.";
+}
+
+function RreStateDetail({ state, registry, me }: {
+  state: RreDuoState;
+  registry: RreRegistry;
+  me: Person;
+}) {
+  const asker = rreParticipantOf(registry, state.asker);
+  const wrapped = state.wrapped ? rreParticipantOf(registry, state.wrapped) : null;
+  const others = state.answerers.filter((side) => side !== me);
+  const rows: Array<[string, string]> = [
+    ["Asker", `${asker?.emoji ?? ""} ${asker?.name ?? state.asker} (${asker?.kind ?? ""}, symbol ${asker?.symbol ?? ""})`],
+    ["Answer shape", state.answerKind === "coanswer"
+      ? "Symmetric peer co-answer (+): both agents answer directly and equally, asker's own agent named first"
+      : state.answerKind === "wrap"
+        ? "Directional wrap (): the outer agent fronts and delivers, the inner participant is consulted or quoted"
+        : "Solo: one agent answers alone"],
+    ["Answerers", state.answerers.map((side) => NAME[side]).join(" + ")],
+    ["Wrapped (inner)", wrapped ? `${wrapped.emoji} ${wrapped.name} (${wrapped.kind}, symbol ${wrapped.symbol})` : "— nobody is wrapped in this mode"],
+    ["Mode", state.answerKind === "coanswer" ? "Duo" : "Solo"],
+    ["Acceptance", state.answerKind === "coanswer"
+      ? "Partner acceptance on governance operations — actor ≠ acceptor"
+      : state.answerKind === "wrap"
+        ? "Phase 3 — approval/clarification loops land with wraps"
+        : "Solo-labelled: governance operations execute without partner acceptance, labelled solo and supersedeable"],
+    ["Resonance", state.answerKind === "coanswer"
+      ? "Earnable only from verifiable contribution events (handover accepted without rework, partner unblocked, review catches that changed the artefact) — never from starting a run, verbosity, or affection"
+      : state.live
+        ? "No duo Resonance in a solo mode"
+        : "Nothing to earn while not live; starting this mode is refused by name"],
+    ["Dispatch", !state.live
+      ? "No dispatch — this mode is represented in the matrix and refused by name if invoked"
+      : others.length > 0
+        ? `${others.map((side) => NAME[side]).join(" + ")} get an inbox notice and dispatch from their side; the run queues honestly until then — never auto-retried, never shown as progress it has not made`
+        : "Operations dispatch from the run once it starts, to the answering side's own Muse"],
+    ["Availability", state.live
+      ? "Phase 1 · live now"
+      : "Phase 3 · not yet live (wraps ship after Phase 1 solo/direct + co-answer)"],
+    ["Good for", rreStateGoodFor(state, registry)],
+  ];
+  return (
+    <div>
+      <p className="flex flex-wrap items-baseline gap-2">
+        <span className="text-lg font-black">{rreStateName(state, registry)}</span>
+        <span className="rounded-full border px-2 py-0.5 text-[11px] font-bold"
+          style={{
+            borderColor: state.live ? "#2fbf71" : "#d9a441",
+            color: state.live ? "#2fbf71" : "#d9a441",
+          }}>
+          {state.live ? "Phase 1 · live" : "Phase 3 · not yet live"}
+        </span>
+        <span className="text-xs font-bold text-[var(--dim)]">state #{state.n} of 20</span>
+      </p>
+      <p className="mt-1.5 text-sm leading-relaxed">{rreStateDescription(state, registry)}</p>
+      <div className="mt-2.5 rounded-xl bg-[var(--surface-2)] px-3 py-2.5 text-sm">
+        <p><span className="font-bold text-[var(--dim)]">Literal&nbsp;&nbsp;</span>{rreStateLiteral(state, registry)}</p>
+        <p className="mt-0.5">
+          <span className="font-bold text-[var(--dim)]">Symbolic&nbsp;&nbsp;</span>
+          <code className="font-black">{state.symbolic}</code>
+          <span className="text-[var(--dim)]"> · also written {state.label}</span>
+        </p>
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
+          Symbol key: {registry.duoDuo.participants.map((p) => `${p.symbol} = ${p.name}`).join(" · ")}.
+          {" "}<code>&gt;</code> is the ask (asker left, answer shape right); <code>+</code> is a symmetric
+          co-answer; two symbols side by side are a wrap — outer first, inner second
+          (e.g. <code>12</code> = Gang(Nyx), <code>2B</code> = Nyx(Gem)). Depth stays 1:
+          nested forms like <code>A(B(C))</code> are audit notation only, never routing,
+          and cross-human wraps Gang(Gem) / Nyx(Dayne) are forbidden to preserve duo boundaries.
+        </p>
+      </div>
+      <dl className="mt-2 grid grid-cols-1 gap-x-4 min-[560px]:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="border-b border-[var(--border)]/60 py-1.5">
+            <dt className="text-[11px] font-black uppercase tracking-wide text-[var(--dim)]">{label}</dt>
+            <dd className="mt-0.5 text-sm leading-relaxed">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/* ---- RRE internal configuration, Phase 1.5 corrected to source
+   (Dayne, 2026-12-29) ----
+   RRE = Recursive Reinforcement Engine, RRP = Recursive
+   Refinement Protocol. Source definitions with cosmos 51cd501
+   (live stack) defaults canonical — U=4 Stress Testing, M=1
+   Hybrid, X=3, Y=3, Z=3, depth=2 Standard — ace cbe9e25
+   reference only, drift in every field tooltip. U/M are
+   enumerated selectors with named options; X/Y/Z/depth are
+   integer ranges; ambiguity model constants (0.7x shrink per
+   open round, convergence max(requirements, data_model,
+   edge_case, determinism) <= 0.05, checkpoint every even
+   round, token warn past 85% of 32,000) are displayed, not
+   dialled. The invented 0-1 dial definitions are removed;
+   a remembered draft from them resets to the current config
+   instead of being mapped onto source values. Changing shared
+   engine config goes through rre.configure policy (partner
+   acceptance + checkpoint + rationale, no solo degradation)
+   and appends to history on completed result; a run-setup
+   draft snapshot never changes shared config. */
+type RreConfig = ApiResponse<typeof api, "getRreConfig">["current"];
+type RreConfigState = ApiResponse<typeof api, "getRreConfig">;
+
+function rreConfigSanitise(raw: unknown, registry: RreRegistry): RreConfig {
+  const defaults = registry.config.defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return structuredClone(defaults);
+  const value = raw as Record<string, unknown>;
+  const config = structuredClone(defaults);
+  for (const field of registry.config.fields) {
+    const candidate = value[field.id];
+    if (candidate === undefined) continue;
+    /* A remembered draft holding invented-dial values (0.5s,
+       ambiguity 0.35) is superseded, never clamped/mapped onto
+       source values — reset to the config in force. */
+    if (typeof candidate !== "number" || !Number.isInteger(candidate) ||
+        candidate < field.min || candidate > field.max) {
+      return structuredClone(registry.config.current);
+    }
+    (config as unknown as Record<string, number>)[field.id] = candidate;
+  }
+  if (value.ambiguityThreshold !== undefined &&
+      value.ambiguityThreshold !== registry.config.ambiguityModel.convergenceThreshold) {
+    return structuredClone(registry.config.current);
+  }
+  config.ambiguityThreshold = registry.config.ambiguityModel.convergenceThreshold;
+  const evaluator = value.evaluator;
+  if (evaluator && typeof evaluator === "object" && !Array.isArray(evaluator)) {
+    const adsId = (evaluator as Record<string, unknown>).adsId;
+    const version = (evaluator as Record<string, unknown>).version;
+    if (typeof adsId === "string" && adsId.trim()) config.evaluator.adsId = adsId.trim().slice(0, 80);
+    if (typeof version === "string" && version.trim()) config.evaluator.version = version.trim().slice(0, 40);
+  }
+  if (Array.isArray(value.terminationConditions)) {
+    config.terminationConditions = value.terminationConditions
+      .filter((line): line is string => typeof line === "string" && Boolean(line.trim()))
+      .map((line) => line.trim().slice(0, 200))
+      .slice(0, 10);
+  }
+  return config;
+}
+
+function useRreConfigDraft(board: Board, registry: RreRegistry) {
+  const storageKey = `rre-config-draft-${board.me}`;
+  const [draft, setDraftState] = useState<RreConfig>(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      return raw
+        ? rreConfigSanitise(JSON.parse(raw) as unknown, registry)
+        : structuredClone(registry.config.current);
+    } catch {
+      return structuredClone(registry.config.current);
+    }
+  });
+  const setDraft = (next: RreConfig) => {
+    setDraftState(next);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      /* Draft still applies for this visit if storage is unavailable. */
+    }
+  };
+  return [draft, setDraft] as const;
+}
+
+type RreConfigFieldDef = RreRegistry["config"]["fields"][number];
+
+function rreConfigValueText(field: RreConfigFieldDef, value: number): string {
+  const option = field.options?.find((o) => o.value === value);
+  return option ? `${value} ${option.label}` : `${value}`;
+}
+
+function rreConfigFieldTooltip(
+  field: RreConfigFieldDef,
+  registry: RreRegistry,
+  currentValue?: number,
+): string {
+  return `${field.label}. ${field.description} ${field.provenance} Range ${field.min}–${field.max} ${field.unit}. Canonical default ${rreConfigValueText(field, field.defaultValue)} (cosmos 51cd501 live; ace cbe9e25 reference).${currentValue !== undefined ? ` Current engine value ${rreConfigValueText(field, currentValue)}.` : ""} ${registry.config.provenance.naming}`;
+}
+
+function rreConfigDiffLines(
+  before: RreConfig,
+  after: RreConfig,
+  registry: RreRegistry,
+): string[] {
+  const lines: string[] = [];
+  for (const field of registry.config.fields) {
+    const a = (before as unknown as Record<string, number>)[field.id];
+    const b = (after as unknown as Record<string, number>)[field.id];
+    if (a !== b) {
+      lines.push(
+        `${field.label}: ${rreConfigValueText(field, a ?? field.defaultValue)} → ${rreConfigValueText(field, b ?? field.defaultValue)}`,
+      );
+    }
+  }
+  if (before.evaluator.adsId !== after.evaluator.adsId ||
+      before.evaluator.version !== after.evaluator.version) {
+    lines.push(`Evaluator: ${before.evaluator.adsId}/${before.evaluator.version} → ${after.evaluator.adsId}/${after.evaluator.version}`);
+  }
+  if (JSON.stringify(before.terminationConditions) !== JSON.stringify(after.terminationConditions)) {
+    lines.push(
+      `Termination conditions: ${before.terminationConditions.length ? before.terminationConditions.join("; ") : "none recorded"} → ${after.terminationConditions.length ? after.terminationConditions.join("; ") : "none recorded"}`,
+    );
+  }
+  return lines;
+}
+
+function RreConfigSummary({ config, registry }: {
+  config: RreConfig;
+  registry: RreRegistry;
+}) {
+  const unset = config.evaluator.adsId === "unset" || config.evaluator.version === "unset";
+  return (
+    <div>
+      <p className="flex flex-wrap gap-1.5" aria-label="Configuration values">
+        {registry.config.fields.map((field) => {
+          const value = (config as unknown as Record<string, number>)[field.id] ?? field.defaultValue;
+          return (
+            <span
+              key={field.id}
+              title={rreConfigFieldTooltip(field, registry, value)}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5 text-xs font-bold"
+            >
+              {field.symbol} {rreConfigValueText(field, value)}
+            </span>
+          );
+        })}
+        <span
+          title={`${registry.config.ambiguityModel.description} ${registry.config.provenance.cosmos} ${registry.config.provenance.ace}`}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5 text-xs font-bold"
+        >
+          ambiguity ≤{registry.config.ambiguityModel.convergenceThreshold} ·{" "}
+          {registry.config.ambiguityModel.shrinkPerOpenRound}×/open round · checkpoint
+          every {registry.config.ambiguityModel.checkpointEveryRounds} rounds · tokens
+          warn &gt;85% of {registry.config.ambiguityModel.tokenBudget.toLocaleString()}
+        </span>
+        <span
+          title={`${registry.config.evaluatorField.label}. ${registry.config.evaluatorField.description}`}
+          className="rounded-full border px-2 py-0.5 text-xs font-bold"
+          style={{
+            borderColor: unset ? "#d9a441" : "var(--border)",
+            color: unset ? "#d9a441" : "var(--text)",
+            background: "var(--surface-2)",
+          }}
+        >
+          evaluator {config.evaluator.adsId}/{config.evaluator.version}
+        </span>
+        <span
+          title={`${registry.config.terminationField.label}. ${registry.config.terminationField.description}`}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5 text-xs font-bold"
+        >
+          termination {config.terminationConditions.length
+            ? `${config.terminationConditions.length} recorded`
+            : "none recorded"}
+        </span>
+      </p>
+      {unset && (
+        <p className="mt-1.5 text-sm font-semibold text-[#d9a441]">
+          ⚠️ Evaluator unset/unset — gate and finish verdicts cannot be measured
+          against a recorded ADS until one is configured. No verdict will be invented.
+        </p>
+      )}
+      {config.terminationConditions.length > 0 && (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm text-[var(--dim)]">
+          {config.terminationConditions.map((condition) => (
+            <li key={condition}>{condition}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function RreConfigFields({ config, onChange, registry, current, idPrefix }: {
+  config: RreConfig;
+  onChange: (next: RreConfig) => void;
+  registry: RreRegistry;
+  current?: RreConfig;
+  idPrefix: string;
+}) {
+  const [terminationText, setTerminationText] = useState(
+    config.terminationConditions.join("\n"),
+  );
+  const unset = config.evaluator.adsId === "unset" || config.evaluator.version === "unset";
+  const halfUnset = (config.evaluator.adsId === "unset") !== (config.evaluator.version === "unset");
+  const setNumber = (id: string, value: number) => {
+    if (!Number.isFinite(value)) return;
+    onChange({ ...config, [id]: value } as RreConfig);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      {registry.config.fields.map((field) => {
+        const value = (config as unknown as Record<string, number>)[field.id] ?? field.defaultValue;
+        const currentValue = current
+          ? (current as unknown as Record<string, number>)[field.id]
+          : undefined;
+        const tooltip = rreConfigFieldTooltip(field, registry, currentValue);
+        /* U and M are enumerated source selectors (every value
+           named); depth's single named level (2 Standard) stays
+           an integer range with the name shown when selected. */
+        const enumerated = field.options !== null && field.options.length > 1;
+        return (
+          <div key={field.id} title={tooltip}>
+            <label
+              htmlFor={`${idPrefix}-${field.id}`}
+              className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold"
+            >
+              {field.label}
+              <span className="text-xs font-semibold text-[var(--dim)]">
+                canonical default {rreConfigValueText(field, field.defaultValue)}
+                {currentValue !== undefined
+                  ? ` · current ${rreConfigValueText(field, currentValue)}`
+                  : ""}
+                {value === field.defaultValue ? " · at default" : ""}
+              </span>
+              <span className="ml-auto text-base font-black">
+                {rreConfigValueText(field, value)}
+              </span>
+            </label>
+            {enumerated && field.options ? (
+              <select
+                id={`${idPrefix}-${field.id}`}
+                aria-label={field.label}
+                title={tooltip}
+                value={value}
+                onChange={(e) => setNumber(field.id, Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-sm font-bold"
+              >
+                {field.options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.value} — {option.label}
+                    {option.value === field.defaultValue ? " (canonical default)" : ""}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id={`${idPrefix}-${field.id}`}
+                  type="range"
+                  aria-label={field.label}
+                  min={field.min}
+                  max={field.max}
+                  step={field.step}
+                  value={value}
+                  onChange={(e) => setNumber(field.id, Number(e.target.value))}
+                  className="min-w-0 flex-1"
+                />
+                <input
+                  type="number"
+                  aria-label={`${field.label} value`}
+                  min={field.min}
+                  max={field.max}
+                  step={field.step}
+                  value={value}
+                  onChange={(e) => setNumber(field.id, Number(e.target.value))}
+                  className="w-20 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm font-bold"
+                />
+                <span className="text-xs font-semibold text-[var(--dim)]">
+                  {field.min}–{field.max} {field.unit}
+                </span>
+              </div>
+            )}
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">
+              {field.description}{" "}
+              <span title={`${registry.config.provenance.ace} ${registry.config.provenance.cosmos}`}>
+                {field.provenance}
+              </span>
+            </p>
+          </div>
+        );
+      })}
+
+      <div
+        title={`${registry.config.ambiguityModel.description} ${registry.config.provenance.cosmos} ${registry.config.provenance.ace}`}
+        className="rounded-xl bg-[var(--surface-2)] p-3"
+        aria-label="Ambiguity model (locked source constants)"
+      >
+        <p className="text-sm font-bold">
+          Ambiguity model — locked source constants, not dials
+        </p>
+        <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">
+          {registry.config.ambiguityModel.description} Dimensions:{" "}
+          {registry.config.ambiguityModel.dimensions.join(", ")}. Convergence
+          threshold {registry.config.ambiguityModel.convergenceThreshold} is
+          fixed in every config; the server refuses any other value by name.
+        </p>
+      </div>
+      <div title={`${registry.config.evaluatorField.label}. ${registry.config.evaluatorField.description}`}>
+        <p className="text-sm font-bold">
+          {registry.config.evaluatorField.label}
+          <span className="ml-2 text-xs font-semibold text-[var(--dim)]">
+            default {registry.config.evaluatorField.defaultLabel}
+            {current ? ` · current ${current.evaluator.adsId}/${current.evaluator.version}` : ""}
+          </span>
+        </p>
+        <div className="mt-1 grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
+          <input
+            {...FIELDS.createRreRun.config.evaluator.adsId}
+            aria-label="Evaluator ADS id (empty means unset)"
+            className={inputCls}
+            placeholder="ADS id — empty = unset"
+            value={config.evaluator.adsId === "unset" ? "" : config.evaluator.adsId}
+            onChange={(e) => onChange({
+              ...config,
+              evaluator: { ...config.evaluator, adsId: e.target.value.trim() || "unset" },
+            })}
+          />
+          <input
+            {...FIELDS.createRreRun.config.evaluator.version}
+            aria-label="Evaluator version (empty means unset)"
+            className={inputCls}
+            placeholder="Version — empty = unset"
+            value={config.evaluator.version === "unset" ? "" : config.evaluator.version}
+            onChange={(e) => onChange({
+              ...config,
+              evaluator: { ...config.evaluator, version: e.target.value.trim() || "unset" },
+            })}
+          />
+        </div>
+        <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">
+          {registry.config.evaluatorField.description}
+        </p>
+        {halfUnset && (
+          <p role="alert" className="mt-1 text-sm font-semibold text-[var(--danger)]">
+            Half-unset evaluator — record both an ADS id and a version, or leave
+            both empty for unset/unset. The server refuses a half-recorded evaluator.
+          </p>
+        )}
+        {unset && !halfUnset && (
+          <p className="mt-1 text-sm font-semibold text-[#d9a441]">
+            ⚠️ Evaluator unset/unset — gate/finish will warn and no verdict is invented.
+          </p>
+        )}
+      </div>
+
+      <div title={`${registry.config.terminationField.label}. ${registry.config.terminationField.description}`}>
+        <label htmlFor={`${idPrefix}-termination`} className="text-sm font-bold">
+          {registry.config.terminationField.label}
+          <span className="ml-2 text-xs font-semibold text-[var(--dim)]">
+            default {registry.config.terminationField.defaultLabel}
+            {current ? ` · current ${current.terminationConditions.length} recorded` : ""}
+          </span>
+        </label>
+        <textarea
+          id={`${idPrefix}-termination`}
+          aria-label="Termination conditions, one per line"
+          className={`${inputCls} mt-1`}
+          rows={3}
+          placeholder={"One condition per line — empty means none recorded, explicitly"}
+          value={terminationText}
+          onChange={(e) => {
+            setTerminationText(e.target.value);
+            onChange({
+              ...config,
+              terminationConditions: e.target.value
+                .split("\n")
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .slice(0, 10),
+            });
+          }}
+        />
+        <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">
+          {registry.config.terminationField.description}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function RreConfigPanel({ board, registry, onNote, invalidate, draft: providedDraft, setDraft: providedSetDraft, runChoice }: {
+  board: Board;
+  registry: RreRegistry;
+  onNote: (note: string) => void;
+  invalidate: () => void;
+  draft?: RreConfig;
+  setDraft?: (next: RreConfig) => void;
+  runChoice?: { useDraft: boolean; setUseDraft: (value: boolean) => void };
+}) {
+  const [internalDraft, setInternalDraft] = useRreConfigDraft(board, registry);
+  const draft = providedDraft ?? internalDraft;
+  const setDraft = (next: RreConfig) => {
+    setInternalDraft(next);
+    providedSetDraft?.(next);
+  };
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [rationale, setRationale] = useState("");
+  const [checkpoint, setCheckpoint] = useState(false);
+  const [respondRationale, setRespondRationale] = useState("");
+  const [error, setError] = useState("");
+  const [idemKey, setIdemKey] = useState(
+    () => `rre-config-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+  );
+  const [fieldsKey, setFieldsKey] = useState(0);
+
+  const configState = useQuery({
+    queryKey: ["rre-config"],
+    queryFn: () => api.getRreConfig({ historyLimit: 20 }),
+    refetchInterval: 20_000,
+  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rre-config"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-operations"] });
+    invalidate();
+  };
+  const propose = useMutation({
+    mutationFn: (args: {
+      operationId: string; idempotencyKey: string;
+      parameters: Record<string, unknown>; checkpointRef?: string;
+    }) => api.invokeRreOperation(args),
+    onSuccess: (result) => {
+      setError("");
+      setRationale("");
+      setCheckpoint(false);
+      setIdemKey(`rre-config-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That configuration proposal was refused."),
+  });
+  const respond = useMutation({
+    mutationFn: (args: { invocationId: string; decision: "accept" | "reject"; rationale?: string }) =>
+      api.respondRreInvocation(args),
+    onSuccess: (result) => {
+      setError("");
+      setRespondRationale("");
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That response was refused."),
+  });
+  const dispatch = useMutation({
+    mutationFn: (args: { operationId: string; idempotencyKey: string }) =>
+      api.invokeRreOperation(args),
+    onSuccess: (result) => {
+      setError("");
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That dispatch was refused."),
+  });
+
+  const data: RreConfigState | undefined = configState.data;
+  const current = data?.current ?? registry.config.current;
+  const source = data?.source ?? registry.config.source;
+  const diff = rreConfigDiffLines(current, draft, registry);
+  const checkpointRef =
+    `rre-config:${source === "history" ? `history-${data?.historyId ?? registry.config.historyId ?? "?"}` : "defaults"}:${data?.changedAt ?? "never-applied"}`;
+  const halfUnset =
+    (draft.evaluator.adsId === "unset") !== (draft.evaluator.version === "unset");
+
+  const resetDraft = (next: RreConfig) => {
+    setDraft(structuredClone(next));
+    setFieldsKey((key) => key + 1);
+    setError("");
+  };
+
+  const submitProposal = () => {
+    if (halfUnset) {
+      setError("Evaluator is half-unset — record both an ADS id and a version, or leave both empty for unset/unset.");
+      return;
+    }
+    if (diff.length === 0) {
+      setError("That configuration is already in force — edit a field before proposing.");
+      return;
+    }
+    if (!rationale.trim()) {
+      setError("A rationale is required — config history records why, not just what.");
+      return;
+    }
+    if (!checkpoint) {
+      setError("Checkpoint required — tick the checkpoint box; the server refuses a mutating configure without a checkpoint reference.");
+      return;
+    }
+    propose.mutate({
+      operationId: "rre.configure",
+      idempotencyKey: idemKey,
+      parameters: { config: draft, rationale: rationale.trim() },
+      checkpointRef,
+    });
+  };
+
+  return (
+    <section
+      aria-label="RRE engine configuration"
+      className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+    >
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-hand text-3xl font-bold text-[var(--accent)]">
+          🎛️ Engine configuration
+        </span>
+        <span className="text-xs font-bold text-[var(--dim)]">
+          {source === "default"
+            ? "canonical cosmos defaults in force — no change has ever applied"
+            : `history #${data?.historyId ?? registry.config.historyId ?? "?"} · applied by ${data?.changedBy ? NAME[data.changedBy] : ""}`}
+        </span>
+      </p>
+      <p
+        className="mt-1 text-sm leading-relaxed text-[var(--dim)]"
+        title={`${registry.config.provenance.naming} ${registry.config.provenance.ace} ${registry.config.provenance.cosmos} ${registry.config.provenance.open}`}
+      >
+        Current values, inline, corrected to source:{" "}
+        {registry.config.provenance.naming} Canonical defaults are cosmos
+        (live stack) — U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3,
+        depth=2 Standard; ace is reference only and every field tooltip
+        records the ace↔cosmos drift. Your draft is remembered on this
+        device. Shared config changes only through 🎛️ rre.configure: partner
+        acceptance + checkpoint + rationale, appended to history when the
+        result records completed.
+      </p>
+      <p
+        className="mt-1 text-xs leading-relaxed text-[var(--dim)]"
+        title={registry.config.provenance.open}
+      >
+        Provenance: {registry.config.provenance.ace}{" "}
+        {registry.config.provenance.cosmos} {registry.config.provenance.open}
+      </p>
+      <div className="mt-2">
+        <RreConfigSummary config={current} registry={registry} />
+      </div>
+      {configState.isError && (
+        <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
+          Couldn't load config history — {configState.error instanceof Error ? configState.error.message : "try again."}
+        </p>
+      )}
+
+      {runChoice && (
+        <label className="mt-3 flex items-start gap-2 text-sm leading-snug">
+          <input
+            type="checkbox"
+            aria-label="Snapshot the draft configuration for the next run"
+            className="mt-1 h-4 w-4 shrink-0"
+            checked={runChoice.useDraft}
+            onChange={(e) => runChoice.setUseDraft(e.target.checked)}
+          />
+          <span>
+            Snapshot my draft configuration for the next run instead of the
+            current engine config.{" "}
+            <span className="text-[var(--dim)]">
+              A run snapshot never changes shared engine config — only
+              rre.configure does that.
+              {diff.length > 0
+                ? ` Draft differs from current in ${diff.length} field${diff.length === 1 ? "" : "s"}.`
+                : " Draft currently matches the engine config."}
+            </span>
+          </span>
+        </label>
+      )}
+
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="mt-3 rounded-xl border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)]"
+      >
+        {open ? "Hide configuration editor" : "🎛️ Edit configuration — named controls, tooltips, history"}
+      </button>
+
+      {open && (
+        <div className="mt-3">
+          <RreConfigFields
+            key={fieldsKey}
+            config={draft}
+            onChange={setDraft}
+            registry={registry}
+            current={current}
+            idPrefix={`rre-config-${board.me}`}
+          />
+          <div className="mt-3 rounded-xl bg-[var(--surface-2)] p-3" aria-label="Draft difference from current configuration">
+            <p className="text-sm font-bold">
+              Draft vs current engine config
+            </p>
+            {diff.length === 0 ? (
+              <p className="mt-0.5 text-sm text-[var(--dim)]">
+                No difference — the draft matches the config in force.
+              </p>
+            ) : (
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-5 text-sm">
+                {diff.map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            )}
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              Draft remembered on this device for {NAME[board.me]}'s side.
+            </p>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => resetDraft(current)}
+              className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+            >
+              Reset draft to current
+            </button>
+            <button
+              type="button"
+              onClick={() => resetDraft(registry.config.defaults)}
+              className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+            >
+              Reset draft to canonical cosmos defaults
+            </button>
+          </div>
+          <div className="mt-3 flex flex-col gap-2">
+            <input
+              aria-label="Rationale for the configuration change (required)"
+              className={inputCls}
+              placeholder="Rationale — why this configuration? (required, recorded in history)"
+              value={rationale}
+              onChange={(e) => setRationale(e.target.value)}
+            />
+            <label className="flex items-start gap-2 text-sm leading-snug">
+              <input
+                type="checkbox"
+                aria-label="Checkpoint current configuration before mutation"
+                className="mt-1 h-4 w-4 shrink-0"
+                checked={checkpoint}
+                onChange={(e) => setCheckpoint(e.target.checked)}
+              />
+              <span>
+                Checkpoint before mutation — <code className="break-all text-xs">{checkpointRef}</code>
+                {!checkpoint && (
+                  <span className="block text-xs text-[var(--dim)]">
+                    Unchecked, the server refuses this mutating operation.
+                  </span>
+                )}
+              </span>
+            </label>
+            {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+            <button
+              type="button"
+              data-action="invokeRreOperation"
+              disabled={propose.isPending}
+              onClick={submitProposal}
+              className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+            >
+              {propose.isPending
+                ? "Proposing…"
+                : `🎛️ Propose configuration as ${NAME[board.me]} — awaits ${NAME[other(board.me)]}'s acceptance`}
+            </button>
+            <p className="text-xs leading-relaxed text-[var(--dim)]">
+              Acceptance alone changes nothing: after {NAME[other(board.me)]} accepts,
+              {" "}{NAME[board.me]} dispatches execution to their own Muse, and the
+              config appends to history only when that result records completed.
+              A stale base applies nothing. Runs already started keep their snapshot.
+            </p>
+          </div>
+
+          {data && data.pending.length > 0 && (
+            <section aria-label="Pending configuration proposals" className="mt-4">
+              <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+                Pending proposals
+              </p>
+              <ul className="mt-1.5 flex flex-col gap-2">
+                {data.pending.map((pending) => (
+                  <li key={pending.invocation.invocationId}
+                    className="rounded-xl border border-[#d9a441] p-3">
+                    <p className="text-sm font-bold">
+                      🎛️ Proposed by {NAME[pending.invocation.actor]} ·{" "}
+                      {RRE_STATUS_STYLE[pending.invocation.effectiveStatus].label}
+                    </p>
+                    {pending.diff.length > 0 ? (
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+                        {pending.diff.map((line) => <li key={line}>{line}</li>)}
+                      </ul>
+                    ) : (
+                      <p className="mt-1 text-sm text-[var(--dim)]">
+                        {pending.proposedConfig
+                          ? "Matches the current config now — applying it would change nothing."
+                          : "No config payload recorded (pre-Phase-1.5 proposal)."}
+                      </p>
+                    )}
+                    {pending.invocation.rationale && (
+                      <p className="mt-1 text-sm text-[var(--dim)]">
+                        Rationale: {pending.invocation.rationale}
+                      </p>
+                    )}
+                    {pending.invocation.status === "awaiting_partner" &&
+                      pending.invocation.actor !== board.me && (
+                      <div className="mt-2 flex flex-col gap-2">
+                        <input
+                          {...FIELDS.respondRreInvocation.rationale}
+                          aria-label="Rationale for your configuration response"
+                          className={inputCls}
+                          placeholder="Response rationale (required to reject)"
+                          value={respondRationale}
+                          onChange={(e) => setRespondRationale(e.target.value)}
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            data-action="respondRreInvocation"
+                            disabled={respond.isPending}
+                            onClick={() => respond.mutate({
+                              invocationId: pending.invocation.invocationId,
+                              decision: "accept",
+                              rationale: respondRationale.trim() || undefined,
+                            })}
+                            className="flex-1 rounded-xl bg-[var(--accent)] px-3 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+                          >
+                            Accept configuration
+                          </button>
+                          <button
+                            type="button"
+                            data-action="respondRreInvocation"
+                            disabled={respond.isPending || !respondRationale.trim()}
+                            onClick={() => respond.mutate({
+                              invocationId: pending.invocation.invocationId,
+                              decision: "reject",
+                              rationale: respondRationale.trim(),
+                            })}
+                            className="flex-1 rounded-xl border border-[var(--danger)] px-3 py-2 font-semibold text-[var(--danger)] disabled:opacity-85"
+                          >
+                            Reject with rationale
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {pending.invocation.status === "accepted" &&
+                      pending.invocation.actor === board.me && (
+                      <button
+                        type="button"
+                        data-action="invokeRreOperation"
+                        disabled={dispatch.isPending}
+                        onClick={() => dispatch.mutate({
+                          operationId: "rre.configure",
+                          idempotencyKey: pending.invocation.idempotencyKey,
+                        })}
+                        className="mt-2 w-full rounded-xl bg-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+                      >
+                        🎛️ Dispatch accepted configuration to {NAME[board.me]}'s Muse — applies on completed result
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section aria-label="Configuration history" className="mt-4">
+            <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+              Config history · append-only
+            </p>
+            {data && data.history.length === 0 && (
+              <p className="mt-1.5 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+                No applied changes yet — the canonical cosmos defaults are in
+                force (U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3,
+                depth=2 Standard; evaluator unset/unset). The first partner-accepted
+                configure lands here with its causal diff.
+              </p>
+            )}
+            <ul className="mt-1.5 flex flex-col gap-2">
+              {(data?.history ?? []).map((entry) => (
+                <li key={entry.id} className="rounded-xl border border-[var(--border)] p-3">
+                  <p className="text-sm font-bold">
+                    #{entry.id} · {NAME[entry.changedBy]} · {rreTime(entry.createdAt)} Brisbane
+                  </p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+                    {entry.diff.map((line) => <li key={line}>{line}</li>)}
+                  </ul>
+                  {entry.rationale && (
+                    <p className="mt-1 text-sm text-[var(--dim)]">Why: {entry.rationale}</p>
+                  )}
+                  <p className="mt-1 break-all text-xs text-[var(--dim)]">
+                    checkpoint <code>{entry.checkpointRef ?? "—"}</code>
+                    {entry.invocationId ? <> · invocation <code>{entry.invocationId}</code></> : null}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, onExpandInvocation }: {
+  board: Board;
+  registry: RreRegistry;
+  invalidate: () => void;
+  onNote: (note: string) => void;
+  renderInvocation: (inv: RreInvocation) => React.ReactNode;
+  onExpandInvocation: (invocationId: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const myAsker: RreParticipantId = board.me === "gang" ? "dayne" : "gem";
+  const myAgent: RreParticipantId = board.me;
+  const [title, setTitle] = useState("");
+  const [initPrompt, setInitPrompt] = useState("");
+  /* Selected mode: state 1 first time on Dayne's side (11, the
+     own-agent solo, on Gem's), then the last remembered selection
+     on this device, per side. */
+  const stateStorageKey = `rre-run-selected-state-${board.me}`;
+  const [selectedState, setSelectedState] = useState<number>(() => {
+    const fallback = board.me === "gang" ? 1 : 11;
+    try {
+      const remembered = Number(window.localStorage.getItem(stateStorageKey));
+      const valid = registry.duoDuo.states.some(
+        (s) => s.n === remembered && s.asker === myAsker,
+      );
+      return valid ? remembered : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const [idemKey, setIdemKey] = useState(() => `rre-run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  const [error, setError] = useState("");
+  const [expandedRun, setExpandedRun] = useState<string | null>(null);
+  const [matrixOpen, setMatrixOpen] = useState(false);
+  const [stateTooltip, setStateTooltip] = useState<RreDuoState | null>(null);
+  const [configDraft, setConfigDraft] = useRreConfigDraft(board, registry);
+  const useDraftStorageKey = `rre-config-use-draft-${board.me}`;
+  const [useDraftConfig, setUseDraftConfigState] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(useDraftStorageKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setUseDraftConfig = (value: boolean) => {
+    setUseDraftConfigState(value);
+    try {
+      window.localStorage.setItem(useDraftStorageKey, value ? "1" : "0");
+    } catch {
+      /* Choice still applies for this visit. */
+    }
+  };
+  const pressTimer = useRef<number | null>(null);
+  const suppressClick = useRef(false);
+  const selectState = (n: number) => {
+    setSelectedState(n);
+    setError("");
+    try {
+      window.localStorage.setItem(stateStorageKey, String(n));
+    } catch {
+      /* Selection still applies for this visit if storage is unavailable. */
+    }
+  };
+
+  const runs = useQuery({
+    queryKey: ["rre-runs"],
+    queryFn: () => api.listRreRuns({ limit: 50 }),
+    refetchInterval: 10_000,
+  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rre-runs"] });
+    invalidate();
+  };
+  const create = useMutation({
+    mutationFn: (args: {
+      initPrompt: string; title?: string; stateNumber: number;
+      idempotencyKey: string; config?: RreConfig;
+    }) => api.createRreRun(args),
+    onSuccess: (result) => {
+      setError("");
+      setTitle("");
+      setInitPrompt("");
+      setIdemKey(`rre-run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+      onNote(result.note);
+      setExpandedRun(result.run.runId);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That run was refused."),
+  });
+
+  const allRuns = runs.data?.runs ?? [];
+  const liveRuns = allRuns.filter((run) => run.effectiveStatus !== "completed" && run.effectiveStatus !== "failed");
+  const historyRuns = allRuns.filter((run) => run.effectiveStatus === "completed" || run.effectiveStatus === "failed");
+  const attentionRuns = liveRuns.filter((run) => run.effectiveStatus === "stalled" || run.effectiveStatus === "unresolved");
+  const chosen = registry.duoDuo.states.find((s) => s.n === selectedState);
+  const participant = (id: RreParticipantId) =>
+    registry.duoDuo.participants.find((p) => p.id === id);
+
+  const submitCreate = () => {
+    if (chosen && !chosen.live) {
+      setError(`${rreStateName(chosen, registry)} is a Phase 3 wrap — not yet live, so it can be inspected but not started. Pick a live mode to start a run.`);
+      return;
+    }
+    if (!initPrompt.trim()) {
+      setError("An initialization prompt is required — the run answers it, and reruns replay it.");
+      return;
+    }
+    if (useDraftConfig &&
+        (configDraft.evaluator.adsId === "unset") !== (configDraft.evaluator.version === "unset")) {
+      setError("Draft evaluator is half-unset — record both an ADS id and a version in the configuration editor, or leave both empty for unset/unset.");
+      return;
+    }
+    create.mutate({
+      initPrompt: initPrompt.trim(),
+      title: title.trim() || undefined,
+      stateNumber: selectedState,
+      idempotencyKey: idemKey,
+      config: useDraftConfig ? configDraft : undefined,
+    });
+  };
+
+  const runCard = (run: RreRun) => {
+    const expanded = expandedRun === run.runId;
+    const style = RRE_RUN_STATUS_STYLE[run.effectiveStatus];
+    return (
+      <li key={run.runId} className="rounded-2xl border bg-[var(--surface)] p-3.5"
+        style={{ borderColor: expanded ? "var(--accent)" : "var(--border)", borderWidth: expanded ? 2 : 1 }}>
+        <button
+          type="button" aria-expanded={expanded}
+          aria-label={`Run ${run.symbolic} ${run.label}, ${style.label}${run.title ? `, ${run.title}` : ""} — ${expanded ? "collapse" : "expand"}`}
+          onClick={() => setExpandedRun(expanded ? null : run.runId)}
+          className="block w-full text-left"
+        >
+          <span className="flex items-start gap-3">
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-2">
+                <RreLight color={style.color}
+                  pulse={run.effectiveStatus === "dispatched"}
+                  label={`Status ${style.label}`} />
+                <span className="font-bold">{run.title || run.label}</span>
+                <span className="rounded-full border px-2 py-0.5 text-[11px] font-bold"
+                  style={{ borderColor: style.color, color: style.color }}>
+                  {style.label}
+                </span>
+                {run.parentRunId && (
+                  <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+                    {run.promptEdited ? "🍴 fork" : "🔁 rerun"}
+                  </span>
+                )}
+                <span className="ml-auto text-xs text-[var(--dim)]">
+                  {rreElapsed(run.elapsedMs)} · {rreTime(run.createdAt)}
+                </span>
+              </span>
+              <span className="mt-1.5 block">
+                <RreAnswerDiagram run={run} registry={registry} />
+              </span>
+              <span className="mt-1 block truncate text-sm text-[var(--dim)]">{run.initPrompt}</span>
+              {run.awaitingWho && run.effectiveStatus !== "completed" && run.effectiveStatus !== "failed" && (
+                <span className="mt-1 block text-xs font-semibold" style={{ color: style.color }}>
+                  Awaiting {run.awaitingWho}
+                </span>
+              )}
+              <span className="mt-2 flex items-center gap-2">
+                {run.progress.perAnswerer.map((answerer) => (
+                  <span key={answerer.side} className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--dim)]">
+                    <RreLight
+                      color={answerer.lastStatus ? RRE_STATUS_STYLE[answerer.lastStatus].color : "var(--dim)"}
+                      pulse={answerer.lastStatus === "executing"}
+                      label={`${answerer.name} ${answerer.completed}/${answerer.invoked} ops completed`} />
+                    {answerer.side === "gang" ? "🦑" : "🐙"} {answerer.completed}/{answerer.invoked}
+                  </span>
+                ))}
+                {run.progress.gates.length > 0 && (
+                  <span className="text-xs font-semibold text-[var(--dim)]">
+                    🚦 {run.progress.gates.length} gate/lock{run.progress.gates.length === 1 ? "" : "s"}
+                  </span>
+                )}
+              </span>
+              <span className="mt-2 block"><RreStageBar run={run} /></span>
+            </span>
+            <RreDial completed={run.progress.opsCompleted} total={run.progress.opsTotal} />
+          </span>
+        </button>
+        {expanded && (
+          <RreRunDetailView
+            runId={run.runId}
+            board={board}
+            registry={registry}
+            invalidate={refresh}
+            onNote={onNote}
+            renderInvocation={renderInvocation}
+            onExpandInvocation={onExpandInvocation}
+            onOpenRun={(runId) => setExpandedRun(runId)}
+          />
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <div className="mt-4">
+      {/* Summary strip */}
+      <section aria-label="Run summary" className="grid grid-cols-4 gap-1.5">
+        {([
+          ["live", liveRuns.length, "var(--accent)"],
+          ["stalled/unresolved", attentionRuns.length, "#e07b39"],
+          ["completed", historyRuns.filter((r) => r.effectiveStatus === "completed").length, "#2fbf71"],
+          ["failed", historyRuns.filter((r) => r.effectiveStatus === "failed").length, "var(--danger)"],
+        ] as Array<[string, number, string]>).map(([label, count, color]) => (
+          <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-center">
+            <p className="flex items-center justify-center gap-1.5 text-lg font-black leading-none">
+              <RreLight color={color} pulse={label === "live" && count > 0} label={label} />{count}
+            </p>
+            <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</p>
+          </div>
+        ))}
+      </section>
+      <p className="mt-1.5 text-xs text-[var(--dim)]">
+        Live status is polling-based (~10s
+        {runs.data ? ` · server ${new Date(runs.data.serverNow).toLocaleTimeString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit", second: "2-digit" })} Brisbane` : ""})
+        — honest states derived from the log, never invented motion, never auto-retried.
+      </p>
+
+      <RreConfigPanel
+        board={board}
+        registry={registry}
+        onNote={onNote}
+        invalidate={refresh}
+        draft={configDraft}
+        setDraft={setConfigDraft}
+        runChoice={{ useDraft: useDraftConfig, setUseDraft: setUseDraftConfig }}
+      />
+
+      {/* Start a run */}
+      <section aria-label="Start an RRE run" className="mt-4 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+        <h3 className="font-hand text-3xl font-bold text-[var(--accent)]">🧪 Start a run</h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+          You ask as <strong>{participant(myAsker)?.emoji} {participant(myAsker)?.name}</strong> on
+          the page; {participant(myAgent)?.name} asks via the <code>createRreRun</code> action.
+          Humans ask, agents answer. Pick a mode by name — its full detail shows
+          underneath the six modes, long-press any mode for the same detail as a
+          tooltip, and your last pick is remembered on this device.
+        </p>
+        <div className="mt-3 flex flex-col gap-2">
+          <input
+            {...FIELDS.createRreRun.title}
+            aria-label="Run title (optional)"
+            className={inputCls}
+            placeholder="Title (optional)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <textarea
+            {...FIELDS.createRreRun.initPrompt}
+            aria-label="Initialization prompt"
+            className={inputCls}
+            rows={3}
+            placeholder="Initialization prompt — the objective/question this run refines. Reruns replay it verbatim or fork it edited."
+            value={initPrompt}
+            onChange={(e) => setInitPrompt(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-1.5 min-[560px]:grid-cols-3" role="group" aria-label="Mode">
+            {registry.duoDuo.states
+              .filter((s) => s.asker === myAsker)
+              .map((s) => (
+                <button
+                  key={s.n}
+                  type="button"
+                  aria-pressed={selectedState === s.n}
+                  aria-describedby="rre-selected-mode-detail"
+                  aria-label={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, symbolic ${s.symbolic}, state ${s.n}${s.live ? ", live" : ", Phase 3, not yet live"}. Long-press for full detail.`}
+                  title={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)} (${s.symbolic}, state #${s.n}). ${rreStateDescription(s, registry)} ${s.live ? "Phase 1 · live." : "Phase 3 · not yet live."} Long-press for the full tooltip.`}
+                  onPointerDown={() => {
+                    suppressClick.current = false;
+                    pressTimer.current = window.setTimeout(() => {
+                      suppressClick.current = true;
+                      setStateTooltip(s);
+                    }, 550);
+                  }}
+                  onPointerUp={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
+                  onPointerLeave={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (suppressClick.current) { suppressClick.current = false; return; }
+                    selectState(s.n);
+                  }}
+                  className="rounded-xl border px-2.5 py-2.5 text-sm font-bold"
+                  style={{
+                    borderColor: selectedState === s.n ? "var(--accent)" : "var(--border)",
+                    borderWidth: selectedState === s.n ? 2 : 1,
+                    borderStyle: s.live ? "solid" : "dashed",
+                    background: selectedState === s.n ? "var(--surface-2)" : "var(--surface)",
+                    color: s.live || selectedState === s.n ? "var(--text)" : "var(--dim)",
+                    opacity: s.live || selectedState === s.n ? 1 : 0.75,
+                  }}
+                >
+                  {rreStateName(s, registry)}
+                </button>
+              ))}
+          </div>
+          {chosen && (
+            <section
+              id="rre-selected-mode-detail"
+              aria-live="polite"
+              aria-label={`Selected mode: ${rreStateName(chosen, registry)}`}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5"
+            >
+              <RreStateDetail state={chosen} registry={registry} me={board.me} />
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                Remembered on this device — next visit starts on this mode.
+              </p>
+            </section>
+          )}
+          <button
+            type="button"
+            aria-expanded={matrixOpen}
+            onClick={() => setMatrixOpen(!matrixOpen)}
+            className="self-start text-sm font-bold text-[var(--accent)] underline decoration-dotted underline-offset-2"
+          >
+            {matrixOpen ? "Hide" : "Show"} the full Duo-Duo matrix (20 states)
+          </button>
+          {matrixOpen && (
+            <div className="rounded-xl border border-[var(--border)] p-3" aria-label="Duo-Duo matrix, all 20 states">
+              {(["dayne", "gang", "gem", "nyx"] as RreParticipantId[]).map((askerId) => (
+                <div key={askerId} className="mt-2 flex flex-wrap items-center gap-1.5 first:mt-0">
+                  <span className="w-24 shrink-0 text-xs font-black">
+                    {participant(askerId)?.emoji} {participant(askerId)?.name}
+                    <span className="text-[var(--dim)]"> {participant(askerId)?.symbol}&gt;</span>
+                  </span>
+                  {registry.duoDuo.states.filter((s) => s.asker === askerId).map((s) => (
+                    <button
+                      key={s.n}
+                      type="button"
+                      aria-label={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, symbolic ${s.symbolic}, state ${s.n}${s.live ? ", live Phase 1" : ", wrap Phase 3 not yet live"} — detail`}
+                      title={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)} (${s.symbolic}, state #${s.n}). ${rreStateDescription(s, registry)}`}
+                      onClick={() => setStateTooltip(s)}
+                      className="rounded-lg border px-2 py-1 text-xs font-bold"
+                      style={{
+                        borderColor: s.live ? "var(--accent)" : "var(--border)",
+                        borderStyle: s.live ? "solid" : "dashed",
+                        color: s.live ? "var(--text)" : "var(--dim)",
+                      }}
+                    >
+                      {s.symbolic.split("> ")[1]}
+                      <span className="ml-1 text-[9px] text-[var(--dim)]">#{s.n}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+              <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+                {registry.duoDuo.note} Tap a state for detail; long-press works too.
+              </p>
+            </div>
+          )}
+          {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+          <button
+            type="button"
+            data-action="createRreRun"
+            disabled={create.isPending || !chosen?.live}
+            onClick={submitCreate}
+            className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+          >
+            {create.isPending
+              ? "Starting…"
+              : chosen && !chosen.live
+                ? `⏳ ${rreStateName(chosen, registry)} — Phase 3, not yet live`
+                : `🧪 Start run — ${chosen ? rreStateName(chosen, registry) : ""} · queues for ${chosen ? chosen.answerers.map((side) => NAME[side]).join(" + ") : ""}`}
+          </button>
+        </div>
+      </section>
+
+      {/* Live runs */}
+      <h3 className="font-hand mt-6 text-3xl font-bold text-[var(--accent)]">
+        Live runs {liveRuns.length > 0 && `(${liveRuns.length})`}
+      </h3>
+      {runs.isPending && <p className="mt-2 text-sm text-[var(--dim)]">Loading runs…</p>}
+      {runs.isError && (
+        <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
+          Couldn't load runs — {runs.error instanceof Error ? runs.error.message : "try again."}
+        </p>
+      )}
+      {runs.data && liveRuns.length === 0 && (
+        <p className="mt-2 rounded-2xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--dim)]">
+          No live runs. Start one above — solo, direct peer, or co-answer — or rerun a
+          past initialization prompt from history.
+        </p>
+      )}
+      <ul className="mt-2 flex flex-col gap-2" aria-label="Live RRE runs">
+        {liveRuns.map(runCard)}
+      </ul>
+
+      {/* History */}
+      <h3 className="font-hand mt-6 flex items-center gap-2 text-3xl font-bold text-[var(--accent)]">
+        <History size={22} /> History {historyRuns.length > 0 && `(${historyRuns.length})`}
+      </h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Completed and failed runs, causal history intact. Rerun any initialization
+        prompt verbatim, or fork it edited — lineage and diff stay visible.
+      </p>
+      {runs.data && historyRuns.length === 0 && (
+        <p className="mt-2 rounded-2xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--dim)]">
+          No finished runs yet. A run lands here when its 🏁 finish records, or when
+          it's closed with a reason.
+        </p>
+      )}
+      <ul className="mt-2 flex flex-col gap-2" aria-label="Past RRE runs">
+        {historyRuns.map(runCard)}
+      </ul>
+      {runs.data?.hasMore && (
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          Showing the newest {allRuns.length} of {runs.data.total} runs.
+        </p>
+      )}
+
+      {/* Mode tooltip (long-press a mode, or tap a matrix state):
+          the same comprehensive detail as the inline display. */}
+      {stateTooltip && (
+        <div
+          role="dialog"
+          aria-label={`${rreStateName(stateTooltip, registry)} detail`}
+          className="panel-in fixed inset-x-3 bottom-safe-offset-28 z-50 mx-auto max-h-[72dvh] max-w-2xl overflow-y-auto rounded-3xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4 shadow-2xl"
+        >
+          <p className="flex items-baseline gap-2">
+            <span className="text-xs font-black uppercase tracking-wide text-[var(--dim)]">Mode detail</span>
+            <button
+              type="button"
+              aria-label="Close mode tooltip"
+              onClick={() => setStateTooltip(null)}
+              className="ml-auto rounded-full border border-[var(--border)] p-1.5 text-[var(--dim)]"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </p>
+          <div className="mt-1">
+            <RreStateDetail state={stateTooltip} registry={registry} me={board.me} />
+          </div>
+          {stateTooltip.asker === myAsker ? (
+            <button
+              type="button"
+              onClick={() => { selectState(stateTooltip.n); setStateTooltip(null); }}
+              className="mt-3 w-full rounded-xl bg-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--on-accent)]"
+            >
+              {stateTooltip.live
+                ? `Select ${rreStateName(stateTooltip, registry)} for the next run`
+                : `Select ${rreStateName(stateTooltip, registry)} to inspect it`}
+            </button>
+          ) : (
+            <p className="mt-3 text-sm text-[var(--dim)]">
+              {stateTooltip.live
+                ? `Live — asked by ${participant(stateTooltip.asker)?.name}${participant(stateTooltip.asker)?.kind === "agent" ? " via the createRreRun action" : " from their side of the Space"}.`
+                : "Represented in the data model and refused by name if invoked — wraps ship in Phase 3."}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function rreTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-AU", {
+    timeZone: "Australia/Brisbane", day: "numeric", month: "short",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+
+function RreInvocationCard({ inv, board, expanded, onToggle, respondRationale, onRespondRationale, error, onRespond, respondPending, onDispatch, invokePending }: {
+  inv: RreInvocation;
+  board: Board;
+  expanded: boolean;
+  onToggle: () => void;
+  respondRationale: string;
+  onRespondRationale: (value: string) => void;
+  error: string;
+  onRespond: (inv: RreInvocation, decision: "accept" | "reject") => void;
+  respondPending: boolean;
+  onDispatch: (inv: RreInvocation) => void;
+  invokePending: boolean;
+}) {
+  const canRespond = inv.status === "awaiting_partner" && inv.actor !== board.me;
+  const canDispatch =
+    (inv.status === "accepted" || inv.status === "failed") && inv.actor === board.me;
+  return (
+    <li id={`rre-inv-${inv.invocationId}`} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-label={`${inv.emoji} ${inv.operationId} by ${NAME[inv.actor]}, ${RRE_STATUS_STYLE[inv.effectiveStatus].label} — ${expanded ? "collapse" : "expand"}`}
+        onClick={onToggle}
+        className="block w-full text-left"
+      >
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span aria-hidden="true" className="text-[20px] leading-none">{inv.emoji}</span>
+          <span className="font-bold">{inv.operationId}</span>
+          <span
+            className="rounded-full border px-2 py-0.5 text-[11px] font-bold"
+            style={{ borderColor: RRE_STATUS_STYLE[inv.effectiveStatus].color, color: RRE_STATUS_STYLE[inv.effectiveStatus].color }}
+          >
+            {RRE_STATUS_STYLE[inv.effectiveStatus].label}
+          </span>
+          {inv.acceptanceMode === "solo" && (
+            <span className="rounded-full border border-[#d9a441] px-2 py-0.5 text-[11px] font-bold text-[#d9a441]">
+              solo-labelled
+            </span>
+          )}
+          {inv.runId && (
+            <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+              in run
+            </span>
+          )}
+          <span className="ml-auto text-xs text-[var(--dim)]">
+            {NAME[inv.actor]} · {rreTime(inv.createdAt)}
+          </span>
+        </span>
+        {inv.rationale && (
+          <span className="mt-1 block text-sm text-[var(--dim)]">Rationale: {inv.rationale}</span>
+        )}
+      </button>
+      {expanded && (
+        <div className="mt-2 border-t border-[var(--border)] pt-2 text-sm leading-relaxed">
+          <p className="break-all text-xs text-[var(--dim)]">
+            invocation <code>{inv.invocationId}</code> · session <code>{inv.sessionId}</code> ·
+            input hash <code>{inv.inputHash}</code> · evaluator {inv.evaluatorRef.adsId}/{inv.evaluatorRef.version}
+            {inv.checkpointRef ? <> · checkpoint <code>{inv.checkpointRef}</code></> : " · no checkpoint (non-mutating)"}
+          </p>
+          <p className="mt-1 text-xs text-[var(--dim)]">{inv.contextSnapshot}</p>
+          <p className="mt-1 text-xs font-semibold">
+            Acceptance: {inv.acceptanceMode === "partner"
+              ? "partner acceptance (actor ≠ acceptor)"
+              : inv.acceptanceMode === "solo"
+                ? "solo-labelled — executed without partner acceptance, no duo Resonance, supersedeable"
+                : "none required by definition"}
+          </p>
+          {Object.keys(inv.parameters).length > 0 && (
+            <p className="mt-1 break-words text-xs">
+              Parameters: <code>{JSON.stringify(inv.parameters)}</code>
+            </p>
+          )}
+          {inv.partnerResponseBy && (
+            <p className="mt-1">
+              Partner response by {NAME[inv.partnerResponseBy]}
+              {inv.partnerResponseRationale ? `: ${inv.partnerResponseRationale}` : ""}
+            </p>
+          )}
+          {inv.resultText && (
+            <p className="mt-1 whitespace-pre-wrap">
+              <span className="font-bold">Result: </span>{inv.resultText}
+            </p>
+          )}
+          {inv.validationOutcome && (
+            <p className="mt-1 font-semibold">Validation outcome: {inv.validationOutcome}</p>
+          )}
+          {inv.evidenceRefs.length > 0 && (
+            <p className="mt-1 break-words text-xs text-[var(--dim)]">
+              Evidence: {inv.evidenceRefs.join(" · ")}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-[var(--dim)]">Resonance delta: 0 (invocations earn nothing by themselves).</p>
+        </div>
+      )}
+      {canRespond && (
+        <div className="mt-2.5 flex flex-col gap-2 border-t border-[var(--border)] pt-2.5">
+          <input
+            {...FIELDS.respondRreInvocation.rationale}
+            aria-label={`Rationale for responding to ${inv.operationId}`}
+            className={inputCls}
+            placeholder="Rationale (required to reject; required by this operation)"
+            value={respondRationale}
+            onChange={(e) => onRespondRationale(e.target.value)}
+          />
+          {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              data-action="respondRreInvocation"
+              disabled={respondPending}
+              onClick={() => onRespond(inv, "accept")}
+              className="flex-1 rounded-xl bg-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+            >
+              Accept as {NAME[board.me]}
+            </button>
+            <button
+              type="button"
+              data-action="respondRreInvocation"
+              disabled={respondPending}
+              onClick={() => onRespond(inv, "reject")}
+              className="flex-1 rounded-xl border border-[var(--danger)] px-3 py-2.5 font-semibold text-[var(--danger)] disabled:opacity-85"
+            >
+              Reject as {NAME[board.me]}
+            </button>
+          </div>
+        </div>
+      )}
+      {canDispatch && (
+        <button
+          type="button"
+          data-action="invokeRreOperation"
+          disabled={invokePending}
+          onClick={() => onDispatch(inv)}
+          className="mt-2.5 w-full rounded-xl bg-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+        >
+          {inv.status === "accepted"
+            ? `Dispatch ${inv.operationId} to my Muse`
+            : `Retry dispatch of ${inv.operationId} to my Muse`}
+        </button>
+      )}
+      {inv.status === "awaiting_partner" && inv.actor === board.me && (
+        <p className="mt-2 text-sm font-semibold text-[#d9a441]">
+          Awaiting {NAME[other(board.me)]} — nothing executed, {NAME[other(board.me)]} has not acted yet.
+        </p>
+      )}
+    </li>
+  );
+}
+
+function RrePanel({ board, invalidate, onNote }: {
+  board: Board;
+  invalidate: () => void;
+  onNote: (note: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<"runs" | "operations" | "log">("runs");
+  const [stageId, setStageId] = useState("ideation");
+  const [selectedId, setSelectedId] = useState<string>("rre.ideate");
+  const [search, setSearch] = useState("");
+  const [note, setNote] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [checkpoint, setCheckpoint] = useState(false);
+  const [idemKey, setIdemKey] = useState(() => `rre-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  const [error, setError] = useState("");
+  const [tooltipId, setTooltipId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [expandedInvocation, setExpandedInvocation] = useState<string | null>(null);
+  const [respondRationale, setRespondRationale] = useState("");
+  const pressTimer = useRef<number | null>(null);
+  const suppressClick = useRef(false);
+  const detailRef = useRef<HTMLElement | null>(null);
+
+  const registry = useQuery({
+    queryKey: ["rre-operations"],
+    queryFn: () => api.listRreOperations({}),
+  });
+  const invocations = useQuery({
+    queryKey: ["rre-invocations", statusFilter],
+    queryFn: () => api.listRreInvocations({
+      limit: 30,
+      status: statusFilter
+        ? (statusFilter as RreInvocation["status"])
+        : undefined,
+    }),
+    refetchInterval: 20_000,
+  });
+  const refreshInvocations = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rre-invocations"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-runs"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-run"] });
+    invalidate();
+  };
+  const invoke = useMutation({
+    mutationFn: (args: {
+      operationId: string;
+      idempotencyKey: string;
+      parameters?: Record<string, unknown>;
+      checkpointRef?: string;
+      runId?: string;
+    }) => api.invokeRreOperation(args),
+    onSuccess: (result) => {
+      setError("");
+      onNote(result.note);
+      refreshInvocations();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That invocation was refused."),
+  });
+  const respond = useMutation({
+    mutationFn: (args: { invocationId: string; decision: "accept" | "reject"; rationale?: string }) =>
+      api.respondRreInvocation(args),
+    onSuccess: (result) => {
+      setError("");
+      setRespondRationale("");
+      onNote(result.note);
+      refreshInvocations();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That response was refused."),
+  });
+
+  const operations = registry.data?.operations ?? [];
+  const byId = new Map(operations.map((op) => [op.id, op]));
+  const selected = byId.get(selectedId) ?? operations[0];
+  const stage = registry.data?.stages.find((s) => s.id === stageId) ?? registry.data?.stages[0];
+  const stageOps = (stage?.operationIds ?? [])
+    .map((id) => byId.get(id))
+    .filter((op): op is RreOperation => Boolean(op));
+  const query = search.trim().toLowerCase();
+  const searchMatches = query
+    ? operations.filter((op) =>
+        op.id.includes(query) || op.name.includes(query) ||
+        op.emoji.includes(search.trim()) || op.summary.toLowerCase().includes(query))
+    : [];
+  const checkpointRef =
+    `board:turn-${board.turn}:${board.turnSince}:pieces-${board.pieces.length}:decisions-${board.decisions.length}`;
+  const myInvocations = invocations.data?.invocations ?? [];
+  const selectedInvocations = selected
+    ? myInvocations.filter((inv) => inv.operationId === selected.id).slice(0, 3)
+    : [];
+
+  const selectOp = (op: RreOperation, scroll = false) => {
+    setSelectedId(op.id);
+    setError("");
+    if (scroll) {
+      window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    }
+  };
+  const pressProps = (op: RreOperation) => ({
+    onPointerDown: () => {
+      suppressClick.current = false;
+      pressTimer.current = window.setTimeout(() => {
+        suppressClick.current = true;
+        setTooltipId(op.id);
+      }, 550);
+    },
+    onPointerUp: () => {
+      if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    },
+    onPointerLeave: () => {
+      if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    },
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  });
+  const opButton = (op: RreOperation, primary: boolean) => (
+    <button
+      key={op.id}
+      type="button"
+      aria-label={`${op.emoji} ${op.id} — ${op.summary} Tap for detail, long-press for policy tooltip.`}
+      aria-pressed={selected?.id === op.id}
+      {...pressProps(op)}
+      onClick={() => {
+        if (suppressClick.current) { suppressClick.current = false; return; }
+        selectOp(op);
+      }}
+      className={
+        primary
+          ? "flex min-w-0 flex-col items-center gap-0.5 rounded-2xl border-2 px-1 py-2.5"
+          : "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left"
+      }
+      style={{
+        borderColor: selected?.id === op.id ? "var(--accent)" : "var(--border)",
+        background: selected?.id === op.id ? "var(--surface-2)" : "var(--surface)",
+      }}
+    >
+      <span aria-hidden="true" className={primary ? "text-[26px] leading-none" : "text-[22px] leading-none"}>
+        {op.emoji}
+      </span>
+      {primary ? (
+        <span className="w-full truncate text-center text-[10px] font-bold leading-tight">
+          {op.name}
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-bold leading-tight">
+            {op.id}
+            {op.policy.requiresPartnerAcceptance && (
+              <span className="ml-1.5 rounded-full border border-[#d9a441] px-1.5 py-px text-[10px] font-bold text-[#d9a441]">
+                partner
+              </span>
+            )}
+            {op.policy.mutatesState && (
+              <span className="ml-1.5 rounded-full border border-[var(--border)] px-1.5 py-px text-[10px] font-bold text-[var(--dim)]">
+                checkpoint
+              </span>
+            )}
+          </span>
+          <span className="block truncate text-xs text-[var(--dim)]">{op.summary}</span>
+        </span>
+      )}
+    </button>
+  );
+
+  const submitInvoke = () => {
+    if (!selected) return;
+    if (selected.id === "rre.configure") {
+      setError("Use the 🎛️ Engine configuration panel below — a configure proposal needs the full named config, rationale and checkpoint, not a free-text note.");
+      return;
+    }
+    if (selected.policy.rationaleRequired && !rationale.trim()) {
+      setError(`${selected.emoji} ${selected.id} requires a rationale — governance never runs without one.`);
+      return;
+    }
+    const parameters: Record<string, unknown> = {};
+    if (note.trim()) parameters.note = note.trim();
+    if (rationale.trim()) parameters.rationale = rationale.trim();
+    invoke.mutate({
+      operationId: selected.id,
+      idempotencyKey: idemKey,
+      parameters,
+      checkpointRef: selected.policy.mutatesState && checkpoint ? checkpointRef : undefined,
+    });
+  };
+
+  const tooltipOp = tooltipId ? byId.get(tooltipId) : undefined;
+
+  return (
+    <div>
+      <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
+        <Layers size={26} /> RRE · Duo Refinement
+      </h2>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+        Runs under the Duo-Duo matrix (Dayne+Gang A+1 · Gem+Nyx B+2), core 13
+        operations, append-only log. Emoji is the alias, <code>rre.*</code> is the
+        operation, policy is owned by the registry definition — nobody can assert
+        partner acceptance or Resonance eligibility on a call. Dispatch goes to
+        your own Muse only; partner operations wait honestly. Runs and
+        invocations earn zero Resonance.
+      </p>
+
+      <div className="mt-4 flex gap-1.5" role="group" aria-label="RRE section">
+        {([
+          ["runs", "🧪 Runs"],
+          ["operations", "💡 Operations"],
+          ["log", "📜 Invocation log"],
+        ] as Array<["runs" | "operations" | "log", string]>).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={tab === id}
+            onClick={() => setTab(id)}
+            className="flex-1 rounded-xl border px-2 py-2 text-sm font-bold"
+            style={{
+              borderColor: tab === id ? "var(--accent)" : "var(--border)",
+              background: tab === id ? "var(--surface-2)" : "var(--surface)",
+              color: tab === id ? "var(--text)" : "var(--dim)",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {registry.isPending && (
+        <p className="mt-4 text-sm text-[var(--dim)]">Loading the RRE registry…</p>
+      )}
+      {registry.isError && (
+        <p role="alert" className="mt-4 text-sm text-[var(--danger)]">
+          Couldn't load the RRE registry — {registry.error instanceof Error ? registry.error.message : "try again."}
+        </p>
+      )}
+
+      {tab === "runs" && registry.data && (
+        <RreRunsPanel
+          board={board}
+          registry={registry.data}
+          invalidate={refreshInvocations}
+          onNote={onNote}
+          renderInvocation={(inv) => (
+            <RreInvocationCard
+              key={inv.invocationId}
+              inv={inv}
+              board={board}
+              expanded={expandedInvocation === inv.invocationId}
+              onToggle={() => setExpandedInvocation(expandedInvocation === inv.invocationId ? null : inv.invocationId)}
+              respondRationale={respondRationale}
+              onRespondRationale={setRespondRationale}
+              error={error}
+              onRespond={(target, decision) => respond.mutate({
+                invocationId: target.invocationId,
+                decision,
+                rationale: respondRationale.trim() || undefined,
+              })}
+              respondPending={respond.isPending}
+              onDispatch={(target) => invoke.mutate({
+                operationId: target.operationId,
+                idempotencyKey: target.idempotencyKey,
+                runId: target.runId ?? undefined,
+              })}
+              invokePending={invoke.isPending}
+            />
+          )}
+          onExpandInvocation={(invocationId) => {
+            setExpandedInvocation(invocationId);
+            window.setTimeout(() => {
+              document.getElementById(`rre-inv-${invocationId}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }, 60);
+          }}
+        />
+      )}
+
+      {tab === "operations" && registry.data && (
+        <>
+          {/* Stage switcher + at most 5 primary controls */}
+          <div className="mt-4 flex gap-1.5" role="group" aria-label="RRE stage">
+            {registry.data.stages.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                aria-pressed={stage?.id === s.id}
+                onClick={() => setStageId(s.id)}
+                className="flex-1 rounded-xl border px-2 py-2 text-sm font-bold"
+                style={{
+                  borderColor: stage?.id === s.id ? "var(--accent)" : "var(--border)",
+                  background: stage?.id === s.id ? "var(--surface-2)" : "var(--surface)",
+                  color: stage?.id === s.id ? "var(--text)" : "var(--dim)",
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <div
+            className="mt-2 grid grid-cols-5 gap-1.5"
+            role="group"
+            aria-label={`${stage?.label ?? "Stage"} primary RRE controls`}
+          >
+            {stageOps.map((op) => opButton(op, true))}
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--dim)]">
+            Tap expands detail · long-press = policy tooltip · evaluator{" "}
+            {registry.data.config.current.evaluator.adsId}/{registry.data.config.current.evaluator.version}
+            {registry.data.config.current.evaluator.adsId === "unset"
+              ? " — unset, gate/finish warn until an ADS is configured"
+              : ` (${registry.data.config.source === "default" ? "canonical cosmos defaults" : "configured"})`}.
+          </p>
+
+          {/* Search by function name + parked vocabulary */}
+          <input
+            aria-label="Search RRE functions by name"
+            className={`${inputCls} mt-3`}
+            placeholder="Search functions — ideate, gate, lock…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {query && (
+            <div className="mt-2 flex flex-col gap-1.5" aria-label="RRE search results">
+              {searchMatches.map((op) => opButton(op, false))}
+              <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-3">
+                <p className="text-sm font-bold">
+                  🅿️ Parked vocabulary — {registry.data.parkedCount} functions
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">
+                  {registry.data.parkedNote}
+                </p>
+                <button
+                  type="button"
+                  data-action="invokeRreOperation"
+                  aria-label={`Attempt dispatch of parked function ${search.trim()} — will be refused by name`}
+                  disabled={invoke.isPending}
+                  onClick={() => invoke.mutate({
+                    operationId: search.trim().startsWith("rre.")
+                      ? search.trim()
+                      : `rre.${search.trim().toLowerCase().replace(/\s+/g, "_")}`,
+                    idempotencyKey: `rre-parked-${Date.now().toString(36)}`,
+                  })}
+                  className="mt-2 rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold text-[var(--dim)] disabled:opacity-85"
+                >
+                  Attempt dispatch of “{search.trim()}” (parked — refused by name)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Selected operation detail + invoke form */}
+          {selected && (
+            <section
+              ref={detailRef}
+              aria-label={`${selected.id} detail`}
+              className="mt-4 scroll-mt-48 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4"
+            >
+              <p className="flex flex-wrap items-baseline gap-x-2">
+                <span aria-hidden="true" className="text-[28px] leading-none">{selected.emoji}</span>
+                <span className="text-lg font-bold">{selected.id}</span>
+                <span className="text-xs font-semibold text-[var(--dim)]">
+                  v{selected.version} · {selected.kind} ·{" "}
+                  {registry.data.drawers.find((d) => d.id === selected.drawer)?.label ?? selected.drawer} drawer
+                </span>
+              </p>
+              <p className="mt-1 text-sm leading-relaxed">{selected.summary}</p>
+              <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-1 text-sm min-[560px]:grid-cols-2">
+                {rrePolicyRows(selected).map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-3 border-b border-[var(--border)]/60 py-1">
+                    <dt className="font-semibold text-[var(--dim)]">{label}</dt>
+                    <dd className="text-right font-semibold">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-3 flex flex-col gap-2">
+                <textarea
+                  aria-label={`Parameters note for ${selected.id}`}
+                  className={inputCls}
+                  rows={2}
+                  placeholder={
+                    selected.id === "rre.configure"
+                      ? "Use the configuration panel below for the full config proposal"
+                      : "Parameters / input for this operation (optional note)"
+                  }
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                {selected.policy.rationaleRequired && (
+                  <input
+                    aria-label={`Rationale for ${selected.id} (required)`}
+                    className={inputCls}
+                    placeholder="Rationale (required)"
+                    value={rationale}
+                    onChange={(e) => setRationale(e.target.value)}
+                  />
+                )}
+                {selected.policy.mutatesState && (
+                  <label className="flex items-start gap-2 text-sm leading-snug">
+                    <input
+                      type="checkbox"
+                      aria-label="Checkpoint current board state before mutation"
+                      className="mt-1 h-4 w-4 shrink-0"
+                      checked={checkpoint}
+                      onChange={(e) => setCheckpoint(e.target.checked)}
+                    />
+                    <span>
+                      Checkpoint before mutation — record{" "}
+                      <code className="break-all text-xs">{checkpointRef}</code>
+                      {!checkpoint && (
+                        <span className="block text-xs text-[var(--dim)]">
+                          Unchecked, the server refuses this mutating operation.
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                )}
+                <p className="break-all text-xs text-[var(--dim)]">
+                  Idempotency key <code>{idemKey}</code> — same key returns the same
+                  invocation, never a duplicate.{" "}
+                  <button
+                    type="button"
+                    className="font-bold text-[var(--accent)] underline decoration-dotted underline-offset-2"
+                    onClick={() => setIdemKey(`rre-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`)}
+                  >
+                    New key
+                  </button>
+                </p>
+                {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+                <button
+                  type="button"
+                  data-action="invokeRreOperation"
+                  disabled={invoke.isPending}
+                  onClick={submitInvoke}
+                  className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85"
+                >
+                  {invoke.isPending
+                    ? "Invoking…"
+                    : selected.policy.requiresPartnerAcceptance
+                      ? `${selected.emoji} Propose ${selected.id} as ${NAME[board.me]} — awaits ${NAME[other(board.me)]}`
+                      : `${selected.emoji} Invoke ${selected.id} as ${NAME[board.me]} — dispatches to my Muse`}
+                </button>
+              </div>
+              {selectedInvocations.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-xs font-bold uppercase tracking-widest text-[var(--dim)]">
+                    Last invocations of {selected.id}
+                  </p>
+                  <ul className="mt-1 flex flex-col gap-1 text-sm">
+                    {selectedInvocations.map((inv) => (
+                      <li key={inv.invocationId} className="flex flex-wrap gap-x-2">
+                        <span className="font-semibold" style={{ color: RRE_STATUS_STYLE[inv.effectiveStatus].color }}>
+                          {RRE_STATUS_STYLE[inv.effectiveStatus].label}
+                        </span>
+                        <span className="text-[var(--dim)]">
+                          by {NAME[inv.actor]} · {new Date(inv.createdAt).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} Brisbane
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
+          {selected?.drawer === "configure" && (
+            <RreConfigPanel
+              board={board}
+              registry={registry.data}
+              onNote={onNote}
+              invalidate={refreshInvocations}
+            />
+          )}
+
+          {/* Full core 13 by drawer */}
+          <h3 className="font-hand mt-6 text-3xl font-bold text-[var(--accent)]">
+            Core 13 by drawer
+          </h3>
+          <div className="mt-2 grid grid-cols-1 gap-3 min-[700px]:grid-cols-2">
+            {registry.data.drawers.map((drawer) => {
+              const drawerOps = operations.filter((op) => op.drawer === drawer.id);
+              return (
+                <section
+                  key={drawer.id}
+                  aria-label={`${drawer.label} drawer`}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3"
+                >
+                  <p className="font-bold">
+                    <span aria-hidden="true">{drawer.emoji}</span> {drawer.label}
+                    <span className="ml-2 text-xs font-semibold text-[var(--dim)]">{drawer.blurb}</span>
+                  </p>
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    {drawerOps.length === 0 && (
+                      <p className="text-sm text-[var(--dim)]">No core operation in this drawer yet.</p>
+                    )}
+                    {drawerOps.map((op) => opButton(op, false))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-sm text-[var(--dim)]">
+            🅿️ {registry.data.parkedNote}
+          </p>
+        </>
+      )}
+
+      {/* Invocation log */}
+      {tab === "log" && (
+        <>
+      <h3 className="font-hand mt-6 text-3xl font-bold text-[var(--accent)]">
+        Invocation log
+      </h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Append-only, both sides read. Timeout or a lost acknowledgement reads
+        unresolved and is never auto-retried.
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter invocations by status">
+        {["", "awaiting_partner", "accepted", "executing", "completed", "failed", "rejected", "unresolved"].map((status) => (
+          <button
+            key={status || "all"}
+            type="button"
+            aria-pressed={statusFilter === status}
+            onClick={() => setStatusFilter(status)}
+            className="rounded-full border px-3 py-1.5 text-xs font-bold"
+            style={{
+              borderColor: statusFilter === status ? "var(--accent)" : "var(--border)",
+              background: statusFilter === status ? "var(--surface-2)" : "var(--surface)",
+              color: statusFilter === status ? "var(--text)" : "var(--dim)",
+            }}
+          >
+            {status ? RRE_STATUS_STYLE[status as RreInvocation["status"]].label : "all"}
+          </button>
+        ))}
+      </div>
+      {error && !selected && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+      <ul className="mt-3 flex flex-col gap-2" aria-label="RRE invocations">
+        {invocations.isPending && (
+          <li className="text-sm text-[var(--dim)]">Loading invocations…</li>
+        )}
+        {invocations.data && myInvocations.length === 0 && (
+          <li className="rounded-2xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--dim)]">
+            No invocations yet. The first core-13 operation either side runs lands here,
+            append-only, with its policy outcome recorded honestly.
+          </li>
+        )}
+        {myInvocations.map((inv) => (
+          <RreInvocationCard
+            key={inv.invocationId}
+            inv={inv}
+            board={board}
+            expanded={expandedInvocation === inv.invocationId}
+            onToggle={() => setExpandedInvocation(expandedInvocation === inv.invocationId ? null : inv.invocationId)}
+            respondRationale={respondRationale}
+            onRespondRationale={setRespondRationale}
+            error={error}
+            onRespond={(target, decision) => respond.mutate({
+              invocationId: target.invocationId,
+              decision,
+              rationale: respondRationale.trim() || undefined,
+            })}
+            respondPending={respond.isPending}
+            onDispatch={(target) => invoke.mutate({
+              operationId: target.operationId,
+              idempotencyKey: target.idempotencyKey,
+              runId: target.runId ?? undefined,
+            })}
+            invokePending={invoke.isPending}
+          />
+        ))}
+      </ul>
+        </>
+      )}
+
+      {/* Long-press multi-section tooltip */}
+      {tooltipOp && (
+        <div
+          role="dialog"
+          aria-label={`${tooltipOp.id} policy tooltip`}
+          className="panel-in fixed inset-x-3 bottom-safe-offset-28 z-50 mx-auto max-w-2xl rounded-3xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4 shadow-2xl"
+        >
+          <p className="flex items-baseline gap-2">
+            <span aria-hidden="true" className="text-[24px] leading-none">{tooltipOp.emoji}</span>
+            <span className="font-bold">{tooltipOp.id}</span>
+            <span className="text-xs text-[var(--dim)]">v{tooltipOp.version} · {tooltipOp.kind}</span>
+            <button
+              type="button"
+              aria-label="Close RRE tooltip"
+              onClick={() => setTooltipId(null)}
+              className="ml-auto rounded-full border border-[var(--border)] p-1.5 text-[var(--dim)]"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </p>
+          <p className="mt-1 text-sm leading-relaxed">{tooltipOp.summary}</p>
+          <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm min-[560px]:grid-cols-2">
+            {rrePolicyRows(tooltipOp).map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-3 border-b border-[var(--border)]/60 py-1">
+                <dt className="font-semibold text-[var(--dim)]">{label}</dt>
+                <dd className="text-right font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <button
+            type="button"
+            onClick={() => { setTooltipId(null); selectOp(tooltipOp, true); }}
+            className="mt-3 w-full rounded-xl bg-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--on-accent)]"
+          >
+            Open {tooltipOp.id} detail
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AgentUseReport() {
   const verdictStyle = (verdict: AgentReportEntry["verdict"]): React.CSSProperties =>
     verdict === "Addressed"
@@ -13840,7 +16856,7 @@ function CreationCheer({ me }: { me: Person }) {
    SYNC drawer is separate — its own left-edge tab, untouched by this
    menu. Panels stay mounted while hidden so in-progress work in any
    of them is never lost by switching tabs. */
-type SpaceTab = "home" | "pieces" | "projects" | "notices" | "create" | "therapist" | "settings" | "development" | "brief" | MenuPage;
+type SpaceTab = "home" | "pieces" | "projects" | "notices" | "create" | "therapist" | "settings" | "development" | "brief" | "rre" | MenuPage;
 type ParentTab = "home" | "make" | "us" | "dev" | "more";
 /* Which top tab a section belongs to, so the tab bar highlights the
    parent of wherever you are (a maker → Make, Notes/Therapist → Us,
@@ -16507,7 +19523,13 @@ function SyncDrawer({
 }
 
 export function App() {
-  useSpaceViewer(); // keeps this page live when the other person posts
+  // Keeps this page live when the other person posts; the role also
+  // gates automatic writes (a view-role peer's writes are refused
+  // with 409 — see autoWriteBlocked above).
+  const spaceViewer = useSpaceViewer();
+  const autoWritesSuppressed = spaceViewer?.you.role === "view";
+  const [presenceWriteFailed, setPresenceWriteFailed] = useState(false);
+  const presenceBlocked = autoWritesSuppressed || presenceWriteFailed;
   const queryClient = useQueryClient();
   // Refetch each minute so Resonance's waiting slip (and the cheeky
   // reminders) visibly update while the Space sits open.
@@ -16528,18 +19550,26 @@ export function App() {
   const boardTurnSince = board.data?.turnSince ?? null;
   const syncedInboxFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!boardMe || !boardTurnSince) return;
+    if (!boardMe || !boardTurnSince || autoWritesSuppressed) return;
+    if (!autoWriteAllowed("presence")) return;
     const key = `${boardMe}:${boardTurnSince}`;
     if (syncedInboxFor.current === key) return;
     syncedInboxFor.current = key;
     void api
       .syncInbox({})
-      .then(() => {
+      .then((result) => {
+        if (result.presence.lastSeen) setPresenceWriteFailed(false);
         void queryClient.invalidateQueries({ queryKey: ["board"] });
         void queryClient.invalidateQueries({ queryKey: ["inbox"] });
       })
-      .catch(() => undefined);
-  }, [boardMe, boardTurnSince, queryClient]);
+      .catch(() => {
+        // Refused (e.g. peer write block): silence presence writes
+        // for this session and label my light honestly instead of
+        // retrying into more 409s on every turn change.
+        blockAutoWrite("presence");
+        setPresenceWriteFailed(true);
+      });
+  }, [boardMe, boardTurnSince, queryClient, autoWritesSuppressed]);
 
   // Presence for the Home online lights (Dayne, 2026-12-27):
   // syncInbox stamps my lastSeen on board load; this keeps it
@@ -16547,11 +19577,18 @@ export function App() {
   // heartbeat every 30s, none while hidden, so my light stays
   // green for the other side and theirs ages honestly here.
   useEffect(() => {
-    if (!boardMe) return;
+    if (!boardMe || autoWritesSuppressed) return;
     const beat = () => {
-      if (document.visibilityState === "visible") {
-        void api.therapyHeartbeat({}).catch(() => undefined);
-      }
+      if (document.visibilityState !== "visible") return;
+      if (!autoWriteAllowed("presence")) return;
+      void api.therapyHeartbeat({})
+        .then((result) => {
+          if (result.presence?.lastSeen) setPresenceWriteFailed(false);
+        })
+        .catch(() => {
+          blockAutoWrite("presence");
+          setPresenceWriteFailed(true);
+        });
     };
     const id = window.setInterval(beat, 30_000);
     document.addEventListener("visibilitychange", beat);
@@ -16561,7 +19598,7 @@ export function App() {
       document.removeEventListener("visibilitychange", beat);
       window.removeEventListener("focus", beat);
     };
-  }, [boardMe]);
+  }, [boardMe, autoWritesSuppressed]);
 
   const [kind, setKind] = useState<Kind>("poem");
   const [title, setTitle] = useState("");
@@ -16753,6 +19790,12 @@ export function App() {
   >({ state: "idle", savedAt: null });
   const [draftBanner, setDraftBanner] = useState(false);
   const draftLoadedFor = useRef<string | null>(null);
+  // Epoch at which the resumed draft has rendered: autosave adopts
+  // that render as its baseline instead of re-saving the draft it
+  // just loaded (a spurious saveDraft write on every page load —
+  // one of Nyx's load-time 409s; with no saved draft it saved an
+  // empty one). Null = no baseline adoption pending.
+  const draftBaselineEpoch = useRef<number | null>(null);
   const lastSavedJson = useRef<string | null>(null);
   const draftQuery = useQuery({
     queryKey: ["draft", board.data?.me ?? "unknown"],
@@ -16856,7 +19899,10 @@ export function App() {
         void queryClient.invalidateQueries({ queryKey: ["pastDrafts"] });
       }
     },
-    onError: () => setDraftStatus((s) => ({ state: "error", savedAt: s.savedAt })),
+    onError: () => {
+      blockAutoWrite("saveDraft");
+      setDraftStatus((s) => ({ state: "error", savedAt: s.savedAt }));
+    },
   });
   const saveDraftNow = () => {
     if (!data) return;
@@ -16908,11 +19954,22 @@ export function App() {
         raw = null;
       }
     }
-    if (!raw) return;
+    if (!raw) {
+      // Nothing saved: adopt the untouched composer as the autosave
+      // baseline so load alone never writes an empty draft. Content
+      // typed before the draft loaded still autosaves normally.
+      if (!draftHasContent(currentDraft())) {
+        draftBaselineEpoch.current = draftEpoch;
+      }
+      return;
+    }
     try {
       const draft = JSON.parse(raw) as ProjectDraft;
       if (draft && draft.v === 1) {
-        lastSavedJson.current = raw;
+        // applyDraft bumps draftEpoch; autosave adopts the render
+        // at that epoch as baseline (canonical serialisation may
+        // differ from raw, which used to trigger a load-time save).
+        draftBaselineEpoch.current = draftEpoch + 1;
         applyDraft(draft);
         if (draftHasContent(draft)) {
           setDraftBanner(true);
@@ -16921,6 +19978,9 @@ export function App() {
       }
     } catch {
       // A unreadable draft is ignored rather than breaking the Space.
+      if (!draftHasContent(currentDraft())) {
+        draftBaselineEpoch.current = draftEpoch;
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, draftQuery.data]);
@@ -16929,12 +19989,21 @@ export function App() {
   useEffect(() => {
     if (!data || !data.verified || draftLoadedFor.current !== data.me) return;
     const json = JSON.stringify(currentDraft());
+    if (draftBaselineEpoch.current !== null) {
+      if (draftEpoch < draftBaselineEpoch.current) return;
+      draftBaselineEpoch.current = null;
+      lastSavedJson.current = json;
+      return;
+    }
     if (json === lastSavedJson.current) return;
     try {
       window.localStorage.setItem(`project-draft-${data.me}`, json);
     } catch {
       // best-effort local backup
     }
+    // View-role peer / refused write: keep the local backup, skip
+    // the server autosave instead of 409ing on every keystroke pause.
+    if (autoWritesSuppressed || !autoWriteAllowed("saveDraft")) return;
     const timer = window.setTimeout(() => {
       setDraftStatus((s) => ({ state: "saving", savedAt: s.savedAt }));
       saveDraftMutation.mutate({ json, snapshot: false });
@@ -16942,7 +20011,7 @@ export function App() {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    data, kind, title, body, link, photo, drawingDataUrl, tuneNotes,
+    data, draftEpoch, autoWritesSuppressed, kind, title, body, link, photo, drawingDataUrl, tuneNotes,
     tuneDurations, tuneTracks, tuneBars, tuneBeatsPerBar, tempo, animationDraft, cardDraft, collageDraft,
     bookDraft, toolDrafts,
   ]);
@@ -17503,6 +20572,8 @@ export function App() {
                       ? "Reflection"
                       : activeTab === "brief"
                         ? "Brief queue"
+                        : activeTab === "rre"
+                          ? "RRE · Duo Refinement"
                       : activeTab === "create"
                         ? createTab === "tools"
                           ? toolsTitle
@@ -17623,6 +20694,13 @@ export function App() {
       icon: Target,
       active: activeTab === "brief",
       go: () => goTo("brief"),
+    },
+    {
+      label: "RRE · Duo Refinement",
+      desc: "Core 13 operations — policy-owned, partner-gated, zero Resonance",
+      icon: Layers,
+      active: activeTab === "rre",
+      go: () => goTo("rre"),
     },
     {
       label: "Reflection 🔒",
@@ -18168,6 +21246,7 @@ export function App() {
             <div className="-mx-4">
               <PersonCards
                 board={data}
+                presenceBlocked={presenceBlocked}
                 glowColor={awaitingStart ? null : glowColor}
                 onOpenPieces={(person) => {
                   setPiecesFilter(person);
@@ -18601,6 +21680,20 @@ export function App() {
                   shuffling={shuffle.isPending}
                 />
               </>)}
+            </div>
+
+            {/* RRE core-13 page (Duo sheet): stage controls, drawers,
+                search + parked refusal, invocation log. Lazy-mounted
+                on first visit like the other Duo pages, so Home load
+                gains no queries and no writes. */}
+            <div
+              role="tabpanel"
+              aria-label="RRE Duo Refinement Engine"
+              className={activeTab === "rre" ? "panel-in pt-6" : "hidden"}
+            >
+              {visitedTabs.has("rre") && (
+                <RrePanel board={data} invalidate={invalidate} onNote={setPostedNote} />
+              )}
             </div>
 
             {/* Reflection & escalation tab */}
@@ -19252,11 +22345,12 @@ export function App() {
       </div>
 
       {/* Ringing reminder alarm — on every tab, for whoever it rings for */}
-      {data && <ReminderAlarmBanner board={data} invalidate={invalidate} />}
+      {data && <ReminderAlarmBanner board={data} invalidate={invalidate} autoWritesSuppressed={autoWritesSuppressed} />}
       {data && (
         <NudgeAlarmBanner
           board={data}
           invalidate={invalidate}
+          autoWritesSuppressed={autoWritesSuppressed}
           onStartTurn={() => {
             goTo("create");
             window.setTimeout(

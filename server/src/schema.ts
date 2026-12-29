@@ -600,3 +600,145 @@ export const museChatMessages = sqliteTable("muse_chat_messages", {
   inReplyTo: integer("in_reply_to"),
   createdAt: stamp("created_at"),
 });
+
+/* RRE core-13 invocations (Dayne, 2026-12-28; registry v2 spec).
+   Definitions + policy live in server/src/rre.ts, owned by the
+   registry — an invocation row never carries caller-asserted
+   policy. Append-only: rows are created once (idempotency_key
+   unique, a retry returns the existing row) and only move forward
+   through the status lifecycle proposed / awaiting_partner /
+   accepted / rejected / executing / completed / failed /
+   unresolved. Timeout or a lost acknowledgement reads unresolved
+   and is never auto-retried. Cross-side operations park at
+   awaiting_partner until the non-actor side responds; execution
+   dispatches only to the actor's own Muse, whose reply is
+   recorded through recordRreResult presenting the single-use
+   reply token. Invocations earn zero Resonance by themselves. */
+export const rreInvocations = sqliteTable("rre_invocations", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  invocationId: text("invocation_id").notNull().unique(),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  operationId: text("operation_id").notNull(),
+  operationVersion: integer("operation_version").notNull(),
+  sessionId: text("session_id").notNull(),
+  actor: person("actor").notNull(),
+  partner: person("partner"),
+  parameters: text("parameters").notNull().default("{}"),
+  inputHash: text("input_hash").notNull(),
+  contextSnapshot: text("context_snapshot").notNull().default(""),
+  checkpointRef: text("checkpoint_ref"),
+  evaluatorAdsId: text("evaluator_ads_id").notNull().default("unset"),
+  evaluatorVersion: text("evaluator_version").notNull().default("unset"),
+  status: text("status", {
+    enum: [
+      "proposed", "awaiting_partner", "accepted", "rejected",
+      "executing", "completed", "failed", "unresolved",
+    ],
+  }).notNull().default("proposed"),
+  rationale: text("rationale"),
+  partnerResponseBy: person("partner_response_by"),
+  partnerResponseRationale: text("partner_response_rationale"),
+  partnerRespondedAt: integer("partner_responded_at", { mode: "timestamp_ms" }),
+  replyToken: text("reply_token"),
+  dispatchedAt: integer("dispatched_at", { mode: "timestamp_ms" }),
+  resultText: text("result_text"),
+  evidenceRefs: text("evidence_refs").notNull().default("[]"),
+  validationOutcome: text("validation_outcome", {
+    enum: ["pass", "fail", "unresolved"],
+  }),
+  createdAt: stamp("created_at"),
+  updatedAt: stamp("updated_at"),
+  // Phase-1 runs (Dayne, 2026-12-29): the run this invocation
+  // belongs to (null = standalone core-13 invocation, unchanged),
+  // and how partner acceptance was satisfied: "partner" (the
+  // non-actor side accepted), "solo" (solo-mode run: executed
+  // without partner acceptance, labelled solo, earns no duo
+  // Resonance, supersedeable — never masquerades as accepted),
+  // or "none" (definition requires no acceptance).
+  runId: text("run_id"),
+  acceptanceMode: text("acceptance_mode", {
+    enum: ["partner", "solo", "none"],
+  }).notNull().default("none"),
+});
+
+/* RRE runs (Dayne, 2026-12-29; Duo-Duo matrix, report Part III).
+   A run is one refinement session: an initialization prompt, an
+   (Asker, Answerer) state from the 20-state matrix, and the
+   causally ordered invocations that answer it. Asker is derived
+   from the verified viewer (side + delegate: human on the page
+   vs their Muse), never caller-asserted. Phase 1 live states:
+   solo/direct 1,4,7,9,11,14,17,19 + human co-answer 3,13.
+   Wrap states are represented (answer_kind "wrap", wrapped
+   participant) and refused at creation as Phase 3 — no wrap row
+   can exist until Phase 3 ships. Humans are askers/wrapped
+   approvers, never operation-level answerers: answerers are
+   agent sides only. Reruns fork: parent_run_id links lineage,
+   the original is preserved untouched, edited prompts are
+   labelled forks. Stored status is coarse (queued/active/
+   completed/failed/unresolved); the honest display status
+   (queued/dispatched/awaiting/stalled/unresolved/completed/
+   failed) is derived from the run's invocations on read and
+   never written back by a read. A run completes when its
+   rre.finish invocation records completed; finish failed/
+   unresolved closes it failed/unresolved. closeRreRun closes
+   an active run as failed with a recorded reason. Runs earn
+   zero Resonance by themselves. */
+export const rreRuns = sqliteTable("rre_runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  runId: text("run_id").notNull().unique(),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  asker: text("asker", { enum: ["dayne", "gang", "gem", "nyx"] }).notNull(),
+  askerSide: person("asker_side").notNull(),
+  stateNumber: integer("state_number").notNull(),
+  symbolic: text("symbolic").notNull(),
+  answerKind: text("answer_kind", {
+    enum: ["solo", "coanswer", "wrap"],
+  }).notNull(),
+  // JSON array of agent sides, asker's own agent first for co-answer.
+  answerers: text("answerers").notNull(),
+  wrapped: text("wrapped", { enum: ["dayne", "gang", "gem", "nyx"] }),
+  mode: text("mode", { enum: ["solo", "duo"] }).notNull(),
+  title: text("title").notNull().default(""),
+  initPrompt: text("init_prompt").notNull(),
+  parentRunId: text("parent_run_id"),
+  // True when this run is a rerun whose prompt was edited (fork);
+  // false for verbatim reruns and fresh runs.
+  promptEdited: integer("prompt_edited", { mode: "boolean" }).notNull().default(false),
+  status: text("status", {
+    enum: ["queued", "active", "completed", "failed", "unresolved"],
+  }).notNull().default("queued"),
+  closeReason: text("close_reason"),
+  evaluatorAdsId: text("evaluator_ads_id").notNull().default("unset"),
+  evaluatorVersion: text("evaluator_version").notNull().default("unset"),
+  // Phase 1.5 config snapshot: JSON { config, source } the run
+  // ran under (source: current / explicit / rerun-preserved /
+  // rerun-edited). Null on pre-1.5 runs — labelled legacy, never
+  // backfilled as if recorded. config_edited marks a rerun whose
+  // config was edited, like prompt_edited for the prompt.
+  configJson: text("config_json"),
+  configEdited: integer("config_edited", { mode: "boolean" }).notNull().default(false),
+  createdAt: stamp("created_at"),
+  updatedAt: stamp("updated_at"),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+});
+
+/* RRE internal configuration history (Dayne, 2026-12-29; Phase
+   1.5). Append-only: every applied config change is a row, the
+   current config is the latest row, and no row at all means the
+   explicit labelled defaults (evaluator unset/unset) — defaults
+   are never written as if someone chose them. A change only
+   lands here when its rre.configure invocation (partner
+   acceptance + checkpoint + rationale, no solo degradation)
+   records completed; invocation_id is unique so a replayed
+   result can never double-apply. previous_config_json is the
+   config in force at apply time, so the diff is causal. */
+export const rreConfigHistory = sqliteTable("rre_config_history", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  configJson: text("config_json").notNull(),
+  previousConfigJson: text("previous_config_json").notNull(),
+  changedBy: person("changed_by").notNull(),
+  invocationId: text("invocation_id").unique(),
+  checkpointRef: text("checkpoint_ref"),
+  rationale: text("rationale"),
+  createdAt: stamp("created_at"),
+});
