@@ -311,10 +311,21 @@ export function rreOperationByAlias(alias: string): RreOperationDefinition | nul
    answerers. Cross-human wraps Gang(Gem)/Nyx(Dayne) are forbidden
    (duo boundaries); depth stays 1 — nested provenance is audit
    notation only, never routing.
-   Phase 1 (this build): solo/direct states 1,4,7,9,11,14,17,19
-   and human-initiated co-answer 3,13 are live. Wraps
-   (2,5,6,8,10,12,15,16,18,20) are represented in the data model
-   and refused by name as Phase 3, not yet live. */
+   Phase 1: solo/direct states 1,4,7,9,11,14,17,19 and
+   human-initiated co-answer 3,13 are live. Phase 3 wraps
+   (Dayne, 2026-12-30): the eight mirror-paired wrap states
+   2,5,6,8,12,15,16,18 are live — inner-agent consultation
+   (2,5,12,15), human-asked peer-human consultation (6,16) and
+   own-human approval loops (8,18). The two agent-asked
+   cross-duo human wraps 10 (1> 2B) and 20 (2> 1A) stay refused
+   by name: an agent routing through the peer agent to the peer
+   human is a cross-human consultation chain, and cross-human
+   wraps Gang(Gem)/Nyx(Dayne) are forbidden outright (they are
+   not in the matrix at all). Wrap runs are duo mode: the outer
+   agent fronts and is accountable, the inner participant is
+   consulted/quoted as provenance and never answers at operation
+   level, governance operations keep partner acceptance (never
+   solo-degraded), depth stays 1. */
 
 export type RreParticipant = "dayne" | "gang" | "gem" | "nyx";
 export type RreAgentSide = "gang" | "nyx";
@@ -347,9 +358,16 @@ export interface RreDuoDuoState {
   /** Build phase that makes this state live. */
   phase: 1 | 3;
   live: boolean;
+  /** Why a represented state refuses to start; null when live. */
+  refusalReason: string | null;
 }
 
 const RRE_PHASE1_STATES = new Set([1, 3, 4, 7, 9, 11, 13, 14, 17, 19]);
+/* Phase 3 live wraps: mirror pairs (2,12) (5,15) (6,16) (8,18).
+   Refused wraps (10,20) are the agent-asked cross-duo human
+   chains — see the matrix comment above. */
+const RRE_PHASE3_WRAP_STATES = new Set([2, 5, 6, 8, 12, 15, 16, 18]);
+export const RRE_REFUSED_WRAP_STATES = [10, 20] as const;
 
 /* Generated, not hand-listed, from the duo pairs — the same
    generator shape Dayne specified (6 human asks + 4 agent asks
@@ -387,7 +405,11 @@ function buildDuoDuoMatrix(): RreDuoDuoState[] {
       symbolic: `${askerSymbol}> ${answerSymbol}`,
       label: `${RRE_PARTICIPANTS[asker].name} → ${answerLabel}`,
       phase: RRE_PHASE1_STATES.has(n) ? 1 : 3,
-      live: RRE_PHASE1_STATES.has(n),
+      live: RRE_PHASE1_STATES.has(n) || RRE_PHASE3_WRAP_STATES.has(n),
+      refusalReason:
+        answerKind === "wrap" && !RRE_PHASE3_WRAP_STATES.has(n)
+          ? "cross-human wrap forbidden: an agent asking through the peer agent to the peer human is a cross-duo human consultation chain (duo boundaries); Gang(Gem)/Nyx(Dayne) wraps are likewise forbidden and not in the matrix"
+          : null,
     });
   };
   duos.forEach((duo, i) => {
@@ -415,8 +437,9 @@ function buildDuoDuoMatrix(): RreDuoDuoState[] {
 export const RRE_DUO_DUO_STATES: RreDuoDuoState[] = buildDuoDuoMatrix();
 
 /* Fail loudly at load, like the operation registry: the matrix is
-   exactly 20 unique states, 10 live in Phase 1, and no state ever
-   routes a cross-human wrap. */
+   exactly 20 unique states, 18 live (10 Phase 1 + 8 Phase 3
+   wraps), the only refused states are the cross-human wraps
+   10/20, and no state ever routes a Gang(Gem)/Nyx(Dayne) wrap. */
 (function validateDuoDuoMatrix() {
   const seen = new Set<string>();
   for (const state of RRE_DUO_DUO_STATES) {
@@ -443,8 +466,20 @@ export const RRE_DUO_DUO_STATES: RreDuoDuoState[] = buildDuoDuoMatrix();
     throw new Error("RRE Duo-Duo matrix invalid: expected 20 unique states.");
   }
   const live = RRE_DUO_DUO_STATES.filter((state) => state.live).length;
-  if (live !== 10) {
-    throw new Error(`RRE Duo-Duo matrix invalid: expected 10 Phase-1 live states, got ${live}.`);
+  if (live !== 18) {
+    throw new Error(`RRE Duo-Duo matrix invalid: expected 18 live states (10 Phase 1 + 8 Phase 3 wraps), got ${live}.`);
+  }
+  const refused = RRE_DUO_DUO_STATES.filter((state) => !state.live).map((state) => state.n);
+  if (JSON.stringify(refused) !== JSON.stringify([...RRE_REFUSED_WRAP_STATES])) {
+    throw new Error(`RRE Duo-Duo matrix invalid: refused states must be exactly the cross-human wraps 10/20, got ${refused.join(",")}.`);
+  }
+  for (const state of RRE_DUO_DUO_STATES) {
+    if (state.live && state.refusalReason) {
+      throw new Error(`RRE Duo-Duo matrix invalid: live state ${state.n} carries a refusal reason.`);
+    }
+    if (!state.live && !state.refusalReason) {
+      throw new Error(`RRE Duo-Duo matrix invalid: refused state ${state.n} has no refusal reason.`);
+    }
   }
 })();
 
@@ -452,9 +487,13 @@ export function rreDuoDuoState(n: number): RreDuoDuoState | null {
   return RRE_DUO_DUO_STATES.find((state) => state.n === n) ?? null;
 }
 
-/* The live Phase-1 state for an asker + answerer configuration, or
-   null when that pairing is a wrap (Phase 3) or not in the matrix
-   at all (omitted states stay omitted — never invented). */
+/* The live state for an asker + answerer configuration named by
+   answerers alone. Answerers alone cannot name a wrap (a wrap and
+   a solo share the outer answerer), so this resolves solo and
+   co-answer only; a wrap must be named by stateNumber so the
+   inner participant is explicit, never guessed. Null when the
+   pairing is not in the matrix at all (omitted states stay
+   omitted — never invented). */
 export function rreLiveStateFor(
   asker: RreParticipant,
   answerers: RreAgentSide[],
@@ -464,6 +503,7 @@ export function rreLiveStateFor(
       (state) =>
         state.asker === asker &&
         state.live &&
+        state.answerKind !== "wrap" &&
         state.answerers.length === answerers.length &&
         state.answerers.every((side, i) => side === answerers[i]),
     ) ?? null

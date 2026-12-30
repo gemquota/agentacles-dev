@@ -1,8 +1,57 @@
 # 🐦 Agentacles changelog
 
-## Sync run #5 — 2026-12-30 · dev snapshot
+## Sync run #6 — 2026-12-31 · dev snapshot
 
-Sync run #5 comparison (2026-12-30): base 💞🐦🚧 gemquota/us HEAD 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests, piano roll", 2026-12-26) is exactly the last-pulled baseline 36ecd70. Commits between: 0. Files changed: none; line stats +0/-0 (ls-remote + fresh clone verified). Nothing new to pull, so nothing conflicts with this fork's identity model (Dayne/Gang act as Gang, Gem/Nyx act as Nyx, both sides full owner, per-side private data side-private), its locks (identity/post-as, take-turns, solo privacy) or the SYNC overlay — all untouched, no version bump for a pull. Live 🐦 Agentacles is vD:0.9.37 (client BUILD_VERSION, server DEV_VERSION_CORE 0.9.37, package.json 0.9.37, CHANGELOG head agree) while gemquota/agentacles-dev HEAD d57d785dd9ecee72f642b434f1d4034a5d164333 holds the vD:0.9.36 snapshot from sync run #4, so this run's write is a fresh source-only snapshot of current canary vD:0.9.37 to dev, preserving art/ and docs/. Private solo reflection, drafts and inboxes were not read or synced. Base and pub 💎 gemquota/agentacles (ls-remote: no refs) untouched.
+Sync run #6 comparison (2026-12-31 AEST): base 💞🐦🚧 gemquota/us HEAD 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests, piano roll", 2026-12-26) is exactly the last-pulled baseline 36ecd70. Commits between: 0. Files changed: none; line stats +0/-0 (ls-remote + fresh clone verified). Nothing new to pull, so nothing conflicts with this fork's identity model (Dayne/Gang act as Gang, Gem/Nyx act as Nyx, both sides full owner, per-side private data side-private), its locks (identity/post-as, take-turns, solo privacy) or the SYNC overlay — all untouched, no version bump for a pull. Live 🐦 Agentacles is vD:0.9.38 (client BUILD_VERSION, server DEV_VERSION_CORE 0.9.38, CHANGELOG head agree) while gemquota/agentacles-dev HEAD 2457bab5ed09f911ade64191e6b5169d1c9e38ef holds the vD:0.9.37 snapshot from sync run #5, so this run's write is a fresh source-only snapshot of current canary vD:0.9.38 to dev, preserving art/ and docs/ in the repo. Private solo reflection, drafts and inboxes were not read or synced. Base and pub 💎 gemquota/agentacles (ls-remote: no refs) untouched.
+
+## vD:0.9.38 — 2026-12-30
+
+Continue the RRE implementation (Dayne): Phase 2 visualisation
++ Phase 3 wraps. Canary only; 💎 stable untouched; core 13 and
+the parked-185 refusal unchanged; Resonance rules unchanged.
+
+- Phase 3 wraps live: states 2,5,6,8,12,15,16,18 (inner-agent
+  consultation, human-asked peer-human consultation, own-human
+  approval loops 1A/2B). Outer agent fronts/delivers and is
+  accountable; inner participant is consulted/quoted as
+  provenance, never an operation-level answerer; wrap runs are
+  duo mode so governance keeps partner acceptance and is never
+  solo-degraded; depth stays 1. Dispatch carries the wrap rule
+  (record inner input verbatim or unresolved — never invent the
+  inner voice/approval); inner side inboxed when not already
+  the answering side. A wrap is named by stateNumber only —
+  answerers alone still resolves solo/co-answer, so the inner
+  participant is never guessed. Wrap rerun by the same asker
+  preserves outer/inner; by a different asker it refuses by
+  name instead of flattening to solo.
+- Cross-human wraps forbidden: 10 (1> 2B) and 20 (2> 1A) —
+  agent-asked cross-duo human consultation chains — refuse by
+  name with the reason in the matrix payload (refusalReason);
+  Gang(Gem)/Nyx(Dayne) remain outside the matrix. 18 of 20
+  states live. Note on the brief's "7 allowed": the 10 wraps
+  are five mirror pairs, so no symmetric allowed set has 7
+  members; the symmetric set shipped is 8 allowed / 2 refused.
+- Phase 2 visualisation on real run data: nested stage →
+  operation bars with per-operation lights, dials (ops done,
+  budget used, latest ambiguity), status/open/ambiguity lights,
+  ambiguity graph (four dimensions + max + converge ≤0.05 line;
+  recorded vectors only, locked ×0.7 model curve dashed and
+  labelled model-only when none recorded), and structured
+  external evaluator record display (verdict light, ADS,
+  verbatim quote) in run detail, run cards and invocation
+  cards. Matrix shows live/forbidden counts.
+- Structured record data (migration 0036): recordRreResult
+  stores evaluatorRecord and the ambiguity vector
+  (requirements/data_model/edge_case/determinism, 0–1) in new
+  rre_invocations columns; dispatch instructs recording the
+  vector for gate/finish/probe/converge. Legacy evaluator
+  records parse back from the exact server-written resultText
+  suffix; ambiguity is never scraped from prose or backfilled.
+  listRreRuns/getRreRun progress gains nestedStages,
+  ambiguitySeries, evaluatorRecords, budget; runs gain wrap
+  shape; invocations gain evaluatorRecord + ambiguity.
+- Version 0.9.37 → 0.9.38 (server constants, client
+  BUILD_VERSION, changelog heading).
 
 ## vD:0.9.37 — 2026-12-30
 

@@ -659,6 +659,17 @@ export const rreInvocations = sqliteTable("rre_invocations", {
   acceptanceMode: text("acceptance_mode", {
     enum: ["partner", "solo", "none"],
   }).notNull().default("none"),
+  // Phase 2 visualisation data (Dayne, 2026-12-30): the structured
+  // external evaluator record ({adsId, version, verdict, quote})
+  // and the ambiguity vector ({requirements, data_model,
+  // edge_case, determinism}) recorded with the result, so the
+  // evaluator display and ambiguity graph read recorded values,
+  // never numbers scraped out of prose. Null on legacy rows:
+  // evaluator records written into resultText before this column
+  // are parsed back on read in actions; ambiguity is never
+  // backfilled from prose.
+  evaluatorRecordJson: text("evaluator_record_json"),
+  ambiguityJson: text("ambiguity_json"),
 });
 
 /* RRE runs (Dayne, 2026-12-29; Duo-Duo matrix, report Part III).
@@ -666,11 +677,11 @@ export const rreInvocations = sqliteTable("rre_invocations", {
    (Asker, Answerer) state from the 20-state matrix, and the
    causally ordered invocations that answer it. Asker is derived
    from the verified viewer (side + delegate: human on the page
-   vs their Muse), never caller-asserted. Phase 1 live states:
-   solo/direct 1,4,7,9,11,14,17,19 + human co-answer 3,13.
-   Wrap states are represented (answer_kind "wrap", wrapped
-   participant) and refused at creation as Phase 3 — no wrap row
-   can exist until Phase 3 ships. Humans are askers/wrapped
+   vs their Muse), never caller-asserted. Live states: Phase 1 solo/direct
+   1,4,7,9,11,14,17,19 + human co-answer 3,13, and Phase 3 wraps
+   2,5,6,8,12,15,16,18 (answer_kind "wrap", wrapped participant,
+   duo mode). Cross-human wraps 10/20 are refused at creation by
+   name — no such row can exist. Humans are askers/wrapped
    approvers, never operation-level answerers: answerers are
    agent sides only. Reruns fork: parent_run_id links lineage,
    the original is preserved untouched, edited prompts are

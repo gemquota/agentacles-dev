@@ -542,3 +542,26 @@
   U1 anti-farm A1-A6, Unrated score null (50 killed),
   ratios in getCapabilities.scoring; D2 mnemonic 5-line all
   paths; D4 loveDelta/loveScore API naming removed.
+
+## RRE Phase 2 visualisation + Phase 3 wraps (2026-12-30, Dayne, vD:0.9.38)
+
+- Source: Dayne "Continue the rre implementation" + parent
+  refinement (Phase 2 viz, Phase 3 wraps, cross-human
+  forbidden, nested bars/dials/lights, ambiguity graph,
+  evaluator record display; core 13 + parked-185 refusal
+  kept). No new external source.
+- Wraps live: 2,5,6,8,12,15,16,18 (mirror pairs; duo mode,
+  outer fronts, inner provenance-only, depth 1, governance
+  partner acceptance kept). Cross-human 10/20 refused by name
+  (refusalReason in matrix payload); Gang(Gem)/Nyx(Dayne) not
+  in matrix. Brief said "7 allowed" — 10 wraps are five mirror
+  pairs, so 7 has no symmetric realisation; shipped symmetric
+  8 allowed / 2 refused, flagged in changelog + build report.
+- Migration 0036: rre_invocations.evaluator_record_json +
+  ambiguity_json (structured, recorded via recordRreResult;
+  legacy evaluator suffix parsed on read, ambiguity never
+  backfilled from prose). Progress payload gains nestedStages,
+  ambiguitySeries, evaluatorRecords, budget; run wrap shape.
+  Client: nested bars/dials/lights, ambiguity graph (recorded
+  vectors; model curve labelled model-only when empty),
+  evaluator record display, nested wrap diagram, matrix counts.

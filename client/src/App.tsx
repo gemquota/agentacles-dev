@@ -101,7 +101,7 @@ const FIELDS = actionFields<typeof Actions>();
    this against getBoard.buildVersion (the server build), so
    a stale client, a stale server, or skew between them reads
    plainly instead of being guessed at. */
-const BUILD_VERSION = "vD:0.9.37";
+const BUILD_VERSION = "vD:0.9.38";
 
 type Board = ApiResponse<typeof api, "getBoard">;
 type Piece = Board["pieces"][number];
@@ -12333,7 +12333,7 @@ function rrePolicyRows(op: RreOperation): Array<[string, string]> {
   ];
 }
 
-/* ---- RRE runs, Phase 1 (Dayne, 2026-12-29; Duo-Duo matrix) ----
+/* ---- RRE runs (Dayne, 2026-12-29/30; Duo-Duo matrix) ----
    Nested modular presentation, causally ordered: initialization
    → operations → gates/locks → finish. Summary first (lights,
    stage bar, dial, per-answerer contribution); detail one tap
@@ -12341,9 +12341,13 @@ function rrePolicyRows(op: RreOperation): Array<[string, string]> {
    polling-based (~10s) and labelled — never pretended realtime,
    never invented motion: queued/dispatched/awaiting/stalled/
    unresolved/completed/failed are derived server-side from the
-   append-only invocation log. Wrap states render in the matrix
-   dashed and labelled Phase 3; starting one is refused by name
-   server-side. Humans ask; agents answer. */
+   append-only invocation log. Phase 2 visualisation: nested
+   stage/operation bars, dials, lights, the recorded ambiguity
+   graph and structured evaluator records. Phase 3 wraps
+   2,5,6,8,12,15,16,18 are live (outer fronts, inner consulted
+   as provenance, duo mode); cross-human wraps 10/20 render
+   dashed/forbidden and refuse by name server-side. Humans ask;
+   agents answer. */
 type RreRun = ApiResponse<typeof api, "listRreRuns">["runs"][number];
 type RreRunDetail = ApiResponse<typeof api, "getRreRun">;
 type RreDuoState = RreRegistry["duoDuo"]["states"][number];
@@ -12383,12 +12387,15 @@ function RreLight({ color, pulse = false, label }: { color: string; pulse?: bool
 /* Dial: operations completed / operations invoked. Honest
    denominator — the run's total length is not known in advance,
    so this never pretends to be percent-of-run. */
-function RreDial({ completed, total }: { completed: number; total: number }) {
-  const fraction = total > 0 ? completed / total : 0;
+function RreDial({ completed, total, label = "ops done", display, fractionOverride, ariaLabel }: {
+  completed: number; total: number; label?: string; display?: string;
+  fractionOverride?: number; ariaLabel?: string;
+}) {
+  const fraction = Math.min(1, Math.max(0, fractionOverride ?? (total > 0 ? completed / total : 0)));
   const circumference = 2 * Math.PI * 15.5;
   return (
     <span className="flex flex-col items-center" role="img"
-      aria-label={`${completed} of ${total} invoked operations completed`}>
+      aria-label={ariaLabel ?? `${completed} of ${total} invoked operations completed`}>
       <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
         <circle cx="21" cy="21" r="15.5" fill="none" stroke="var(--border)" strokeWidth="5" />
         <circle
@@ -12399,10 +12406,10 @@ function RreDial({ completed, total }: { completed: number; total: number }) {
           transform="rotate(-90 21 21)"
         />
         <text x="21" y="25" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--text)">
-          {completed}/{total}
+          {display ?? `${completed}/${total}`}
         </text>
       </svg>
-      <span className="text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">ops done</span>
+      <span className="text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</span>
     </span>
   );
 }
@@ -12439,6 +12446,248 @@ function RreStageBar({ run }: { run: RreRun }) {
   );
 }
 
+
+/* ---- Phase 2 visualisation (Dayne, 2026-12-30) ----
+   Nested bars (stage → operation), dials (ops / budget /
+   ambiguity), lights (status + evaluator verdicts), the recorded
+   ambiguity graph, and structured evaluator records. Everything
+   derives from the append-only invocation log via run.progress;
+   ambiguity points are recorded vectors only — with none recorded
+   the graph shows the locked model decay, labelled model-only,
+   never presented as measured. */
+const RRE_AMBIGUITY_DIMS = [
+  { id: "requirements", label: "requirements", color: "#7fa6d9" },
+  { id: "data_model", label: "data_model", color: "#f2d675" },
+  { id: "edge_case", label: "edge_case", color: "#e07b39" },
+  { id: "determinism", label: "determinism", color: "#2fbf71" },
+] as const;
+
+function RreNestedBars({ run }: { run: RreRun }) {
+  return (
+    <div aria-label={`Nested stage and operation progress: ${run.progress.nestedStages.map((stage) => `${stage.label} ${stage.completed}/${stage.invoked}`).join(", ")}`}>
+      {run.progress.nestedStages.map((stage, stageIndex) => (
+        <div key={stage.id} className="mt-2 first:mt-0">
+          <p className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-[var(--dim)]">
+            <RreLight
+              color={stage.invoked === 0 ? "var(--dim)" : stage.completed === stage.invoked ? "#2fbf71" : "var(--accent)"}
+              label={`${stage.label} ${stage.completed} of ${stage.invoked} completed`}
+            />
+            {stage.label} {stage.completed}/{stage.invoked}
+            {stageIndex === run.progress.stageReached && (
+              <span className="rounded-full border border-[var(--accent)] px-1.5 py-px text-[9px] font-black text-[var(--accent)]">
+                furthest reached
+              </span>
+            )}
+          </p>
+          <span className="mt-1 flex h-3.5 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
+            {stage.ops.filter((op) => op.invoked > 0).map((op) => (
+              <span key={op.operationId} className="relative h-full min-w-2"
+                style={{ flexGrow: op.invoked, background: "var(--border)" }}>
+                <span className="absolute inset-y-0 left-0"
+                  style={{
+                    width: `${(op.completed / op.invoked) * 100}%`,
+                    background: op.failed > 0 && op.completed === 0 ? "var(--danger)" : stageIndex === 2 ? "#2fbf71" : "var(--accent)",
+                  }} />
+              </span>
+            ))}
+            {stage.invoked === 0 && <span className="h-full flex-1" />}
+          </span>
+          <span className="mt-1 flex flex-wrap gap-1">
+            {stage.ops.map((op) => (
+              <span key={op.operationId}
+                className="inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-bold"
+                style={{
+                  borderColor: op.invoked === 0 ? "var(--border)" : op.completed === op.invoked ? "#2fbf71" : "var(--accent)",
+                  color: op.invoked === 0 ? "var(--dim)" : "var(--text)",
+                  opacity: op.invoked === 0 ? 0.65 : 1,
+                }}
+                title={`${op.operationId}: ${op.completed}/${op.invoked} completed${op.open ? `, ${op.open} open` : ""}${op.failed ? `, ${op.failed} failed/rejected` : ""}`}>
+                <RreLight
+                  color={op.invoked === 0 ? "var(--dim)" : op.failed > 0 && op.completed === 0 ? "var(--danger)" : op.completed === op.invoked ? "#2fbf71" : "var(--accent)"}
+                  pulse={op.open > 0}
+                  label={`${op.name} ${op.completed}/${op.invoked}`}
+                />
+                {op.emoji} {op.name} {op.completed}/{op.invoked}
+              </span>
+            ))}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RreAmbiguityGraph({ run, registry }: { run: RreRun; registry: RreRegistry }) {
+  const series = run.progress.ambiguitySeries;
+  const threshold = registry.config.ambiguityModel.convergenceThreshold;
+  const shrink = registry.config.ambiguityModel.shrinkPerOpenRound;
+  const width = 320;
+  const height = 132;
+  const pad = { left: 30, right: 8, top: 8, bottom: 20 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const modelRounds = Math.max(3, run.config?.z ?? 3);
+  const points = series.length > 0
+    ? series.map((point) => ({
+        requirements: point.requirements, data_model: point.data_model,
+        edge_case: point.edge_case, determinism: point.determinism, max: point.max,
+      }))
+    : Array.from({ length: modelRounds + 1 }, (_, round) => {
+        const value = shrink ** round;
+        return { requirements: value, data_model: value, edge_case: value, determinism: value, max: value };
+      });
+  const x = (i: number) => pad.left + (points.length <= 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+  const y = (value: number) => pad.top + (1 - Math.min(1, Math.max(0, value))) * plotH;
+  const line = (pick: (point: (typeof points)[number]) => number) =>
+    points.map((point, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(pick(point)).toFixed(1)}`).join(" ");
+  const latest = series[series.length - 1];
+  return (
+    <div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full" role="img"
+        aria-label={series.length > 0
+          ? `Ambiguity graph, ${series.length} recorded vector${series.length === 1 ? "" : "s"} in causal order. Latest maximum ${latest?.max.toFixed(2)} against convergence threshold ${threshold}.`
+          : `Ambiguity model only: ${shrink} times shrink per open round toward convergence threshold ${threshold}. No ambiguity vector recorded in this run yet.`}>
+        {[0, 0.25, 0.5, 0.75, 1].map((value) => (
+          <g key={value}>
+            <line x1={pad.left} x2={width - pad.right} y1={y(value)} y2={y(value)}
+              stroke="var(--border)" strokeWidth="0.6" opacity="0.55" />
+            <text x={pad.left - 4} y={y(value) + 3} textAnchor="end" fontSize="8" fill="var(--dim)">
+              {value.toFixed(2)}
+            </text>
+          </g>
+        ))}
+        <line x1={pad.left} x2={width - pad.right} y1={y(threshold)} y2={y(threshold)}
+          stroke="#2fbf71" strokeWidth="1.4" strokeDasharray="5 3" />
+        <text x={width - pad.right} y={y(threshold) - 3} textAnchor="end" fontSize="8" fontWeight="700" fill="#2fbf71">
+          converge ≤{threshold}
+        </text>
+        {RRE_AMBIGUITY_DIMS.map((dim) => (
+          <path key={dim.id} d={line((point) => point[dim.id])} fill="none"
+            stroke={dim.color} strokeWidth="1.6" opacity={series.length > 0 ? 0.9 : 0.35}
+            strokeDasharray={series.length > 0 ? undefined : "4 3"} />
+        ))}
+        <path d={line((point) => point.max)} fill="none" stroke="var(--text)"
+          strokeWidth="2.4" opacity={series.length > 0 ? 0.95 : 0.4}
+          strokeDasharray={series.length > 0 ? undefined : "4 3"} />
+        {series.length > 0 && points.map((point, i) => (
+          <circle key={i} cx={x(i)} cy={y(point.max)} r="3"
+            fill={point.max <= threshold ? "#2fbf71" : "#d9a441"} stroke="var(--surface)" strokeWidth="1" />
+        ))}
+        {points.map((_, i) => (
+          <text key={i} x={x(i)} y={height - 6} textAnchor="middle" fontSize="8" fill="var(--dim)">
+            {series.length > 0 ? (series[i]?.emoji ?? i + 1) : `r${i}`}
+          </text>
+        ))}
+      </svg>
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-[var(--dim)]">
+        <span className="text-[var(--text)]">— max</span>
+        {RRE_AMBIGUITY_DIMS.map((dim) => (
+          <span key={dim.id} style={{ color: dim.color }}>— {dim.label}</span>
+        ))}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+        {series.length > 0 && latest
+          ? <>Recorded vectors in causal order ({series.map((point) => point.operationId.replace("rre.", "")).join(" → ")}).
+            Latest max <strong className="text-[var(--text)]">{latest.max.toFixed(2)}</strong>
+            {latest.converged ? ` — converged (≤${threshold}).` : " — not converged; one stubborn dimension blocks it."}
+            {" "}Model: ×{shrink} per open round.</>
+          : <>No ambiguity vector recorded in this run yet — the dashed curve is the locked
+            model only (×{shrink} per open round from 1.00, converge at max ≤{threshold}),
+            not measured data. Gate/finish/probe/converge results record a vector and it plots here.</>}
+      </p>
+      {latest && (
+        <span className="mt-2 block" aria-label="Latest ambiguity by dimension">
+          {RRE_AMBIGUITY_DIMS.map((dim) => (
+            <span key={dim.id} className="mt-1 flex items-center gap-2 text-[11px] font-bold">
+              <span className="w-24 shrink-0 text-[var(--dim)]">{dim.label}</span>
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
+                <span className="block h-full rounded-full"
+                  style={{ width: `${latest[dim.id] * 100}%`, background: dim.color }} />
+              </span>
+              <span className="w-10 shrink-0 text-right">{latest[dim.id].toFixed(2)}</span>
+            </span>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function RreEvaluatorRecords({ run }: { run: RreRun }) {
+  const records = run.progress.evaluatorRecords;
+  if (records.length === 0) {
+    return (
+      <p className="text-sm leading-relaxed text-[var(--dim)]">
+        ⚖️ No external evaluator record in this run yet. Gate/finish pass/fail
+        requires ChatGPT's recorded verdict (ADS v1, no self-certification);
+        unresolved records honestly without one.
+      </p>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-2" aria-label="External evaluator records">
+      {records.map((record) => {
+        const color = record.verdict === "pass" ? "#2fbf71" : record.verdict === "fail" ? "var(--danger)" : "#d9a441";
+        return (
+          <li key={record.invocationId} className="rounded-xl border p-3" style={{ borderColor: color }}>
+            <p className="flex flex-wrap items-center gap-2 text-sm font-black">
+              <RreLight color={color} label={`Evaluator verdict ${record.verdict}`} />
+              {record.emoji} {record.operationId} · verdict {record.verdict}
+              <span className="text-xs font-bold text-[var(--dim)]">
+                {record.adsId}/{record.version} · {rreTime(record.at)} Brisbane
+              </span>
+            </p>
+            <blockquote className="mt-1.5 whitespace-pre-wrap border-l-2 pl-3 text-sm leading-relaxed"
+              style={{ borderColor: color }}>
+              “{record.quote}”
+            </blockquote>
+            <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">
+              External evaluator, quoted verbatim — neither Gang nor Nyx can self-certify this verdict.
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function RreRunDials({ run }: { run: RreRun }) {
+  const latest = run.progress.ambiguitySeries[run.progress.ambiguitySeries.length - 1];
+  const budget = run.progress.budget;
+  return (
+    <span className="flex flex-wrap items-start gap-3" aria-label="Run dials">
+      <RreDial completed={run.progress.opsCompleted} total={run.progress.opsTotal} />
+      {budget !== null && (
+        <RreDial completed={run.progress.opsTotal} total={budget} label="budget used"
+          ariaLabel={`${run.progress.opsTotal} of ${budget} budgeted operations invoked`} />
+      )}
+      <RreDial completed={0} total={1} label="ambiguity"
+        display={latest ? latest.max.toFixed(2) : "—"}
+        fractionOverride={latest ? 1 - latest.max : 0}
+        ariaLabel={latest
+          ? `Latest recorded maximum ambiguity ${latest.max.toFixed(2)}${latest.converged ? ", converged" : ", not converged"}`
+          : "No ambiguity vector recorded yet"} />
+      <span className="flex flex-col gap-1 pt-1 text-[11px] font-bold text-[var(--dim)]" aria-label="Run lights">
+        <span className="inline-flex items-center gap-1.5">
+          <RreLight color={RRE_RUN_STATUS_STYLE[run.effectiveStatus].color}
+            pulse={run.effectiveStatus === "dispatched"} label={`Run ${RRE_RUN_STATUS_STYLE[run.effectiveStatus].label}`} />
+          {RRE_RUN_STATUS_STYLE[run.effectiveStatus].label}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <RreLight color={run.progress.opsOpen > 0 ? "#d9a441" : "var(--dim)"}
+            pulse={run.progress.opsOpen > 0} label={`${run.progress.opsOpen} operations open`} />
+          {run.progress.opsOpen} open · {run.progress.opsFailed} failed · {run.progress.opsRejected} rejected
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <RreLight color={latest ? (latest.converged ? "#2fbf71" : "#d9a441") : "var(--dim)"}
+            label={latest ? `Ambiguity ${latest.converged ? "converged" : "not converged"}` : "Ambiguity not recorded"} />
+          {latest ? `ambiguity ${latest.converged ? "converged" : "open"}` : "ambiguity unrecorded"}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 function RreAnswerDiagram({ run, registry }: { run: RreRun; registry: RreRegistry }) {
   const participant = (id: RreParticipantId) =>
     registry.duoDuo.participants.find((p) => p.id === id);
@@ -12461,11 +12710,17 @@ function RreAnswerDiagram({ run, registry }: { run: RreRun; registry: RreRegistr
             }}
           >
             {participant(side)?.emoji} {NAME[side]} <span className="opacity-70">{participant(side)?.symbol}</span>
+            {run.wrap && run.wrap.outer === side && (
+              <span className="ml-1.5 rounded-md border border-current px-1.5 py-px text-[11px] font-black"
+                title={run.wrap.rule}>
+                ({participant(run.wrap.inner)?.emoji} {run.wrap.innerName})
+              </span>
+            )}
           </span>
         </span>
       ))}
       <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
-        #{run.stateNumber} {run.symbolic} · {run.mode}
+        #{run.stateNumber} {run.symbolic} · {run.mode}{run.wrap ? " · wrap" : ""}
       </span>
       {run.progress.soloOps > 0 && (
         <span className="rounded-full border border-[#d9a441] px-2 py-0.5 text-[11px] font-bold text-[#d9a441]">
@@ -12737,6 +12992,44 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
         ))}
       </div>
 
+      {/* Phase 2 visualisation: nested bars, dials/lights,
+          ambiguity graph, evaluator records, wrap shape */}
+      <section aria-label="Run visualisation" className="mt-3 rounded-xl border border-[var(--border)] p-3">
+        <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+          📊 Visualisation · nested bars · dials · lights
+        </p>
+        {run.wrap && (
+          <p className="mt-2 rounded-lg bg-[var(--surface-2)] p-2.5 text-sm leading-relaxed">
+            <strong>Wrap:</strong> {run.wrap.outerName} fronts, {run.wrap.innerName} ({run.wrap.innerKind})
+            inner. {run.wrap.rule}
+          </p>
+        )}
+        <div className="mt-3">
+          <RreRunDials run={run} />
+        </div>
+        <div className="mt-3">
+          <RreNestedBars run={run} />
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-4 min-[720px]:grid-cols-2">
+          <div>
+            <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+              📉 Ambiguity graph
+            </p>
+            <div className="mt-1.5">
+              <RreAmbiguityGraph run={run} registry={registry} />
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+              ⚖️ Evaluator record
+            </p>
+            <div className="mt-1.5">
+              <RreEvaluatorRecords run={run} />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 2 · Causal chain diagram */}
       <section aria-label="Causal chain" className="mt-3">
         <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
@@ -12822,7 +13115,11 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
             Next operation as {NAME[board.me]}
             <span className="ml-2 text-xs font-semibold text-[var(--dim)]">
               dispatches to {NAME[board.me]}'s own Muse
-              {run.mode === "solo" ? " · solo mode: governance ops execute solo-labelled" : " · duo mode: governance ops park for partner acceptance"}
+              {run.mode === "solo"
+                ? " · solo mode: governance ops execute solo-labelled"
+                : run.wrap
+                  ? ` · wrap duo mode: governance ops park for partner acceptance; consult ${run.wrap.innerName} (inner) as provenance`
+                  : " · duo mode: governance ops park for partner acceptance"}
             </span>
           </p>
           <div className="mt-2 flex gap-1.5" role="group" aria-label="Run operation stage">
@@ -13180,25 +13477,29 @@ function RreStateDetail({ state, registry, me }: {
         : "Solo: one agent answers alone"],
     ["Answerers", state.answerers.map((side) => NAME[side]).join(" + ")],
     ["Wrapped (inner)", wrapped ? `${wrapped.emoji} ${wrapped.name} (${wrapped.kind}, symbol ${wrapped.symbol})` : "— nobody is wrapped in this mode"],
-    ["Mode", state.answerKind === "coanswer" ? "Duo" : "Solo"],
+    ["Mode", state.answerKind === "solo" ? "Solo" : "Duo"],
     ["Acceptance", state.answerKind === "coanswer"
       ? "Partner acceptance on governance operations — actor ≠ acceptor"
       : state.answerKind === "wrap"
-        ? "Phase 3 — approval/clarification loops land with wraps"
+        ? state.live
+          ? "Duo mode: partner acceptance on governance operations — actor ≠ acceptor; the inner consultation is provenance, never acceptance, and governance is never solo-degraded in a wrap"
+          : "Forbidden — cross-human wrap, refused by name; no acceptance path exists"
         : "Solo-labelled: governance operations execute without partner acceptance, labelled solo and supersedeable"],
-    ["Resonance", state.answerKind === "coanswer"
-      ? "Earnable only from verifiable contribution events (handover accepted without rework, partner unblocked, review catches that changed the artefact) — never from starting a run, verbosity, or affection"
+    ["Resonance", state.answerKind !== "solo" && state.live
+      ? "Earnable only from verifiable contribution events (handover accepted without rework, partner unblocked, review catches that changed the artefact) — never from starting a run, verbosity, affection, or the inner consultation itself"
       : state.live
         ? "No duo Resonance in a solo mode"
-        : "Nothing to earn while not live; starting this mode is refused by name"],
+        : "Nothing to earn — this mode is forbidden and refused by name"],
     ["Dispatch", !state.live
-      ? "No dispatch — this mode is represented in the matrix and refused by name if invoked"
-      : others.length > 0
-        ? `${others.map((side) => NAME[side]).join(" + ")} get an inbox notice and dispatch from their side; the run queues honestly until then — never auto-retried, never shown as progress it has not made`
-        : "Operations dispatch from the run once it starts, to the answering side's own Muse"],
+      ? "No dispatch — cross-human wrap forbidden, refused by name if invoked"
+      : state.answerKind === "wrap"
+        ? `${state.answerers.map((side) => NAME[side]).join(" + ")} (outer) dispatch from their side and consult ${wrapped?.name ?? "the inner participant"} (inner) as provenance; the inner side is inboxed when it is not already the answering side. The run queues honestly until the outer side dispatches — never auto-retried.`
+        : others.length > 0
+          ? `${others.map((side) => NAME[side]).join(" + ")} get an inbox notice and dispatch from their side; the run queues honestly until then — never auto-retried, never shown as progress it has not made`
+          : "Operations dispatch from the run once it starts, to the answering side's own Muse"],
     ["Availability", state.live
-      ? "Phase 1 · live now"
-      : "Phase 3 · not yet live (wraps ship after Phase 1 solo/direct + co-answer)"],
+      ? state.phase === 3 ? "Phase 3 wrap · live now" : "Phase 1 · live now"
+      : `Forbidden · ${state.refusalReason ?? "cross-human wrap"}`],
     ["Good for", rreStateGoodFor(state, registry)],
   ];
   return (
@@ -13210,7 +13511,7 @@ function RreStateDetail({ state, registry, me }: {
             borderColor: state.live ? "#2fbf71" : "#d9a441",
             color: state.live ? "#2fbf71" : "#d9a441",
           }}>
-          {state.live ? "Phase 1 · live" : "Phase 3 · not yet live"}
+          {state.live ? (state.phase === 3 ? "Phase 3 wrap · live" : "Phase 1 · live") : "⛔ cross-human · forbidden"}
         </span>
         <span className="text-xs font-bold text-[var(--dim)]">state #{state.n} of 20</span>
       </p>
@@ -13228,7 +13529,9 @@ function RreStateDetail({ state, registry, me }: {
           co-answer; two symbols side by side are a wrap — outer first, inner second
           (e.g. <code>12</code> = Gang(Nyx), <code>2B</code> = Nyx(Gem)). Depth stays 1:
           nested forms like <code>A(B(C))</code> are audit notation only, never routing,
-          and cross-human wraps Gang(Gem) / Nyx(Dayne) are forbidden to preserve duo boundaries.
+          and cross-human wraps are forbidden to preserve duo boundaries: Gang(Gem) / Nyx(Dayne)
+          are not in the matrix, and the agent-asked cross-duo human chains 10 (1&gt; 2B) /
+          20 (2&gt; 1A) refuse by name. The other eight wraps are live.
         </p>
       </div>
       <dl className="mt-2 grid grid-cols-1 gap-x-4 min-[560px]:grid-cols-2">
@@ -14139,7 +14442,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
 
   const submitCreate = () => {
     if (chosen && !chosen.live) {
-      setError(`${rreStateName(chosen, registry)} is a Phase 3 wrap — not yet live, so it can be inspected but not started. Pick a live mode to start a run.`);
+      setError(`${rreStateName(chosen, registry)} is forbidden — ${chosen.refusalReason ?? "cross-human wrap"}. Pick a live mode to start a run.`);
       return;
     }
     if (!initPrompt.trim()) {
@@ -14214,6 +14517,19 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                 {run.progress.gates.length > 0 && (
                   <span className="text-xs font-semibold text-[var(--dim)]">
                     🚦 {run.progress.gates.length} gate/lock{run.progress.gates.length === 1 ? "" : "s"}
+                  </span>
+                )}
+                {run.progress.ambiguitySeries.length > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--dim)]">
+                    <RreLight
+                      color={run.progress.ambiguitySeries[run.progress.ambiguitySeries.length - 1]?.converged ? "#2fbf71" : "#d9a441"}
+                      label="Latest recorded ambiguity" />
+                    ambiguity {run.progress.ambiguitySeries[run.progress.ambiguitySeries.length - 1]?.max.toFixed(2)}
+                  </span>
+                )}
+                {run.progress.evaluatorRecords.length > 0 && (
+                  <span className="text-xs font-semibold text-[var(--dim)]">
+                    ⚖️ {run.progress.evaluatorRecords[run.progress.evaluatorRecords.length - 1]?.verdict}
                   </span>
                 )}
               </span>
@@ -14309,8 +14625,8 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                   type="button"
                   aria-pressed={selectedState === s.n}
                   aria-describedby="rre-selected-mode-detail"
-                  aria-label={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, symbolic ${s.symbolic}, state ${s.n}${s.live ? ", live" : ", Phase 3, not yet live"}. Long-press for full detail.`}
-                  title={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)} (${s.symbolic}, state #${s.n}). ${rreStateDescription(s, registry)} ${s.live ? "Phase 1 · live." : "Phase 3 · not yet live."} Long-press for the full tooltip.`}
+                  aria-label={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, symbolic ${s.symbolic}, state ${s.n}${s.live ? ", live" : ", cross-human wrap, forbidden"}. Long-press for full detail.`}
+                  title={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)} (${s.symbolic}, state #${s.n}). ${rreStateDescription(s, registry)} ${s.live ? "Live." : "Cross-human wrap — forbidden."} Long-press for the full tooltip.`}
                   onPointerDown={() => {
                     suppressClick.current = false;
                     pressTimer.current = window.setTimeout(() => {
@@ -14372,7 +14688,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                     <button
                       key={s.n}
                       type="button"
-                      aria-label={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, symbolic ${s.symbolic}, state ${s.n}${s.live ? ", live Phase 1" : ", wrap Phase 3 not yet live"} — detail`}
+                      aria-label={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, symbolic ${s.symbolic}, state ${s.n}${s.live ? ", live" : ", cross-human wrap, forbidden"} — detail`}
                       title={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)} (${s.symbolic}, state #${s.n}). ${rreStateDescription(s, registry)}`}
                       onClick={() => setStateTooltip(s)}
                       className="rounded-lg border px-2 py-1 text-xs font-bold"
@@ -14388,6 +14704,19 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                   ))}
                 </div>
               ))}
+              <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-[var(--dim)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <RreLight color="#2fbf71" label="Live states" />
+                  {registry.duoDuo.states.filter((state) => state.live).length} live
+                  ({registry.duoDuo.states.filter((state) => state.live && state.phase === 1).length} Phase 1 +
+                  {" "}{registry.duoDuo.states.filter((state) => state.live && state.phase === 3).length} Phase 3 wraps)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <RreLight color="var(--danger)" label="Forbidden states" />
+                  {registry.duoDuo.states.filter((state) => !state.live).length} cross-human forbidden
+                </span>
+                <span>Two symbols side by side = wrap, outer(inner)</span>
+              </p>
               <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
                 {registry.duoDuo.note} Tap a state for detail; long-press works too.
               </p>
@@ -14404,7 +14733,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
             {create.isPending
               ? "Starting…"
               : chosen && !chosen.live
-                ? `⏳ ${rreStateName(chosen, registry)} — Phase 3, not yet live`
+                ? `⛔ ${rreStateName(chosen, registry)} — cross-human wrap, forbidden`
                 : `🧪 Start run — ${chosen ? rreStateName(chosen, registry) : ""} · queues for ${chosen ? chosen.answerers.map((side) => NAME[side]).join(" + ") : ""}`}
           </button>
         </div>
@@ -14422,8 +14751,8 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
       )}
       {runs.data && liveRuns.length === 0 && (
         <p className="mt-2 rounded-2xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--dim)]">
-          No live runs. Start one above — solo, direct peer, or co-answer — or rerun a
-          past initialization prompt from history.
+          No live runs. Start one above — solo, direct peer, co-answer, or a wrap
+          (outer fronts, inner consulted) — or rerun a past initialization prompt from history.
         </p>
       )}
       <ul className="mt-2 flex flex-col gap-2" aria-label="Live RRE runs">
@@ -14489,7 +14818,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
             <p className="mt-3 text-sm text-[var(--dim)]">
               {stateTooltip.live
                 ? `Live — asked by ${participant(stateTooltip.asker)?.name}${participant(stateTooltip.asker)?.kind === "agent" ? " via the createRreRun action" : " from their side of the Space"}.`
-                : "Represented in the data model and refused by name if invoked — wraps ship in Phase 3."}
+                : "Cross-human wrap — forbidden and refused by name if invoked."}
             </p>
           )}
         </div>
@@ -14590,6 +14919,44 @@ function RreInvocationCard({ inv, board, expanded, onToggle, respondRationale, o
           )}
           {inv.validationOutcome && (
             <p className="mt-1 font-semibold">Validation outcome: {inv.validationOutcome}</p>
+          )}
+          {inv.evaluatorRecord && (
+            <div className="mt-2 rounded-xl border p-3"
+              style={{ borderColor: inv.evaluatorRecord.verdict === "pass" ? "#2fbf71" : inv.evaluatorRecord.verdict === "fail" ? "var(--danger)" : "#d9a441" }}>
+              <p className="flex flex-wrap items-center gap-2 font-black">
+                <RreLight
+                  color={inv.evaluatorRecord.verdict === "pass" ? "#2fbf71" : inv.evaluatorRecord.verdict === "fail" ? "var(--danger)" : "#d9a441"}
+                  label={`Evaluator verdict ${inv.evaluatorRecord.verdict}`} />
+                ⚖️ External evaluator · verdict {inv.evaluatorRecord.verdict}
+                <span className="text-xs font-bold text-[var(--dim)]">
+                  {inv.evaluatorRecord.adsId}/{inv.evaluatorRecord.version}
+                </span>
+              </p>
+              <blockquote className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">
+                “{inv.evaluatorRecord.quote}”
+              </blockquote>
+              <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">
+                Quoted verbatim — no self-certification by either side.
+              </p>
+            </div>
+          )}
+          {inv.ambiguity && (
+            <div className="mt-2" aria-label={`Recorded ambiguity, maximum ${inv.ambiguity.max.toFixed(2)}${inv.ambiguity.converged ? ", converged" : ""}`}>
+              <p className="text-xs font-black uppercase tracking-wide text-[var(--dim)]">
+                📉 Ambiguity · max {inv.ambiguity.max.toFixed(2)}
+                {inv.ambiguity.converged ? " · converged ≤0.05" : " · not converged"}
+              </p>
+              {RRE_AMBIGUITY_DIMS.map((dim) => (
+                <span key={dim.id} className="mt-1 flex items-center gap-2 text-[11px] font-bold">
+                  <span className="w-24 shrink-0 text-[var(--dim)]">{dim.label}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
+                    <span className="block h-full rounded-full"
+                      style={{ width: `${(inv.ambiguity?.[dim.id] ?? 0) * 100}%`, background: dim.color }} />
+                  </span>
+                  <span className="w-10 shrink-0 text-right">{inv.ambiguity?.[dim.id].toFixed(2)}</span>
+                </span>
+              ))}
+            </div>
           )}
           {inv.evidenceRefs.length > 0 && (
             <p className="mt-1 break-words text-xs text-[var(--dim)]">
