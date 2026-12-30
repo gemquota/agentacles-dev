@@ -2219,7 +2219,7 @@ function reminderFor(turnSince: string, turnPerson: Person): { level: number; la
    too at 32px wide. Active/filled reads by signal border +
    inset underline, applied identically everywhere. */
 const TOPBAR_BTN_CLASS =
-  "flex h-8 min-h-0 shrink-0 items-center justify-center gap-1 rounded-lg border px-0.5 text-[13px] font-bold leading-none text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]";
+  "flex h-11 min-h-11 shrink-0 items-center justify-center gap-1 rounded-lg border px-0.5 text-[13px] font-bold leading-none text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]";
 const TOPBAR_BTN_STYLE: React.CSSProperties = {
   borderColor: "var(--border)",
   background: "var(--topbar-btn)",
@@ -2296,7 +2296,7 @@ function SynergyMeter({
   // The one shared top-bar button style (TOPBAR_BTN_CLASS):
   // h-8, rounded-lg, bordered, darker lower-contrast ground,
   // 13px bold label, 16px glyph. Icon-only buttons add w-8.
-  const symbolBtn = `${TOPBAR_BTN_CLASS} w-8 px-0`;
+  const symbolBtn = `${TOPBAR_BTN_CLASS} w-11 px-0`;
   const symbolStyle = TOPBAR_BTN_STYLE;
   // The closing orbit only plays once the menu has been opened;
   // on first mount the resting order just sits there.
@@ -23295,7 +23295,7 @@ export function App() {
                 aria-expanded={helpOpen}
                 title="Ideas"
                 onClick={() => (helpOpen ? setHelpOpen(false) : openHelp())}
-                className={`${TOPBAR_BTN_CLASS} w-8 px-0 text-base`}
+                className={`${TOPBAR_BTN_CLASS} w-11 px-0 text-base`}
                 style={topbarBtnStyle(helpOpen, helpOpen)}
               >
                 <span aria-hidden="true" className="leading-none">💡</span>
@@ -23305,7 +23305,7 @@ export function App() {
                 aria-label="Close chat with Muse"
                 title="Close chat"
                 onClick={() => { setChatOpen(false); setHelpOpen(false); }}
-                className={`${TOPBAR_BTN_CLASS} w-8 px-0`}
+                className={`${TOPBAR_BTN_CLASS} w-11 px-0`}
                 style={TOPBAR_BTN_STYLE}
               >
                 <X size={16} aria-hidden="true" />
@@ -23394,7 +23394,7 @@ export function App() {
                   type="submit"
                   aria-label="Send message to Muse"
                   disabled={sendMuseChat.isPending}
-                  className={`${TOPBAR_BTN_CLASS} w-8 px-0 disabled:opacity-60`}
+                  className={`${TOPBAR_BTN_CLASS} w-11 px-0 disabled:opacity-60`}
                   style={TOPBAR_BTN_STYLE}
                 >
                   {sendMuseChat.isPending
@@ -23443,7 +23443,7 @@ export function App() {
               }
               title="Save draft"
               onClick={saveDraftNow}
-              className={`${TOPBAR_BTN_CLASS} w-8 px-0`}
+              className={`${TOPBAR_BTN_CLASS} w-11 px-0`}
               style={topbarBtnStyle(draftStatus.state === "saved", false)}
             >
               {draftStatus.state === "saving" ? (
@@ -23474,7 +23474,7 @@ export function App() {
               if (chatOpen) { setChatOpen(false); setHelpOpen(false); }
               else setChatOpen(true);
             }}
-            className={`${TOPBAR_BTN_CLASS} ml-auto w-8 px-0 text-base`}
+            className={`${TOPBAR_BTN_CLASS} ml-auto w-11 px-0 text-base`}
             style={topbarBtnStyle(chatOpen, chatOpen)}
           >
             <span aria-hidden="true" className="leading-none">

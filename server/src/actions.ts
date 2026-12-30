@@ -52,6 +52,7 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { contracts } from "@space/privileged";
+import { syncStageTransition, validateRreResult, validateSyncConfirmation } from "./execution-contract";
 import * as schema from "./schema";
 import {
   RRE_AMBIGUITY_MODEL,
@@ -3256,6 +3257,10 @@ const syncStateResponse = z.object({
       totalBytes: z.number(),
     })
     .nullable(),
+  /* Explicit snapshot state: a failed read is "failed" with the
+     reason preserved, never a bare null that reads as success. */
+  snapshotState: z.enum(["completed", "failed", "unavailable"]),
+  snapshotError: z.string().nullable(),
   history: z.array(syncRunResponse),
   featureBranches: z.array(featureBranchResponse),
   branchOps: z.array(branchOpResponse),
@@ -3547,6 +3552,8 @@ async function loadSyncState(
       commit.sha === lastPulledSha || commit.sha.startsWith(lastPulledSha),
   );
   let snapshot: z.infer<typeof syncStateResponse>["snapshot"] = null;
+  let snapshotState: "completed" | "failed" = "failed";
+  let snapshotError: string | null = null;
   try {
     const meta = await ctx.executePrivileged(contracts.readSourceSnapshot, {
       spaceDir: ctx.spaceDir,
@@ -3556,8 +3563,11 @@ async function loadSyncState(
       fileCount: meta.fileCount,
       totalBytes: meta.totalBytes,
     };
-  } catch {
+    snapshotState = "completed";
+  } catch (err) {
     snapshot = null;
+    snapshotState = "failed";
+    snapshotError = err instanceof Error ? err.message : String(err);
   }
   const featureRows = await db
     .select()
@@ -3637,6 +3647,8 @@ async function loadSyncState(
     lastPulledSha,
     behindBy: pulledIndex >= 0 ? pulledIndex : null,
     snapshot,
+    snapshotState,
+    snapshotError,
     history: rows.map(syncRunOut),
     featureBranches,
     branchOps: opRows.map(branchOpOut),
@@ -3748,7 +3760,7 @@ function syncTaskMessage(row: SyncRunRow, token: string): string {
     "",
     `Channels: base 💞🐦🚧 = ${BASE_REPO.fullName} (${BASE_REPO.url}), READ-ONLY from this Space — never push there. 💎 Agentacles stable (pub) = ${PUB_REPO.fullName} — a sync never touches pub; publishing pub is a separate deliberate act. 🐦 Agentacles canary (dev) = this Space (${SYNC_TARGET.slug}), snapshot repo ${DEV_REPO.fullName} (${DEV_REPO.url}).`,
     "",
-    "Record every stage as you go by calling advanceSyncStage with this run's id and token (below), the stage key, its status (active/waiting/done/failed/skipped), a plain detail, and evidence where you have it (sha, behindCount, comparison, baseChecked, dataPreserved). Never mark a stage done without evidence; waiting on a GitHub approval card is 'waiting', a timeout is unresolved — neither is a failure.",
+    "Record every stage as you go by calling advanceSyncStage with this run's id and token (below), the stage key, its status (active/waiting/done/failed/skipped), a plain detail, and evidence where you have it (sha, behindCount, comparison, baseChecked, dataPreserved). Never mark a stage done without evidence (the server rejects done without detail/SHA, base/pull/push require the observed SHA, and confirmSync booleans are claims that cannot mark stages done or produce synced without prior stage evidence + matching baseSha/pulledSha); waiting on a GitHub approval card is 'waiting', a timeout is unresolved — neither is a failure.",
     "",
     `Stage 1 — base: Check the real HEAD of ${BASE_REPO.fullName} main (git ls-remote / clone). Advance base to done with that exact SHA as evidence. If the repo cannot be fetched, advance base to failed with the reason and confirmSync synced=false.`,
     "Stage 2 — diff: Run a real diff check of base HEAD against the last-pulled commit (the drawer shows it; baseline 36ecd70 until a pull records newer): commits between, files changed and line stats from the actual repos. Record behindCount. If base HEAD is the last-pulled commit, behindCount is 0 and the pull stage is skipped as already up to date — say so plainly, never invent a newer build. If diff stats are genuinely unavailable, record that honestly — never invent diff numbers.",
@@ -4850,6 +4862,11 @@ async function createRreRunRow(
     const [winner] = await db.select().from(schema.rreRuns)
       .where(eq(schema.rreRuns.idempotencyKey, args.idempotencyKey)).limit(1);
     if (!winner) throw new Error("Couldn't record that run — try again.");
+    if (winner.asker !== args.asker) {
+      throw new Error(
+        `Refused: idempotency key "${args.idempotencyKey}" already belongs to ${RRE_PARTICIPANTS[winner.asker].name}'s run. Use a fresh key for a new run.`,
+      );
+    }
     return { row: winner, deduplicated: true };
   }
   for (const side of args.state.answerers) {
@@ -8891,6 +8908,11 @@ export const Actions = {
         edge_case: z.number().min(0).max(1),
         determinism: z.number().min(0).max(1),
       }).optional(),
+      evaluatorReceipt: z.object({
+        invocationId: z.string().trim().min(1).max(80),
+        evidenceRef: z.string().trim().min(1).max(300),
+        evaluator: z.string().trim().min(1).max(80),
+      }).optional(),
     }),
     response: z.object({
       invocation: rreInvocationSchema,
@@ -8910,7 +8932,13 @@ export const Actions = {
       if (verified && verified !== row.actor) {
         throw new Error("That RRE invocation belongs to the other side.");
       }
-      const outcome = args.outcome ?? "completed";
+      const contractCheck = validateRreResult({
+        invocationId: args.invocationId, actor: row.actor,
+        outcome: args.outcome, validationOutcome: args.validationOutcome,
+        evidenceRefs: args.evidenceRefs, evaluatorReceipt: args.evaluatorReceipt,
+      });
+      if (!contractCheck.ok) throw new Error(contractCheck.reason);
+      const outcome = contractCheck.outcome;
       /* No self-certification (ADS v1): a pass/fail gate/finish
          verdict against a recorded evaluator requires the
          external evaluatorRecord — matching ADS id/version,
@@ -9695,6 +9723,10 @@ export const Actions = {
       const now = new Date();
       const stages = parseSyncStages(row) ?? freshSyncStages();
       const stage = stages.find((s) => s.key === args.stage);
+      if (!stage) return { ok: false, run: null };
+      const stageCheck = syncStageTransition(stage.status, args.status,
+        { detail: args.detail, sha: args.sha, comparison: args.comparison }, args.stage);
+      if (!stageCheck.ok) return { ok: false, run: syncRunOut(row) };
       if (stage) {
         stage.status = args.status;
         stage.at = now.toISOString();
@@ -9799,11 +9831,12 @@ export const Actions = {
         flags[flagKey] = value;
         const stage = stages.find((s) => s.key === key);
         if (!stage || stage.status === "done") return;
-        if (value) {
-          stage.status = "done";
-          stage.at = now.toISOString();
-          if (!stage.detail) stage.detail = doneDetail;
-        } else if (stage.status === "active" || stage.status === "waiting") {
+        /* Caller booleans are claims, not proof (card 07): they never
+           mark a stage done. Stages become done only via
+           advanceSyncStage with evidence. A false claim still fails
+           an in-flight stage honestly. */
+        void doneDetail;
+        if (!value && (stage.status === "active" || stage.status === "waiting")) {
           stage.status = "failed";
           stage.at = now.toISOString();
           stage.detail = "Reported not done at final confirm.";
@@ -9815,25 +9848,18 @@ export const Actions = {
       applyBoolean("push", args.devPushed, "devPushed", "Dev snapshot pushed to gemquota/agentacles-dev (confirmed at final report).");
       applyBoolean("overlay", args.gitOverlayRetained, "gitOverlayRetained", "Git tab and version lines verified after the pull (confirmed at final report).");
       if (args.dataPreserved !== undefined) flags.dataPreserved = args.dataPreserved;
-      if (args.baseSha) {
-        const base = stages.find((s) => s.key === "base");
-        if (base && base.status !== "done") {
-          base.status = "done";
-          base.at = now.toISOString();
-          base.sha = args.baseSha.toLowerCase();
-          if (!base.detail) {
-            base.detail = `Base HEAD ${args.baseSha.slice(0, 7)} observed in ${BASE_REPO.fullName}.`;
-          }
+      if (args.synced) {
+        const confirmCheck = validateSyncConfirmation(stages,
+          { pulledSha: args.pulledSha, baseSha: args.baseSha });
+        if (!confirmCheck.ok) {
+          await logEvent(ctx, "system", "system",
+            `Sync run #${row.id} synced claim refused — ${confirmCheck.reason} Token not burned; record stage evidence via advanceSyncStage and re-confirm, or confirm synced=false.`);
+          return { ok: false, run: syncRunOut(row) };
         }
       }
       const pull = stages.find((s) => s.key === "pull");
       if (pull) {
-        if (args.synced && pull.status !== "skipped") {
-          pull.status = "done";
-          pull.at = now.toISOString();
-          if (args.pulledSha) pull.sha = args.pulledSha.toLowerCase();
-          if (!pull.detail) pull.detail = args.summary;
-        } else if (pull.status === "active" || pull.status === "waiting") {
+        if (!args.synced && (pull.status === "active" || pull.status === "waiting")) {
           pull.status = "failed";
           pull.at = now.toISOString();
           pull.detail = args.summary;

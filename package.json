@@ -24,7 +24,9 @@
     "build": "bun run build:server && bun run build:client",
     "build:client": "bun ./client/build.mjs",
     "build:server": "cd server && bun build ./src/actions.ts --target=bun --outfile=./dist/actions.js",
-    "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json"
+    "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json",
+    "test": "bun test tests/",
+    "check:version": "node scripts/check-version.mjs"
   },
   "type": "module",
   "version": "0.9.38"
