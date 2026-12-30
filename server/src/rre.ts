@@ -55,6 +55,44 @@ export const RRE_REGISTRY_VERSION = 1;
 export const RRE_PARKED_COUNT = 185;
 export const RRE_EVALUATOR_UNSET = { adsId: "unset", version: "unset" } as const;
 
+/* Immutable evaluator ADS v1 (Dayne, 2026-12-30): the evaluator
+   is ChatGPT via browser — external to both sides, so neither
+   Gang nor Nyx can self-certify a gate/finish verdict. Recorded
+   as adsId "chatgpt-browser", version "prompt-v1". Criteria:
+   ambiguity scoring (the locked ambiguity model), falsifier/
+   probe pass, partner acceptance required to change the
+   evaluator (rre.configure only — run/invocation overrides are
+   refused), and Resonance attaches only to partner-accepted
+   locks (solo locks earn none; invocations still earn zero by
+   themselves). Dispatch/record flow: the executing Muse sends
+   the ADS v1 prompt below to ChatGPT in the browser with the
+   ambiguity vector and falsifier/probe evidence, then records
+   ChatGPT's verdict verbatim via recordRreResult
+   evaluatorRecord — a pass/fail without that external record
+   is refused server-side. ChatGPT unreachable = unresolved,
+   never a substituted own judgment. */
+export const RRE_EVALUATOR_ADS_V1 = {
+  adsId: "chatgpt-browser",
+  version: "prompt-v1",
+} as const;
+export const RRE_EVALUATOR_ADS_V1_SPEC = {
+  adsId: RRE_EVALUATOR_ADS_V1.adsId,
+  version: RRE_EVALUATOR_ADS_V1.version,
+  external: "ChatGPT via browser — external to Gang and Nyx; no self-certification.",
+  criteria: [
+    "Ambiguity scoring: score requirements/data_model/edge_case/determinism 0–1; convergence only at max(...) <= 0.05 (0.7x shrink per open round).",
+    "Falsifier/probe pass: the claim survives its stated falsifier and the probe questions, or the verdict is fail/unresolved — never pass on assertion.",
+    "Partner acceptance required to change the evaluator: rre.configure (partner acceptance + checkpoint + rationale) is the only path; per-run/per-invocation evaluator overrides are refused.",
+    "Resonance only partner-accepted locks: a solo-labelled lock earns no Resonance; invocations earn zero by themselves.",
+  ],
+  prompt:
+    "You are the external evaluator for a two-agent refinement run (ADS v1, prompt-v1). You are not either agent and must not take their word for anything. Given the claim, the ambiguity vector (requirements, data_model, edge_case, determinism), and the falsifier/probe evidence below: (1) re-score each ambiguity dimension 0–1 from the evidence only; (2) check whether the falsifier was actually run and whether the probes were answered with evidence, not assertion; (3) return exactly one verdict line 'VERDICT: pass', 'VERDICT: fail' or 'VERDICT: unresolved', then your four ambiguity scores, then one sentence of reasoning. Pass requires max ambiguity <= 0.05 AND falsifier/probe pass. Anything unproven is unresolved, not pass.",
+} as const;
+export function rreEvaluatorIsAdsV1(evaluator: { adsId: string; version: string }): boolean {
+  return evaluator.adsId === RRE_EVALUATOR_ADS_V1.adsId &&
+    evaluator.version === RRE_EVALUATOR_ADS_V1.version;
+}
+
 export const RRE_DRAWERS: Array<{ id: RreDrawerId; emoji: string; label: string; blurb: string }> = [
   { id: "generate", emoji: "💡", label: "Generate", blurb: "Ideate and transform" },
   { id: "interrogate", emoji: "❔", label: "Interrogate", blurb: "Questions and ambiguity" },
@@ -133,7 +171,7 @@ export const RRE_CORE_OPERATIONS: RreOperationDefinition[] = [
   {
     id: "rre.gate", version: 1, name: "gate", emoji: "🚦", aliases: ["🚦"],
     drawer: "validate", kind: "query",
-    summary: "Evaluate the pass/fail gate against the evaluator (ADS) reference recorded on the invocation.",
+    summary: "Evaluate the pass/fail gate against the immutable external evaluator (ADS v1: ChatGPT via browser, chatgpt-browser/prompt-v1 — ambiguity scoring + falsifier/probe pass). Dispatch/record only: no self-certification.",
     policy: policy({ resonanceEligible: true }),
     status: "core",
   },
@@ -152,7 +190,7 @@ export const RRE_CORE_OPERATIONS: RreOperationDefinition[] = [
   {
     id: "rre.lock", version: 1, name: "lock", emoji: "⚓", aliases: ["⚓"],
     drawer: "govern", kind: "state_transition",
-    summary: "Lock an accepted decision or constraint, append-only. Partner acceptance + rationale mandatory; a lock never silently overwrites an earlier lock.",
+    summary: "Lock an accepted decision or constraint, append-only. Partner acceptance + rationale mandatory; a lock never silently overwrites an earlier lock. Resonance attaches only to partner-accepted locks — a solo lock earns none.",
     policy: policy({
       executionMode: "proposal",
       requiresPartnerAcceptance: true,
@@ -522,8 +560,9 @@ export interface RreConfig {
 /* Canonical defaults = cosmos (live stack): U=4 Stress Testing,
    M=1 Hybrid, X=3, Y=3, Z=3, depth=2 Standard. Budget is the
    Agentacles-local per-run operation cap (not a source value;
-   the source token budget lives in RRE_AMBIGUITY_MODEL) and the
-   evaluator stays explicitly unset/unset. */
+   the source token budget lives in RRE_AMBIGUITY_MODEL). The
+   evaluator default is the immutable ADS v1 external evaluator
+   (Dayne, 2026-12-30): chatgpt-browser/prompt-v1. */
 export const RRE_CONFIG_DEFAULTS: RreConfig = {
   u: 4,
   m: 1,
@@ -532,7 +571,7 @@ export const RRE_CONFIG_DEFAULTS: RreConfig = {
   z: 3,
   depth: 2,
   budget: 25,
-  evaluator: { ...RRE_EVALUATOR_UNSET },
+  evaluator: { ...RRE_EVALUATOR_ADS_V1 },
   ambiguityThreshold: RRE_AMBIGUITY_MODEL.convergenceThreshold,
   terminationConditions: [],
 };
@@ -620,9 +659,9 @@ export const RRE_CONFIG_FIELDS: RreConfigField[] = [
 ];
 
 export const RRE_CONFIG_EVALUATOR_FIELD = {
-  label: "Evaluator — ADS id + version",
-  description: "The immutable evaluator reference gate/finish verdicts are measured against. Default is unset/unset and stays visibly unset — with a warning on gate/finish — until a real ADS id and version are configured through rre.configure. An unset evaluator never produces an invented verdict.",
-  defaultLabel: "unset/unset (explicit default)",
+  label: "Evaluator — ADS id + version (immutable)",
+  description: "Immutable evaluator ADS v1 (Dayne, 2026-12-30): ChatGPT via browser, external to both sides — adsId chatgpt-browser, version prompt-v1. Gate/finish verdicts are measured against it by dispatch/record: the executing Muse sends the ADS v1 prompt to ChatGPT in the browser and records its verdict verbatim; no self-certification, and a pass/fail without the external record is refused. Changing the evaluator requires partner acceptance through rre.configure; per-run/per-invocation overrides are refused and it cannot be unset.",
+  defaultLabel: "chatgpt-browser/prompt-v1 (ADS v1, external)",
 };
 
 export const RRE_CONFIG_TERMINATION_FIELD = {

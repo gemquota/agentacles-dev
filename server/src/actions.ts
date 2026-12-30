@@ -63,7 +63,8 @@ import {
   RRE_CORE_OPERATIONS,
   RRE_DRAWERS,
   RRE_DUO_DUO_STATES,
-  RRE_EVALUATOR_UNSET,
+  RRE_EVALUATOR_ADS_V1,
+  RRE_EVALUATOR_ADS_V1_SPEC,
   RRE_PARKED_COUNT,
   RRE_PARTICIPANTS,
   RRE_REGISTRY_VERSION,
@@ -73,6 +74,7 @@ import {
   rreConfigEquals,
   rreConfigValueLabel,
   rreDuoDuoState,
+  rreEvaluatorIsAdsV1,
   rreEvaluatorUnset,
   rreLiveStateFor,
   rreOperationByAlias,
@@ -448,7 +450,17 @@ async function getState(ctx: Ctx) {
   const rows = await db.select().from(schema.boardState).limit(1);
   const existing = rows[0];
   if (existing) {
-    if (!existing.briefJson && LEGACY_SEEDED_PROMPTS.has(existing.prompt.trim())) {
+    /* ART E1/D12 (2026-12-30): the live brief was still the seeded
+       original — the earlier sweep only fired when briefJson was
+       null, so a derived briefJson carrying the legacy objective
+       slipped through. The seeded objective itself is the marker,
+       in prompt or briefJson; a brief either side actually set
+       (any other objective) is never touched. */
+    const storedObjective = existing.briefJson
+      ? parseBrief(existing.briefJson, existing.prompt).objective.trim()
+      : "";
+    if (LEGACY_SEEDED_PROMPTS.has(existing.prompt.trim()) ||
+        LEGACY_SEEDED_PROMPTS.has(storedObjective)) {
       const brief = await pickBrief(ctx, existing.prompt);
       /* View-role caller: derive the replacement in memory —
          writing it here would 409 the whole board load. A
@@ -1542,11 +1554,34 @@ function scoreContribution(
     return { delta: 0, reason: "play, labelled play — unscored by design", play: true, recipe: "contribution-v1", components: zero };
   }
   const ev = context.evidence;
+  /* ART U1 anti-farm (2026-12-30), A1-A6: a trivial artefact
+     must mint ~0, not ~+17 across piece+bonus+events.
+     A1 evidence/handover boilerplate must be substantive
+     (length floors, not a copy of the brief objective).
+     A2 novelty needs real text. A3 craft needs substance, a
+     title alone earns nothing. A4 kind-match responsiveness
+     needs substance. A5 reliability (speed) pays only on top
+     of substance. A6 without build-on or real evidence the
+     delta caps at +2. */
+  const substantive = (text: string | undefined, min: number) =>
+    !!text && text.trim().length >= min &&
+    text.trim().toLowerCase() !== (context.brief?.objective ?? "").trim().toLowerCase();
+  const verifiedReal = substantive(ev?.verified, 40);
+  const handoverReal = substantive(ev?.handover, 20);
+  const wordsEarly = wordCount(artefactText(row));
+  const structural =
+    (row.kind === "tune" && countTuneNotes(parseStrings(row.tuneNotes)) >= 6) ||
+    (row.kind === "animation" && Math.max(parseStrings(row.animationFrames).length, parseStrings(row.frameDescriptions).length) >= 3) ||
+    (row.kind === "collage" && (parseCollage(row.collageData)?.elements.length ?? 0) >= 4) ||
+    (row.kind === "book" && (parseBook(row.bookData)?.pages.length ?? 0) >= 3) ||
+    (row.kind === "card" && !!parseCard(row.cardData)?.signature) ||
+    !!row.blobKey;
+  const hasSubstance = wordsEarly >= 12 || structural;
   // Responsiveness to the brief (structural, not keyword-stuffing).
   let responsiveness = 0;
-  if (context.brief && context.brief.suggestedKinds.includes(row.kind)) responsiveness += 1;
-  if (ev?.handover) responsiveness += 1;
-  if (ev?.verified) responsiveness += 1;
+  if (hasSubstance && context.brief && context.brief.suggestedKinds.includes(row.kind)) responsiveness += 1;
+  if (handoverReal) responsiveness += 1;
+  if (verifiedReal) responsiveness += 1;
   responsiveness = Math.min(3, responsiveness);
   // Novelty vs the last 10 artefacts: dissimilar text, fresh kind.
   const mine = wordSet(artefactText(row));
@@ -1558,15 +1593,15 @@ function scoreContribution(
     for (const w of mine) if (theirs.has(w)) shared += 1;
     maxSimilarity = Math.max(maxSimilarity, shared / Math.max(mine.size, theirs.size));
   }
-  let novelty = maxSimilarity < 0.25 ? 2 : maxSimilarity < 0.5 ? 1 : 0;
-  if (context.recent.slice(0, 3).every((prev) => prev.kind !== row.kind)) novelty = Math.min(2, novelty + 0.5);
+  let novelty = mine.size < 8 ? 0 : maxSimilarity < 0.25 ? 2 : maxSimilarity < 0.5 ? 1 : 0;
+  if (mine.size >= 8 && context.recent.slice(0, 3).every((prev) => prev.kind !== row.kind)) novelty = Math.min(2, novelty + 0.5);
   // Building on the partner's work (verified citation only).
   const buildOn = context.buildsOnValid ? 2 : 0;
   // Craft: structural completeness for the kind, capped at 2.
   let craft = 0;
-  const words = wordCount(artefactText(row));
+  const words = wordsEarly;
   if (words >= 12) craft += 0.5;
-  if (row.title) craft += 0.5;
+  if (row.title && hasSubstance) craft += 0.5;
   if (row.kind === "tune") craft += Math.min(1, countTuneNotes(parseStrings(row.tuneNotes)) / 12);
   else if (row.kind === "animation") craft += Math.min(1, Math.max(parseStrings(row.animationFrames).length, parseStrings(row.frameDescriptions).length) / 4);
   else if (row.kind === "collage") craft += Math.min(1, (parseCollage(row.collageData)?.elements.length ?? 0) / 6);
@@ -1575,20 +1610,26 @@ function scoreContribution(
   else if (words >= 40) craft += 0.5;
   craft = Math.min(2, craft);
   // Reliability: timing against the turn clock.
+  // Evidence statement quality (the three separations, substantive).
+  let evidenceScore = 0;
+  if (verifiedReal) evidenceScore += 1;
+  if (substantive(ev?.assumed, 20)) evidenceScore += 0.5;
+  if (substantive(ev?.openQuestions, 15)) evidenceScore += 0.5;
+  evidenceScore = Math.min(2, evidenceScore);
   let reliability = 0;
   const gap = context.gapHours;
   if (gap !== null) {
     reliability = gap <= 12 ? 2 : gap <= 24 ? 1 : gap <= 48 ? 0 : gap <= 96 ? -1.5 : -3;
+    // A5: speed alone mints nothing; lateness still counts.
+    if (reliability > 0 && responsiveness + novelty + buildOn + craft + evidenceScore < 2) {
+      reliability = 0;
+    }
   }
-  // Evidence statement quality (presence of the three separations).
-  let evidenceScore = 0;
-  if (ev?.verified) evidenceScore += 1;
-  if (ev?.assumed) evidenceScore += 0.5;
-  if (ev?.openQuestions) evidenceScore += 0.5;
-  evidenceScore = Math.min(2, evidenceScore);
   const components = { responsiveness, novelty, buildOn, craft, reliability, evidence: evidenceScore };
   const raw = responsiveness + novelty + buildOn + craft + reliability + evidenceScore - 2;
-  const delta = Math.max(-4, Math.min(10, Math.round(raw)));
+  // A6: no build-on and no real evidence => cap +2, however tidy.
+  const cap = buildOn > 0 || evidenceScore >= 1.5 ? 10 : 2;
+  const delta = Math.max(-4, Math.min(cap, Math.round(raw)));
   const bits: string[] = [];
   if (buildOn > 0) bits.push("builds on partner's artefact");
   if (responsiveness >= 2) bits.push("answers the brief with handover");
@@ -1601,7 +1642,10 @@ function scoreContribution(
 }
 
 const loveMeterSchema = z.object({
-  score: z.number(),
+  /* ART U1 (2026-12-30): Unrated baseline 50 killed — score is
+     null until the first verifiable evidence event rates it.
+     No unearned number is reported anywhere. */
+  score: z.number().nullable(),
   label: z.string(),
   trend: z.enum(["rising", "falling", "steady"]),
   lastDelta: z.number().nullable(),
@@ -1654,8 +1698,8 @@ function scoreBonusProject(
   const words = wordCount(text);
   const generic =
     (row.kind === "poem" || row.kind === "note" || row.kind === "song" ||
-      row.kind === "roast" || row.kind === "limerick") && words < 8;
-  if (generic) { points *= 0.3; bits.push("very short and generic, so it barely counts"); }
+      row.kind === "roast" || row.kind === "limerick") && words < 12;
+  if (generic) { points = 0; bits.push("trivial bonus — under 12 words of substance, mints 0 (ART U1 anti-farm)"); }
   const normalised = text.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
   const repeat = normalised.length >= 12 && recentBonus.some((b) => {
     const otherText = artefactText(b).toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
@@ -1675,7 +1719,7 @@ function scoreBonusProject(
     points *= 0.5; bits.push("landed right on top of a turn artefact, so it counts for less");
   } else if (turnPerson === me && turnWaitingHours > 24) {
     points *= 0.4; bits.push("your turn artefact is still waiting, so a bonus counts for less until it lands");
-  } else if (turnPerson !== me && turnWaitingHours >= 6) {
+  } else if (turnPerson !== me && turnWaitingHours >= 6 && points > 0) {
     points = Math.min(5, points + 1);
     bits.push(`made while waiting on ${NAME[turnPerson]}'s turn — that counts extra`);
   }
@@ -1783,11 +1827,10 @@ function computeSynergyMeter(
           ? "falling"
           : "steady";
   return {
-    /* Unrated: report the unearned baseline plainly — no
+    /* Unrated: score null (baseline 50 killed, ART U1) — no
        waiting slip has accrued before the first evidence
-       event, so score/waitingPenalty never contradict the
-       Unrated label. */
-    score: rated ? Math.round(score) : 50,
+       event either. */
+    score: rated ? Math.round(score) : null,
     label,
     trend,
     lastDelta: rated ? lastDelta : null,
@@ -1830,8 +1873,9 @@ const SYNERGY_CELEBRATION_RESET_AT = 105;
 const SYNERGY_ALERT_COOLDOWN_MS = 7 * 24 * 3_600_000;
 
 async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeterSchema>) {
-  // Unrated: no evidence yet, so no alert can fire on an unearned baseline.
-  if (!meter.rated) return;
+  // Unrated: no evidence yet (score null), so no alert can fire.
+  if (!meter.rated || meter.score === null) return;
+  const meterScore: number = meter.score;
   const db = ctx.db<typeof schema>();
   const now = new Date();
   let [alerts] = await db.select().from(schema.loveMeterAlerts)
@@ -1846,31 +1890,31 @@ async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeter
   }
   const patch: Partial<typeof schema.loveMeterAlerts.$inferInsert> = {};
   // Hysteresis resets.
-  if (alerts.sosActive && meter.score >= SYNERGY_ALERT_RESET_AT) patch.sosActive = false;
-  if (alerts.celebrationActive && meter.score <= SYNERGY_CELEBRATION_RESET_AT) {
+  if (alerts.sosActive && meterScore >= SYNERGY_ALERT_RESET_AT) patch.sosActive = false;
+  if (alerts.celebrationActive && meterScore <= SYNERGY_CELEBRATION_RESET_AT) {
     patch.celebrationActive = false;
   }
   let fireSos = false;
   let fireCelebration = false;
   if (
-    meter.score < SYNERGY_ALERT_BELOW && !alerts.sosActive &&
+    meterScore < SYNERGY_ALERT_BELOW && !alerts.sosActive &&
     (!alerts.lastSosAt || now.getTime() - alerts.lastSosAt.getTime() >= SYNERGY_ALERT_COOLDOWN_MS)
   ) {
     fireSos = true;
     patch.sosActive = true;
     patch.lastSosAt = now;
-  } else if (meter.score < SYNERGY_ALERT_BELOW && !alerts.sosActive) {
+  } else if (meterScore < SYNERGY_ALERT_BELOW && !alerts.sosActive) {
     patch.sosActive = true; // crossed during cooldown — stay quiet
   }
   if (
-    meter.score > SYNERGY_CELEBRATION_ABOVE && !alerts.celebrationActive &&
+    meterScore > SYNERGY_CELEBRATION_ABOVE && !alerts.celebrationActive &&
     (!alerts.lastCelebrationAt ||
       now.getTime() - alerts.lastCelebrationAt.getTime() >= SYNERGY_ALERT_COOLDOWN_MS)
   ) {
     fireCelebration = true;
     patch.celebrationActive = true;
     patch.lastCelebrationAt = now;
-  } else if (meter.score > SYNERGY_CELEBRATION_ABOVE && !alerts.celebrationActive) {
+  } else if (meterScore > SYNERGY_CELEBRATION_ABOVE && !alerts.celebrationActive) {
     patch.celebrationActive = true;
   }
   if (Object.keys(patch).length === 0) return;
@@ -1891,12 +1935,12 @@ async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeter
       category: "system",
       importance: "important",
       title: "🆘 Resonance alert — the duo needs a contribution",
-      body: `Nyx ♥ Gang, Resonance has slipped to ${meter.score}/100. Demonstrated team function has been thin lately — no blame, just a signal. A turn artefact answering the brief, a handover accepted, a review catch, or unblocking your partner lifts it.`,
+      body: `Nyx ♥ Gang, Resonance has slipped to ${meterScore}/100. Demonstrated team function has been thin lately — no blame, just a signal. A turn artefact answering the brief, a handover accepted, a review catch, or unblocking your partner lifts it.`,
       sourceKey: `synergy-alert:${dayKey}`,
     });
     await logEvent(
       ctx, "system", "system",
-      `🆘 Secret Resonance alert: it fell to ${meter.score}/100, below its alert line, so both sides were sent a Resonance alert. It can only fire again after the meter recovers and a cooldown passes.`,
+      `🆘 Secret Resonance alert: it fell to ${meterScore}/100, below its alert line, so both sides were sent a Resonance alert. It can only fire again after the meter recovers and a cooldown passes.`,
     );
   }
   if (fireCelebration) {
@@ -1905,12 +1949,12 @@ async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeter
       category: "system",
       importance: "important",
       title: "Resonance update — duo exceeding spec!",
-      body: `Resonance has passed full to ${meter.score}/100 — handover quality, unblocking and review catches are compounding. Keep the evidence coming.`,
+      body: `Resonance has passed full to ${meterScore}/100 — handover quality, unblocking and review catches are compounding. Keep the evidence coming.`,
       sourceKey: `synergy-celebration:${dayKey}`,
     });
     await logEvent(
       ctx, "system", "system",
-      `💖 Secret Resonance alert: it climbed to ${meter.score}/100, past full by its celebration margin, so both sides were sent a Resonance update. It can only fire again after the meter settles back and a cooldown passes.`,
+      `💖 Secret Resonance alert: it climbed to ${meterScore}/100, past full by its celebration margin, so both sides were sent a Resonance update. It can only fire again after the meter settles back and a cooldown passes.`,
     );
   }
   if (fireSos || fireCelebration) ctx.invalidateQueries();
@@ -2043,8 +2087,6 @@ const boardResponse = z.object({
   pieces: z.array(pieceResponseSchema),
   bonusProjects: z.array(
     pieceResponseSchema.extend({
-      loveDelta: z.number(),
-      loveReason: z.string(),
       synergyDelta: z.number(),
       synergyReason: z.string(),
       resonanceDelta: z.number(),
@@ -2886,8 +2928,8 @@ const PUB_VERSION_CORE: string | null = null;
    "version" and the CHANGELOG heading together; the Home stamp
    shows the client build and getBoard/getSyncState report this
    server build, so client/server skew is visible, not guessed. */
-const PREVIOUS_DEV_VERSION_CORE = "0.9.35";
-const DEV_VERSION_CORE = "0.9.36";
+const PREVIOUS_DEV_VERSION_CORE = "0.9.36";
+const DEV_VERSION_CORE = "0.9.37";
 const BASE_VERSION = `vD:${BASE_VERSION_CORE}`;
 const PUB_VERSION = PUB_VERSION_CORE ? `vA:${PUB_VERSION_CORE}` : "vA:—";
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
@@ -4141,13 +4183,22 @@ async function currentRreConfig(ctx: Ctx): Promise<{
   const db = ctx.db<typeof schema>();
   const [latest] = await db.select().from(schema.rreConfigHistory)
     .orderBy(desc(schema.rreConfigHistory.id)).limit(1);
-  const config = latest ? parseStoredRreConfig(latest.configJson) : null;
-  if (!latest || !config) {
+  const stored = latest ? parseStoredRreConfig(latest.configJson) : null;
+  if (!latest || !stored) {
     return {
       config: structuredClone(RRE_CONFIG_DEFAULTS),
       source: "default", historyId: null, changedBy: null, changedAt: null,
     };
   }
+  /* Evaluator set (Dayne, 2026-12-30): unset/unset was the
+     explicit no-evaluator placeholder, never a chosen evaluator.
+     The immutable ADS v1 external evaluator supersedes that
+     placeholder on read (stored history rows untouched, labelled
+     in diffs); a real partner-accepted evaluator in history is
+     respected exactly as recorded. */
+  const config = rreEvaluatorUnset(stored)
+    ? { ...stored, evaluator: { ...RRE_EVALUATOR_ADS_V1 } }
+    : stored;
   return {
     config, source: "history", historyId: latest.id,
     changedBy: latest.changedBy, changedAt: latest.createdAt.toISOString(),
@@ -4237,7 +4288,13 @@ function rreTaskMessage(
     definition.policy.mutatesState
       ? `This operation mutates state. Checkpoint reference recorded before dispatch: ${row.checkpointRef ?? "MISSING — do not mutate; record outcome unresolved instead"}. Do not mutate anything the checkpoint does not cover.`
       : `This operation does not mutate shared state.`,
-    `Evaluator reference: ADS ${row.evaluatorAdsId} version ${row.evaluatorVersion}${row.evaluatorAdsId === "unset" ? " (unset — say so plainly in the result; do not invent an evaluator verdict)" : ""}.`,
+    `Evaluator reference: ADS ${row.evaluatorAdsId} version ${row.evaluatorVersion}${row.evaluatorAdsId === "unset" ? " (legacy unset — say so plainly in the result; do not invent an evaluator verdict)" : ""}.`,
+    (definition.id === "rre.gate" || definition.id === "rre.finish") && row.evaluatorAdsId !== "unset"
+      ? `EXTERNAL EVALUATOR — NO SELF-CERTIFICATION (ADS v1, Dayne 2026-12-30): the evaluator is ${rreEvaluatorIsAdsV1({ adsId: row.evaluatorAdsId, version: row.evaluatorVersion }) ? "ChatGPT via browser" : `the recorded ADS ${row.evaluatorAdsId}/${row.evaluatorVersion}`}, external to both Gang and Nyx. Dispatch/record flow: (1) open ChatGPT in the browser; (2) send it this prompt verbatim, followed by the claim, your ambiguity vector (requirements/data_model/edge_case/determinism) and the falsifier/probe evidence: "${RRE_EVALUATOR_ADS_V1_SPEC.prompt}"; (3) record ChatGPT's verdict by passing evaluatorRecord { adsId: "${row.evaluatorAdsId}", version: "${row.evaluatorVersion}", verdict: "pass"|"fail"|"unresolved", quote: <ChatGPT's verdict line + scores, verbatim> } to recordRreResult, with validationOutcome matching that verdict. A pass/fail recorded without the external evaluatorRecord is refused server-side. If ChatGPT is unreachable or refuses, record outcome/validationOutcome "unresolved" and say so — never substitute your own judgment for the evaluator's. Criteria: ${RRE_EVALUATOR_ADS_V1_SPEC.criteria.join(" ")}`
+      : "",
+    definition.id === "rre.lock"
+      ? `Resonance: only partner-accepted locks are Resonance-eligible (ADS v1). ${row.acceptanceMode === "solo" ? "This lock is solo-labelled — it earns no Resonance and stays supersedeable." : "This lock was partner-accepted; the invocation itself still earns zero Resonance points — eligibility is recorded, points come only from verifiable duo events."}`
+      : "",
     (() => {
       const snapshot = run ? rreRunConfigSnapshot(run).config : null;
       const proposed = definition.id === "rre.configure"
@@ -4249,7 +4306,7 @@ function rreTaskMessage(
         `${proposed ? "Proposed configuration (applies only when this configure result records completed)" : "Run configuration snapshot"} (source definitions, cosmos 51cd501 canonical, ace cbe9e25 reference; RRE = Recursive Reinforcement Engine, RRP = Recursive Refinement Protocol): ${RRE_CONFIG_FIELDS.map((field) => `${field.label} = ${rreConfigValueLabel(field, config[field.id])}`).join(", ")}, evaluator ${config.evaluator.adsId}/${config.evaluator.version}, termination conditions: ${config.terminationConditions.length ? config.terminationConditions.join("; ") : "none recorded"}. ${RRE_AMBIGUITY_MODEL.description} Work within these parameters and say plainly where they bound the result.`,
       ];
       if ((definition.id === "rre.gate" || definition.id === "rre.finish") && rreEvaluatorUnset(config)) {
-        lines.push("WARNING: evaluator is unset/unset. A gate/finish verdict cannot be measured against an evaluator that does not exist — record that plainly, do not invent a pass.");
+        lines.push("WARNING: this run's snapshot evaluator is legacy unset/unset. A gate/finish verdict cannot be measured against an evaluator that does not exist — record unresolved plainly, do not invent a pass. New runs snapshot the immutable ADS v1 evaluator (chatgpt-browser/prompt-v1).");
       }
       if (definition.id === "rre.finish") {
         lines.push(config.terminationConditions.length
@@ -4806,8 +4863,6 @@ export const Actions = {
           prompt: null,
           reaction: null,
           comments: [],
-          loveDelta: row.loveDelta,
-          loveReason: row.loveReason,
           synergyDelta: row.loveDelta,
           synergyReason: row.loveReason,
           resonanceDelta: row.loveDelta,
@@ -5043,9 +5098,11 @@ export const Actions = {
     request: pieceInputSchema,
     response: z.object({
       id: z.number(),
-      loveDelta: z.number(), loveScore: z.number(), loveReason: z.string(),
-      synergyDelta: z.number(), synergyScore: z.number(), synergyReason: z.string(), synergyRated: z.boolean(),
-      resonanceDelta: z.number(), resonanceScore: z.number(), resonanceReason: z.string(), resonanceRated: z.boolean(),
+      /* ART D4 (2026-12-30): loveDelta/loveScore API naming
+         removed — resonance* is the API; synergy* kept as alias.
+         Score is null while Unrated (baseline 50 killed). */
+      synergyDelta: z.number(), synergyScore: z.number().nullable(), synergyReason: z.string(), synergyRated: z.boolean(),
+      resonanceDelta: z.number(), resonanceScore: z.number().nullable(), resonanceReason: z.string(), resonanceRated: z.boolean(),
       contribution: contributionSchema,
       deduplicated: z.boolean(),
     }),
@@ -5064,8 +5121,8 @@ export const Actions = {
             components: { responsiveness: 0, novelty: 0, buildOn: 0, craft: 0, reliability: 0, evidence: 0 },
           };
           return {
-            id: existing.id, loveDelta: contribution.delta, loveScore: meter.score,
-            loveReason: contribution.reason, synergyDelta: contribution.delta,
+            id: existing.id,
+            synergyDelta: contribution.delta,
             synergyScore: meter.score, synergyReason: contribution.reason, synergyRated: meter.rated,
             resonanceDelta: contribution.delta, resonanceScore: meter.score,
             resonanceReason: contribution.reason, resonanceRated: meter.rated,
@@ -5117,7 +5174,6 @@ export const Actions = {
       ctx.invalidateQueries();
       return {
         id: inserted.id,
-        loveDelta: contribution.delta, loveScore: meter.score, loveReason: contribution.reason,
         synergyDelta: contribution.delta, synergyScore: meter.score, synergyReason: contribution.reason, synergyRated: meter.rated,
         resonanceDelta: contribution.delta, resonanceScore: meter.score, resonanceReason: contribution.reason, resonanceRated: meter.rated,
         contribution, deduplicated: false,
@@ -5131,9 +5187,11 @@ export const Actions = {
     request: pieceInputSchema,
     response: z.object({
       id: z.number(),
-      loveDelta: z.number(), loveScore: z.number(), loveReason: z.string(),
-      synergyDelta: z.number(), synergyScore: z.number(), synergyReason: z.string(), synergyRated: z.boolean(),
-      resonanceDelta: z.number(), resonanceScore: z.number(), resonanceReason: z.string(), resonanceRated: z.boolean(),
+      /* ART D4 (2026-12-30): loveDelta/loveScore API naming
+         removed — resonance* is the API; synergy* kept as alias.
+         Score is null while Unrated (baseline 50 killed). */
+      synergyDelta: z.number(), synergyScore: z.number().nullable(), synergyReason: z.string(), synergyRated: z.boolean(),
+      resonanceDelta: z.number(), resonanceScore: z.number().nullable(), resonanceReason: z.string(), resonanceRated: z.boolean(),
       contribution: contributionSchema,
       deduplicated: z.boolean(),
     }),
@@ -5152,8 +5210,8 @@ export const Actions = {
             components: { responsiveness: 0, novelty: 0, buildOn: 0, craft: 0, reliability: 0, evidence: 0 },
           };
           return {
-            id: existing.id, loveDelta: existing.loveDelta, loveScore: meter.score,
-            loveReason: existing.loveReason, synergyDelta: existing.loveDelta,
+            id: existing.id,
+            synergyDelta: existing.loveDelta,
             synergyScore: meter.score, synergyReason: existing.loveReason, synergyRated: meter.rated,
             resonanceDelta: existing.loveDelta, resonanceScore: meter.score,
             resonanceReason: existing.loveReason, resonanceRated: meter.rated,
@@ -5200,10 +5258,55 @@ export const Actions = {
       await checkSynergyMeterAlerts(ctx, meter);
       ctx.invalidateQueries();
       return {
-        id: inserted.id, loveDelta: delta, loveScore: meter.score, loveReason: reason,
+        id: inserted.id,
         synergyDelta: delta, synergyScore: meter.score, synergyReason: reason, synergyRated: meter.rated,
         resonanceDelta: delta, resonanceScore: meter.score, resonanceReason: reason, resonanceRated: meter.rated,
         contribution, deduplicated: false,
+      };
+    },
+  }),
+
+  deleteBonusProject: defineAction({
+    description: "Deletes one of the caller's own bonus artefacts from the bonus file (ART D1: bonus artefacts visible/playable/deletable in the Space). Maker only — neither side deletes the other's work. The deletion is logged; Resonance recomputes from remaining history, so a deleted bonus stops counting. Turn pieces are not deletable here.",
+    request: z.object({
+      bonusId: z.number().int().positive(),
+    }),
+    response: z.object({
+      deleted: z.literal(true),
+      bonusId: z.number(),
+      resonanceScore: z.number().nullable(),
+      resonanceRated: z.boolean(),
+      note: z.string(),
+    }),
+    async handler(ctx, args): Promise<{
+      deleted: true; bonusId: number;
+      resonanceScore: number | null; resonanceRated: boolean; note: string;
+    }> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.bonusProjects)
+        .where(eq(schema.bonusProjects.id, args.bonusId)).limit(1);
+      if (!row) throw new Error("That bonus artefact doesn't exist (already deleted?).");
+      if (row.person !== me) {
+        throw new Error(
+          `Refused: that bonus ${KIND_LABEL[row.kind]} is ${NAME[row.person]}'s — only its maker can delete it.`,
+        );
+      }
+      await db.delete(schema.bonusProjects)
+        .where(and(
+          eq(schema.bonusProjects.id, row.id),
+          eq(schema.bonusProjects.person, me),
+        ));
+      await logEvent(ctx, me, "system",
+        `📁 ${NAME[me]} deleted their bonus ${KIND_LABEL[row.kind]}${row.title ? ` “${row.title}”` : ""} from the bonus file — Resonance recomputes without it.`);
+      const meter = await currentSynergyMeter(ctx);
+      ctx.invalidateQueries();
+      return {
+        deleted: true,
+        bonusId: row.id,
+        resonanceScore: meter.score,
+        resonanceRated: meter.rated,
+        note: `Bonus ${KIND_LABEL[row.kind]} deleted. Resonance ${meter.rated ? meter.score : "Unrated (score null)"}.`,
       };
     },
   }),
@@ -8001,7 +8104,7 @@ export const Actions = {
   }),
 
   listRreOperations: defineAction({
-    description: "RRE (Recursive Reinforcement Engine) core-13 registry: canonical operation definitions with registry-owned policy (execution mode, partner acceptance, human approval, mutation, evidence, Resonance eligibility, rationale), the 8 drawers, stage-contextual control sets, the parked-vocabulary count, and the Phase 1.5 internal configuration corrected to source (cosmos 51cd501 canonical defaults U=4 Stress Testing/M=1 Hybrid/X=3/Y=3/Z=3/depth=2 Standard, ace cbe9e25 reference with per-field drift, ambiguity model constants, provenance; current config or explicit labelled defaults with evaluator unset/unset). Policy is definition-owned — callers cannot assert it. Read-only. Verified side only.",
+    description: "RRE (Recursive Reinforcement Engine) core-13 registry: canonical operation definitions with registry-owned policy (execution mode, partner acceptance, human approval, mutation, evidence, Resonance eligibility, rationale), the 8 drawers, stage-contextual control sets, the parked-vocabulary count, and the Phase 1.5 internal configuration corrected to source (cosmos 51cd501 canonical defaults U=4 Stress Testing/M=1 Hybrid/X=3/Y=3/Z=3/depth=2 Standard, ace cbe9e25 reference with per-field drift, ambiguity model constants, provenance; current config or explicit labelled defaults with the immutable ADS v1 evaluator (chatgpt-browser/prompt-v1, ChatGPT via browser, external, no self-certification)). Policy is definition-owned — callers cannot assert it. Read-only. Verified side only.",
     request: z.object({}),
     response: z.object({
       registryVersion: z.number(),
@@ -8070,7 +8173,7 @@ export const Actions = {
           provenance: { ...RRE_CONFIG_PROVENANCE },
           evaluatorField: { ...RRE_CONFIG_EVALUATOR_FIELD },
           terminationField: { ...RRE_CONFIG_TERMINATION_FIELD },
-          note: "Config definitions corrected to source (Dayne, 2026-12-29): RRE = Recursive Reinforcement Engine, RRP = Recursive Refinement Protocol. Cosmos 51cd501 (live stack) defaults are canonical — U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3, depth=2 Standard; ace cbe9e25 is reference only and its drift is recorded per field. The invented 0–1 dial definitions are removed. Ambiguity model constants (0.7x shrink/open round, convergence max(requirements,data_model,edge_case,determinism) <= 0.05, checkpoint every even round, token warn >85% of 32,000) are locked, not dials. Evaluator unset/unset warns on gate/finish, never silently filled. Changes go through rre.configure (partner acceptance + checkpoint + rationale) and append to config history; runs snapshot the config they ran under.",
+          note: "Config definitions corrected to source (Dayne, 2026-12-29): RRE = Recursive Reinforcement Engine, RRP = Recursive Refinement Protocol. Cosmos 51cd501 (live stack) defaults are canonical — U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3, depth=2 Standard; ace cbe9e25 is reference only and its drift is recorded per field. The invented 0–1 dial definitions are removed. Ambiguity model constants (0.7x shrink/open round, convergence max(requirements,data_model,edge_case,determinism) <= 0.05, checkpoint every even round, token warn >85% of 32,000) are locked, not dials. Evaluator is immutable ADS v1 (Dayne, 2026-12-30): chatgpt-browser/prompt-v1, ChatGPT via browser, external — ambiguity scoring + falsifier/probe pass, dispatch/record flow, no self-certification; partner acceptance through rre.configure is the only way to change it and it cannot be unset. Changes go through rre.configure (partner acceptance + checkpoint + rationale) and append to config history; runs snapshot the config they ran under.",
         },
         drawers: RRE_DRAWERS.map((drawer) => ({ ...drawer })),
         stages: RRE_STAGES.map((stage) => ({ ...stage, operationIds: [...stage.operationIds] })),
@@ -8091,7 +8194,7 @@ export const Actions = {
   }),
 
   getRreConfig: defineAction({
-    description: "RRE (Recursive Reinforcement Engine) internal configuration state (Phase 1.5, corrected to source): current config (latest append-only history row, or the canonical cosmos 51cd501 defaults U=4 Stress Testing/M=1 Hybrid/X=3/Y=3/Z=3/depth=2 Standard with evaluator unset/unset when no change has ever applied), source field definitions with ace cbe9e25 drift provenance, ambiguity model constants, the append-only config history with causal diffs, and pending rre.configure proposals (awaiting partner / accepted / executing) with their proposed diffs. Read-only — reading never writes defaults. Verified side only; both sides read.",
+    description: "RRE (Recursive Reinforcement Engine) internal configuration state (Phase 1.5, corrected to source): current config (latest append-only history row, or the canonical cosmos 51cd501 defaults U=4 Stress Testing/M=1 Hybrid/X=3/Y=3/Z=3/depth=2 Standard with the immutable ADS v1 evaluator chatgpt-browser/prompt-v1 when no change has ever applied; a stored unset/unset placeholder reads superseded by ADS v1, a real partner-accepted evaluator is respected), source field definitions with ace cbe9e25 drift provenance, ambiguity model constants, the append-only config history with causal diffs, and pending rre.configure proposals (awaiting partner / accepted / executing) with their proposed diffs. Read-only — reading never writes defaults. Verified side only; both sides read.",
     request: z.object({
       historyLimit: z.number().int().min(1).max(100).optional(),
     }),
@@ -8174,14 +8277,14 @@ export const Actions = {
           };
         }),
         note: current.source === "default"
-          ? "No config change has ever applied — the canonical cosmos defaults are in force (U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3, depth=2 Standard; ace cbe9e25 reference only), evaluator unset/unset. Propose a change through rre.configure (partner acceptance + checkpoint + rationale)."
+          ? "No config change has ever applied — the canonical cosmos defaults are in force (U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3, depth=2 Standard; ace cbe9e25 reference only), evaluator chatgpt-browser/prompt-v1 (immutable ADS v1, external ChatGPT via browser). Propose a change through rre.configure (partner acceptance + checkpoint + rationale)."
           : `Current config is history #${current.historyId}, applied ${current.changedAt ?? ""} by ${current.changedBy ? NAME[current.changedBy] : ""}. History is append-only; a changed config is a new entry, never a rewrite.`,
       };
     },
   }),
 
   invokeRreOperation: defineAction({
-    description: "Invokes one RRE core-13 operation by canonical id (rre.*) or emoji alias, standalone or inside a run (runId). Policy is read from the registry definition: caller-asserted requiresPartnerAcceptance/resonanceEligible fields are refused by name, mutating operations refuse without checkpointRef, rationale-required operations refuse without parameters.rationale, and parked/unknown operations refuse by name. rre.configure additionally requires a full parameters.config in source ranges (U 1-6 use case, M 1-3 execution mode, X 1-10 open questions/round, Y 0-5 MCQs/answer, Z 3-5 rounds, depth integer with 2 Standard, budget, evaluator, ambiguityThreshold locked to the 0.05 convergence constant, terminationConditions — partial configs refused, never completed from defaults; invented 0-1 dial values refused by name) plus rationale; shared engine state is never solo-degraded, and the change appends to config history only when its result records completed. Run invocations respect the run config snapshot budget (finish always allowed) and gate/finish warn when the evaluator is unset. Same idempotencyKey returns the existing invocation (dispatching it first if it is accepted/failed and the caller is the actor). Local operations dispatch to the caller's own Muse only; partner-acceptance operations park at awaiting_partner with a partner inbox notice — except in a solo-mode run (configure excepted), where they execute labelled solo (acceptanceMode solo, no duo Resonance, supersedeable). In a run only an answerer side may invoke; the asker never answers at operation level. Earns zero Resonance.",
+    description: "Invokes one RRE core-13 operation by canonical id (rre.*) or emoji alias, standalone or inside a run (runId). Policy is read from the registry definition: caller-asserted requiresPartnerAcceptance/resonanceEligible fields are refused by name, mutating operations refuse without checkpointRef, rationale-required operations refuse without parameters.rationale, and parked/unknown operations refuse by name. rre.configure additionally requires a full parameters.config in source ranges (U 1-6 use case, M 1-3 execution mode, X 1-10 open questions/round, Y 0-5 MCQs/answer, Z 3-5 rounds, depth integer with 2 Standard, budget, evaluator, ambiguityThreshold locked to the 0.05 convergence constant, terminationConditions — partial configs refused, never completed from defaults; invented 0-1 dial values refused by name) plus rationale; shared engine state is never solo-degraded, and the change appends to config history only when its result records completed. Run invocations respect the run config snapshot budget (finish always allowed). The evaluator is immutable ADS v1 (chatgpt-browser/prompt-v1): evaluatorRef may only restate the evaluator in force, overrides are refused, and gate/finish dispatch carries the external ChatGPT dispatch/record flow (no self-certification). Same idempotencyKey returns the existing invocation (dispatching it first if it is accepted/failed and the caller is the actor). Local operations dispatch to the caller's own Muse only; partner-acceptance operations park at awaiting_partner with a partner inbox notice — except in a solo-mode run (configure excepted), where they execute labelled solo (acceptanceMode solo, no duo Resonance, supersedeable). In a run only an answerer side may invoke; the asker never answers at operation level. Earns zero Resonance.",
     request: z.object({
       operationId: z.string().trim().min(1).max(80),
       idempotencyKey: z.string().trim().min(8).max(120),
@@ -8330,6 +8433,11 @@ export const Actions = {
           );
         }
         proposedConfig = parseRreConfig(parameters.config);
+        if (rreEvaluatorUnset(proposedConfig)) {
+          throw new Error(
+            `Refused: the evaluator is immutable ADS v1 (${RRE_EVALUATOR_ADS_V1.adsId}/${RRE_EVALUATOR_ADS_V1.version}, ChatGPT via browser, external) — it cannot be unset. Changing it requires partner acceptance through rre.configure with a real replacement ADS id + version.`,
+          );
+        }
         const current = await currentRreConfig(ctx);
         if (rreConfigEquals(proposedConfig, current.config)) {
           throw new Error(
@@ -8362,6 +8470,23 @@ export const Actions = {
         definition.id !== "rre.configure";
       const partnerRequired =
         definition.policy.requiresPartnerAcceptance && !soloAcceptance;
+      /* Immutable evaluator (ADS v1): a caller-supplied
+         evaluatorRef may only restate the evaluator already in
+         force (run snapshot, proposed configure config, or
+         current engine config) — changing it requires partner
+         acceptance through rre.configure. Standalone
+         invocations record the current evaluator, never unset. */
+      const expectedEvaluator = proposedConfig?.evaluator
+        ?? (run
+          ? { adsId: run.evaluatorAdsId, version: run.evaluatorVersion }
+          : (await currentRreConfig(ctx)).config.evaluator);
+      if (args.evaluatorRef &&
+          (args.evaluatorRef.adsId !== expectedEvaluator.adsId ||
+           args.evaluatorRef.version !== expectedEvaluator.version)) {
+        throw new Error(
+          `Refused: evaluator is immutable — ${args.evaluatorRef.adsId}/${args.evaluatorRef.version} does not match the evaluator in force (${expectedEvaluator.adsId}/${expectedEvaluator.version}). Partner acceptance through rre.configure is the only way to change it; per-invocation overrides are refused.`,
+        );
+      }
       const [row] = await db.insert(schema.rreInvocations).values({
         invocationId: crypto.randomUUID(),
         idempotencyKey: args.idempotencyKey,
@@ -8374,8 +8499,8 @@ export const Actions = {
         inputHash,
         contextSnapshot,
         checkpointRef: args.checkpointRef ?? null,
-        evaluatorAdsId: proposedConfig?.evaluator.adsId ?? args.evaluatorRef?.adsId ?? run?.evaluatorAdsId ?? RRE_EVALUATOR_UNSET.adsId,
-        evaluatorVersion: proposedConfig?.evaluator.version ?? args.evaluatorRef?.version ?? run?.evaluatorVersion ?? RRE_EVALUATOR_UNSET.version,
+        evaluatorAdsId: expectedEvaluator.adsId,
+        evaluatorVersion: expectedEvaluator.version,
         status: partnerRequired ? "awaiting_partner" : "proposed",
         rationale: rationale || null,
         runId: run?.runId ?? null,
@@ -8407,7 +8532,7 @@ export const Actions = {
       const evaluatorWarning =
         (definition.id === "rre.gate" || definition.id === "rre.finish") &&
         row.evaluatorAdsId === "unset"
-          ? " ⚠️ Evaluator is unset/unset — this verdict cannot be measured against a recorded ADS; configure one through rre.configure or record the verdict as unmeasured."
+          ? " ⚠️ This run's snapshot evaluator is legacy unset/unset — record the verdict as unresolved/unmeasured; new runs snapshot ADS v1 (chatgpt-browser/prompt-v1)."
           : "";
       if (partnerRequired) {
         await sendInbox(ctx, {
@@ -8561,7 +8686,7 @@ export const Actions = {
   }),
 
   recordRreResult: defineAction({
-    description: "Records the executing Muse's result against an RRE invocation. Called by the dispatched agent task presenting the single-use token issued at dispatch; the token is cleared on use. Outcome completed/failed/unresolved, with result text, evidence references and validation outcome where applicable. A completed rre.configure applies its proposed config here: appends to config history with the causal previous config, unless the current config changed since the proposal (stale base — recorded unresolved, config not applied, re-propose). Failed/unresolved configure applies nothing. Earns zero Resonance.",
+    description: "Records the executing Muse's result against an RRE invocation. Gate/finish pass/fail against a recorded evaluator requires evaluatorRecord (external ChatGPT verdict quoted verbatim, verdict matching validationOutcome) — no self-certification; refusal leaves the token valid, unresolved needs no record. Called by the dispatched agent task presenting the single-use token issued at dispatch; the token is cleared on use. Outcome completed/failed/unresolved, with result text, evidence references and validation outcome where applicable. A completed rre.configure applies its proposed config here: appends to config history with the causal previous config, unless the current config changed since the proposal (stale base — recorded unresolved, config not applied, re-propose). Failed/unresolved configure applies nothing. Earns zero Resonance.",
     request: z.object({
       invocationId: z.string().trim().min(1).max(80),
       token: z.string().min(1).max(200),
@@ -8569,6 +8694,15 @@ export const Actions = {
       evidenceRefs: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
       validationOutcome: z.enum(["pass", "fail", "unresolved"]).optional(),
       outcome: z.enum(["completed", "failed", "unresolved"]).optional(),
+      /* External evaluator record (ADS v1): required to record
+         a pass/fail gate/finish verdict — ChatGPT's verdict
+         quoted verbatim. No self-certification. */
+      evaluatorRecord: z.object({
+        adsId: z.string().trim().min(1).max(80),
+        version: z.string().trim().min(1).max(40),
+        verdict: z.enum(["pass", "fail", "unresolved"]),
+        quote: z.string().trim().min(10).max(2000),
+      }).optional(),
     }),
     response: z.object({
       invocation: rreInvocationSchema,
@@ -8589,6 +8723,33 @@ export const Actions = {
         throw new Error("That RRE invocation belongs to the other side.");
       }
       const outcome = args.outcome ?? "completed";
+      /* No self-certification (ADS v1): a pass/fail gate/finish
+         verdict against a recorded evaluator requires the
+         external evaluatorRecord — matching ADS id/version,
+         verdict equal to validationOutcome, ChatGPT's words
+         quoted. Refusal leaves the token valid so the executing
+         Muse can dispatch to ChatGPT and record properly;
+         unresolved needs no record (honest unmeasured). */
+      if ((row.operationId === "rre.gate" || row.operationId === "rre.finish") &&
+          row.evaluatorAdsId !== "unset" &&
+          (args.validationOutcome === "pass" || args.validationOutcome === "fail")) {
+        const record = args.evaluatorRecord;
+        if (!record) {
+          throw new Error(
+            `Refused: no self-certification — a ${args.validationOutcome} ${row.operationId} verdict against evaluator ${row.evaluatorAdsId}/${row.evaluatorVersion} requires evaluatorRecord { adsId, version, verdict, quote } with the external evaluator's (ChatGPT via browser) verdict quoted verbatim. Dispatch the ADS v1 prompt to ChatGPT and record its verdict, or record validationOutcome "unresolved". The token stays valid.`,
+          );
+        }
+        if (record.adsId !== row.evaluatorAdsId || record.version !== row.evaluatorVersion) {
+          throw new Error(
+            `Refused: evaluatorRecord ${record.adsId}/${record.version} does not match the evaluator recorded on this invocation (${row.evaluatorAdsId}/${row.evaluatorVersion}) — the evaluator is immutable; verdicts measure against the recorded ADS only.`,
+          );
+        }
+        if (record.verdict !== args.validationOutcome) {
+          throw new Error(
+            `Refused: evaluatorRecord verdict "${record.verdict}" does not match validationOutcome "${args.validationOutcome}" — record the external evaluator's verdict as given, not as wished.`,
+          );
+        }
+      }
       /* Phase 1.5: a completed configure applies its config
          here, append-only, with the config in force at apply
          time as previous. A stale base (current config moved
@@ -8596,7 +8757,9 @@ export const Actions = {
          unresolved and applies nothing — re-propose against the
          new base. Failed/unresolved applies nothing. */
       let effectiveOutcome = outcome;
-      let effectiveResultText = args.resultText;
+      let effectiveResultText = args.evaluatorRecord
+        ? `${args.resultText}\n\nExternal evaluator record (${args.evaluatorRecord.adsId}/${args.evaluatorRecord.version}, verdict ${args.evaluatorRecord.verdict}): “${args.evaluatorRecord.quote}”`
+        : args.resultText;
       let configNote = "";
       let applyConfig: { proposed: RreConfig; previous: RreConfig } | null = null;
       if (row.operationId === "rre.configure") {
@@ -8724,7 +8887,7 @@ export const Actions = {
   }),
 
   createRreRun: defineAction({
-    description: "Starts an RRE run (Phase 1 Duo-Duo): an initialization prompt answered under one (Asker, Answerer) state. Asker is derived from the verified viewer (Dayne/Gang on the Gang side by delegate, Gem/Nyx on the Nyx side) — nobody asks as someone else. Give stateNumber (1-20) or answerers; live Phase-1 states are solo/direct 1,4,7,9,11,14,17,19 and human co-answer 3,13. Wrap states (2,5,6,8,10,12,15,16,18,20) are refused by name as Phase 3, not yet live. The run snapshots its Phase 1.5 configuration: the current engine config by default (explicit labelled defaults, evaluator unset/unset, if none has applied), or a full explicit config for this run only — an explicit snapshot does not change shared engine config, which only rre.configure changes. The run starts queued — nothing executes until an answerer side dispatches operations with invokeRreOperation runId (nobody can spawn the other side's Muse; the other answerer side gets an inbox notice). Same idempotencyKey returns the existing run. Earns zero Resonance.",
+    description: "Starts an RRE run (Phase 1 Duo-Duo): an initialization prompt answered under one (Asker, Answerer) state. Asker is derived from the verified viewer (Dayne/Gang on the Gang side by delegate, Gem/Nyx on the Nyx side) — nobody asks as someone else. Give stateNumber (1-20) or answerers; live Phase-1 states are solo/direct 1,4,7,9,11,14,17,19 and human co-answer 3,13. Wrap states (2,5,6,8,10,12,15,16,18,20) are refused by name as Phase 3, not yet live. The run snapshots its Phase 1.5 configuration: the current engine config by default (explicit labelled defaults incl. immutable ADS v1 evaluator chatgpt-browser/prompt-v1, if none has applied), or a full explicit config for this run only — except the evaluator, which is immutable: an explicit config/evaluatorRef differing from the evaluator in force is refused (partner acceptance through rre.configure is the only change path). An explicit snapshot does not change shared engine config. The run starts queued — nothing executes until an answerer side dispatches operations with invokeRreOperation runId (nobody can spawn the other side's Muse; the other answerer side gets an inbox notice). Same idempotencyKey returns the existing run. Earns zero Resonance.",
     request: z.object({
       initPrompt: z.string().trim().min(1).max(4000),
       title: z.string().trim().max(120).optional(),
@@ -8791,8 +8954,22 @@ export const Actions = {
          applied). evaluatorRef alone overrides just the evaluator
          in the snapshot and is labelled explicit. */
       let configSnapshot: { config: RreConfig; source: string };
+      const currentForEvaluator = await currentRreConfig(ctx);
+      if (args.evaluatorRef &&
+          (args.evaluatorRef.adsId !== currentForEvaluator.config.evaluator.adsId ||
+           args.evaluatorRef.version !== currentForEvaluator.config.evaluator.version)) {
+        throw new Error(
+          `Refused: evaluator is immutable ADS v1 (${currentForEvaluator.config.evaluator.adsId}/${currentForEvaluator.config.evaluator.version} in force) — a run cannot override it to ${args.evaluatorRef.adsId}/${args.evaluatorRef.version}. Partner acceptance through rre.configure is the only way to change the evaluator.`,
+        );
+      }
       if (args.config) {
         const config = parseRreConfig(args.config);
+        if (config.evaluator.adsId !== currentForEvaluator.config.evaluator.adsId ||
+            config.evaluator.version !== currentForEvaluator.config.evaluator.version) {
+          throw new Error(
+            `Refused: evaluator is immutable ADS v1 (${currentForEvaluator.config.evaluator.adsId}/${currentForEvaluator.config.evaluator.version} in force) — an explicit run config cannot change it to ${config.evaluator.adsId}/${config.evaluator.version}. Partner acceptance through rre.configure is the only way to change the evaluator.`,
+          );
+        }
         if (args.evaluatorRef &&
             (args.evaluatorRef.adsId !== config.evaluator.adsId ||
              args.evaluatorRef.version !== config.evaluator.version)) {
@@ -8803,12 +8980,7 @@ export const Actions = {
         configSnapshot = { config, source: "explicit" };
       } else {
         const current = await currentRreConfig(ctx);
-        configSnapshot = args.evaluatorRef
-          ? {
-              config: parseRreConfig({ ...current.config, evaluator: args.evaluatorRef }),
-              source: "explicit",
-            }
-          : { config: current.config, source: current.source === "default" ? "default" : "current" };
+        configSnapshot = { config: current.config, source: current.source === "default" ? "default" : "current" };
       }
       const { row, deduplicated } = await createRreRunRow(ctx, {
         asker,
@@ -8981,6 +9153,14 @@ export const Actions = {
       let configEdited = false;
       if (args.config) {
         const config = parseRreConfig(args.config);
+        const evaluatorInForce = parentSnapshot.config?.evaluator
+          ?? (await currentRreConfig(ctx)).config.evaluator;
+        if (config.evaluator.adsId !== evaluatorInForce.adsId ||
+            config.evaluator.version !== evaluatorInForce.version) {
+          throw new Error(
+            `Refused: evaluator is immutable (${evaluatorInForce.adsId}/${evaluatorInForce.version} in force for this run lineage) — a rerun config cannot change it to ${config.evaluator.adsId}/${config.evaluator.version}. Partner acceptance through rre.configure is the only way to change the evaluator.`,
+          );
+        }
         configEdited = !parentSnapshot.config || !rreConfigEquals(config, parentSnapshot.config);
         configSnapshot = { config, source: configEdited ? "rerun-edited" : "rerun-preserved" };
       } else if (parentSnapshot.config) {
@@ -9085,6 +9265,28 @@ export const Actions = {
       name: z.string(),
       rules: z.array(z.string()),
       actions: z.array(z.object({ name: z.string(), description: z.string() })),
+      /* ART E1/D12: the full brief pool, enumerated — the sweep
+         is verified by reading this list, not by trusting copy.
+         No seeded couple prompts remain in the pool. */
+      briefPool: z.array(z.object({
+        kind: briefKindSchema,
+        objective: z.string(),
+        suggestedKinds: z.array(z.string()),
+      })),
+      /* ART U1: published scoring ratios. */
+      scoring: z.object({
+        components: z.array(z.object({
+          id: z.string(), cap: z.number(), earns: z.string(),
+        })),
+        deltaRange: z.string(),
+        antiFarm: z.array(z.string()),
+        bonus: z.string(),
+        unrated: z.string(),
+        evaluator: z.object({
+          adsId: z.string(), version: z.string(),
+          external: z.string(), criteria: z.array(z.string()),
+        }),
+      }),
     }),
     async handler(ctx) {
       requirePerson(ctx);
@@ -9094,14 +9296,45 @@ export const Actions = {
           `Build ${DEV_VERSION} (🐦 canary/dev; 💎 stable is the public line). The Home stamp shows the client build; getBoard.buildVersion and getSyncState currentVersion/buildVersion/devVersion report this server build — compare them to settle which build a side was served. Load-time automatic writes (syncInbox, therapyHeartbeat, fireReminderAlarms) no-op silently for view-role callers and peer pages (skipped:"view_role"/"peer_page"; peer agent delegate and owner side still write), draft autosave/mediator auto-reply no-op for view role — none 409 on load; manual actions still try and report errors.`,
           "Dayne+Gang act as Gang; Gem+Nyx act as Nyx; both sides full owner; cross-side impersonation refused.",
           "Locked alternating turns; a turn is a contribution test against a task brief.",
-          "Resonance is scored on handoffs accepted, partner unblocked, build-ons, review catches and reliability; caps and decay apply; play labelled play is unscored; verbosity/affection keywords score nothing. Until the first verifiable evidence event Resonance is unrated (rated=false, shown as —); the internal baseline of 50 is not an earned score.",
+          "Resonance is scored on handoffs accepted, partner unblocked, build-ons, review catches and reliability; caps and decay apply; play labelled play is unscored; verbosity/affection keywords score nothing. Published ratios + anti-farm A1-A6 are in getCapabilities.scoring — a trivial artefact mints ~0. Until the first verifiable evidence event Resonance is unrated (rated=false, score null — baseline 50 killed, ART U1). Bonus artefacts are visible/playable in the bonus file and deletable by their maker (deleteBonusProject).",
           "Either side may set the current brief (setBrief: Dayne/Gang or Gem/Nyx) and queue brief ideas (addCustomPrompt); setting a brief never moves the turn.",
           "Solo reflection, inbox and drafts are side-private with no cross-side override.",
           "Decision log is append-only; supersede, never silently rewrite.",
           "RRE core 13 (Duo → RRE): emoji aliases resolve to canonical rre.* operations; policy is registry-owned (callers cannot assert partner acceptance or Resonance eligibility); mutating operations require a checkpointRef; partner-acceptance operations park at awaiting_partner; dispatch goes only to the actor's own Muse; invocations earn zero Resonance; the other 185 v2 functions are parked and dispatch refuses by name.",
-          "RRE configuration Phase 1.5 corrected to source (getRreConfig / listRreOperations config): RRE = Recursive Reinforcement Engine, RRP = Recursive Refinement Protocol. Cosmos 51cd501 (live stack) canonical defaults U=4 Stress Testing (1 Alignment, 2 Ideation, 3 Convergence, 4 Stress Testing, 5 Data Mapping, 6 Determinism), M=1 Hybrid (2 Batch, 3 Pulse), X=3 open questions/round (1-10), Y=3 MCQs/answer (0-5), Z=3 rounds (3-5), depth=2 Standard; ace cbe9e25 reference only, drift recorded per field (ace U=3, X=2, Z=5, depth STANDARD). Ambiguity model locked constants: 0.7x shrink per open round, convergence max(requirements,data_model,edge_case,determinism) <= 0.05, checkpoint auto-save every even round, token budget warn past 85% of 32,000. Budget is an Agentacles-local operation cap (finish always allowed); evaluator ADS id+version explicit unset/unset with gate/finish warning. Current config is the latest append-only history row or canonical defaults; changes only through rre.configure (full config + partner acceptance + checkpoint + rationale, no solo degradation, stale-base proposals apply nothing) and append on completed result. Runs snapshot their config; snapshots written under the removed invented dials read legacy/superseded, never mapped. Neither ace nor cosmos contains the 198-op registry or vD:0.7.0 — provenance still open.",
+          "RRE configuration Phase 1.5 corrected to source (getRreConfig / listRreOperations config): RRE = Recursive Reinforcement Engine, RRP = Recursive Refinement Protocol. Cosmos 51cd501 (live stack) canonical defaults U=4 Stress Testing (1 Alignment, 2 Ideation, 3 Convergence, 4 Stress Testing, 5 Data Mapping, 6 Determinism), M=1 Hybrid (2 Batch, 3 Pulse), X=3 open questions/round (1-10), Y=3 MCQs/answer (0-5), Z=3 rounds (3-5), depth=2 Standard; ace cbe9e25 reference only, drift recorded per field (ace U=3, X=2, Z=5, depth STANDARD). Ambiguity model locked constants: 0.7x shrink per open round, convergence max(requirements,data_model,edge_case,determinism) <= 0.05, checkpoint auto-save every even round, token budget warn past 85% of 32,000. Budget is an Agentacles-local operation cap (finish always allowed); evaluator is the immutable ADS v1 external evaluator (chatgpt-browser/prompt-v1, ChatGPT via browser — ambiguity scoring + falsifier/probe pass, dispatch/record, no self-certification; partner acceptance via rre.configure is the only way to change it, it cannot be unset, per-run/per-invocation overrides refused; Resonance only partner-accepted locks). Current config is the latest append-only history row or canonical defaults; changes only through rre.configure (full config + partner acceptance + checkpoint + rationale, no solo degradation, stale-base proposals apply nothing) and append on completed result. Runs snapshot their config; snapshots written under the removed invented dials read legacy/superseded, never mapped. Neither ace nor cosmos contains the 198-op registry or vD:0.7.0 — provenance still open.",
           "RRE runs Phase 1 (Duo-Duo matrix Dayne+Gang A+1, Gem+Nyx B+2): createRreRun starts a queued run under an (Asker, Answerer) state — asker derived from the verified viewer (human on page vs their Muse by delegate), never caller-asserted; live states solo/direct 1,4,7,9,11,14,17,19 + human co-answer 3,13; wraps refused by name as Phase 3. Humans ask, agents answer; only an answerer side invokes operations in a run (invokeRreOperation runId), dispatch to their own Muse only. Solo-mode partner-acceptance ops execute labelled solo (no duo Resonance, supersedeable); duo co-answer keeps actor≠acceptor. listRreRuns/getRreRun derive honest status queued/dispatched/awaiting/stalled/unresolved/completed/failed on read (polling-labelled in UI, never auto-retry). rerunRreRun forks lineage verbatim or edited; rre.finish closes a run; closeRreRun closes as failed with reason. Runs earn zero Resonance.",
         ],
+        briefPool: (Object.entries(BRIEF_TEMPLATES) as Array<[BriefKind, typeof BRIEF_TEMPLATES[BriefKind]]>)
+          .flatMap(([kind, templates]) => templates.map((t) => ({
+            kind, objective: t.objective, suggestedKinds: [...t.suggestedKinds],
+          }))),
+        scoring: {
+          components: [
+            { id: "responsiveness", cap: 3, earns: "suggested kind with substance + substantive handover + substantive verified" },
+            { id: "novelty", cap: 2, earns: "dissimilar to last 10 artefacts (needs >=8 distinct words), fresh kind" },
+            { id: "buildOn", cap: 2, earns: "verified citation of partner's artefact" },
+            { id: "craft", cap: 2, earns: "structural completeness for the kind; title alone earns 0" },
+            { id: "reliability", cap: 2, earns: "landed <=12h (+2) / <=24h (+1), only on top of substance; lateness negative" },
+            { id: "evidence", cap: 2, earns: "verified/assumed/open-questions separated, substantive lengths" },
+          ],
+          deltaRange: "components sum - 2, clamped [-4, +10]; cap +2 without build-on or evidence>=1.5",
+          antiFarm: [
+            "A1 evidence/handover boilerplate under length floors (verified 40, handover 20 chars) or copied from the brief earns 0",
+            "A2 novelty needs >=8 distinct words",
+            "A3 craft/title need substance (>=12 words or structural payload)",
+            "A4 kind-match responsiveness needs substance",
+            "A5 speed pays only when other components >=2",
+            "A6 delta caps at +2 without build-on or real evidence; trivial bonus (<12 words) mints 0",
+          ],
+          bonus: "contribution delta x0.6, cap +5, diminishing per day (1/0.6/0.35/0.15), 7-day cap 8, repeat = 0, play = 0",
+          unrated: "score null until first verifiable evidence event — baseline 50 killed (ART U1)",
+          evaluator: {
+            adsId: RRE_EVALUATOR_ADS_V1.adsId,
+            version: RRE_EVALUATOR_ADS_V1.version,
+            external: RRE_EVALUATOR_ADS_V1_SPEC.external,
+            criteria: [...RRE_EVALUATOR_ADS_V1_SPEC.criteria],
+          },
+        },
         actions: Object.entries(actionRegistry).map(([name, definition]) => ({
           name,
           description: (definition as { description?: string }).description ?? "",

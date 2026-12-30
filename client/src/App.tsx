@@ -101,7 +101,7 @@ const FIELDS = actionFields<typeof Actions>();
    this against getBoard.buildVersion (the server build), so
    a stale client, a stale server, or skew between them reads
    plainly instead of being guessed at. */
-const BUILD_VERSION = "vD:0.9.36";
+const BUILD_VERSION = "vD:0.9.37";
 
 type Board = ApiResponse<typeof api, "getBoard">;
 type Piece = Board["pieces"][number];
@@ -2848,7 +2848,7 @@ function PersonCards({
       ...mine
         .filter((piece) => piece.contribution !== null)
         .map((piece) => ({ at: piece.createdAt, delta: piece.contribution?.delta ?? 0 })),
-      ...bonus.map((piece) => ({ at: piece.createdAt, delta: piece.loveDelta })),
+      ...bonus.map((piece) => ({ at: piece.createdAt, delta: piece.resonanceDelta })),
       ...events.map((event) => ({ at: event.createdAt, delta: event.points })),
     ]
       .sort((a, b) => a.at.localeCompare(b.at))
@@ -2882,7 +2882,7 @@ function PersonCards({
       reactionsReceived: mine.filter((piece) => piece.reaction).length,
       reactionsGiven: pieces.filter((piece) => piece.reaction?.by === person).length,
       comments: mine.reduce((sum, piece) => sum + piece.comments.length, 0),
-      bonusPoints: bonus.reduce((sum, piece) => sum + piece.loveDelta, 0),
+      bonusPoints: bonus.reduce((sum, piece) => sum + piece.resonanceDelta, 0),
       decisions: board.decisions.filter((d) => d.person === person),
       openNotices: board.notices.filter((n) => n.person === person && !n.done).length,
       acked: board.notices.filter(
@@ -3118,7 +3118,7 @@ function PersonCards({
                 <Gauge size={11} aria-hidden="true" /> Resonance
               </p>
               <p className="text-[13px] font-extrabold leading-tight">
-                {meter.rated ? `${meter.score}%` : "—"}{" "}
+                {meter.rated ? `${meter.score ?? 0}%` : "—"}{" "}
                 <span className="text-[10px] font-bold text-[var(--dim)]">
                   {meter.rated
                     ? `${meter.trend === "rising" ? "↗" : meter.trend === "falling" ? "↘" : "→"} ${meter.label}`
@@ -3128,7 +3128,7 @@ function PersonCards({
               <div aria-hidden="true" className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]">
                 <div
                   className="h-full rounded-full"
-                  style={{ width: `${meter.rated ? Math.max(0, Math.min(100, meter.score)) : 0}%`, background: "var(--meter-fill)" }}
+                  style={{ width: `${meter.rated ? Math.max(0, Math.min(100, meter.score ?? 0)) : 0}%`, background: "var(--meter-fill)" }}
                 />
               </div>
               <p className="mt-0.5 truncate text-[10px] text-[var(--dim)]">
@@ -3339,22 +3339,22 @@ function ScoreChart({ meter, turnName }: { meter: Board["synergyMeter"]; turnNam
           </p>
           <p className="font-hand text-4xl font-bold leading-none">
             {meter.rated
-              ? <>{meter.score}<span className="text-xl text-[var(--dim)]">/100</span></>
+              ? <>{meter.score ?? 0}<span className="text-xl text-[var(--dim)]">/100</span></>
               : <>—<span className="text-xl text-[var(--dim)]"> unrated</span></>}
           </p>
         </div>
         <div
           role="meter"
-          aria-label={meter.rated ? `Resonance: ${meter.score} out of 100, ${meter.label}` : "Resonance: unrated, no evidence yet"}
+          aria-label={meter.rated ? `Resonance: ${meter.score ?? 0} out of 100, ${meter.label}` : "Resonance: unrated, no evidence yet"}
           aria-valuemin={0}
-          aria-valuemax={Math.max(100, meter.rated ? meter.score : 100)}
-          aria-valuenow={meter.rated ? meter.score : 0}
+          aria-valuemax={Math.max(100, meter.rated ? (meter.score ?? 0) : 100)}
+          aria-valuenow={meter.rated ? (meter.score ?? 0) : 0}
           className="mt-2 h-5 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-2)]"
         >
           <div
             className="h-full rounded-full"
             style={{
-              width: `${meter.rated ? Math.min(100, meter.score) : 0}%`,
+              width: `${meter.rated ? Math.min(100, meter.score ?? 0) : 0}%`,
               background: "linear-gradient(90deg, var(--accent), var(--accent-red))",
             }}
           />
@@ -4173,6 +4173,64 @@ function PieceCard({
   );
 }
 
+/* Bonus artefact card (ART D1, 2026-12-30): bonus artefacts are
+   visible and playable wherever artefacts are — bonus file,
+   Artefacts tab, past projects — and deletable by their maker. */
+function BonusCard({
+  bonus, me, verified, invalidate,
+}: {
+  bonus: Board["bonusProjects"][number];
+  me: Person;
+  verified: boolean;
+  invalidate: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+  const del = useMutation({
+    mutationFn: () => api.deleteBonusProject({ bonusId: bonus.id }),
+    onSuccess: () => { setConfirming(false); invalidate(); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't delete that bonus artefact."),
+  });
+  return (
+    <div>
+      <PieceCard
+        piece={bonus}
+        me={me}
+        verified={verified}
+        bonus={{ synergyDelta: bonus.synergyDelta, synergyReason: bonus.synergyReason }}
+      />
+      {bonus.person === me && verified && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {confirming ? (
+            <>
+              <span className="text-sm font-semibold">Delete this bonus artefact? Resonance recomputes without it.</span>
+              <button type="button" data-action="deleteBonusProject"
+                aria-label={`Confirm delete bonus artefact ${bonus.title ?? bonus.kind}`}
+                className="rounded-full bg-[var(--danger)] px-3 py-1.5 text-sm font-bold text-white disabled:opacity-60"
+                disabled={del.isPending} onClick={() => del.mutate()}>
+                {del.isPending ? "Deleting…" : "Yes, delete"}
+              </button>
+              <button type="button" aria-label="Keep bonus artefact"
+                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-bold"
+                onClick={() => setConfirming(false)}>
+                Keep it
+              </button>
+            </>
+          ) : (
+            <button type="button"
+              aria-label={`Delete my bonus artefact ${bonus.title ?? bonus.kind}`}
+              className="rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold text-[var(--dim)]"
+              onClick={() => setConfirming(true)}>
+              🗑 Delete my bonus artefact
+            </button>
+          )}
+          {error && <span role="alert" className="text-sm font-semibold text-[var(--danger)]">{error}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* Comments under a note: both of them can comment as themselves,
    whatever the turn — comments never move the turn. Only a comment's
    maker sees (and can use) its edit/delete controls; the server checks
@@ -4783,7 +4841,7 @@ function quickAlarmTimes(): Array<{ label: string; date: Date }> {
    (demonstrated contribution, dampened by frequency,
    timing against the turns, and generic/repeated content, capped so it
    can't be farmed); the delta and reason are shown to the maker. */
-type BonusResult = { synergyDelta: number; synergyScore: number; synergyReason: string; synergyRated: boolean };
+type BonusResult = { synergyDelta: number; synergyScore: number | null; synergyReason: string; synergyRated: boolean };
 
 function BonusProjectFile({
   board,
@@ -4868,6 +4926,13 @@ function BonusProjectFile({
         "Write your note first.",
       );
       return;
+    }
+    if (kind === "limerick") {
+      const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.length !== 5) {
+        setError(`A mnemonic is exactly five lines (AABBA, play) — this has ${lines.length}.`);
+        return;
+      }
     }
     if (kind === "song" && !title.trim() && !link.trim() && !body.trim()) {
       setError("Add the song name, a link, or why you chose it.");
@@ -5037,12 +5102,12 @@ function BonusProjectFile({
       ) : (
         <div className="mt-3 flex flex-col gap-3">
           {board.bonusProjects.map((bonus) => (
-            <PieceCard
+            <BonusCard
               key={bonus.id}
-              piece={bonus}
+              bonus={bonus}
               me={me}
               verified={board.verified}
-              bonus={{ synergyDelta: bonus.synergyDelta, synergyReason: bonus.synergyReason }}
+              invalidate={invalidate}
             />
           ))}
         </div>
@@ -11614,7 +11679,7 @@ function DuoStateStrip({ board }: { board: Board }) {
       <span>ops {state.unread.openNotices} open</span>
       <span>{state.draft.present ? "draft saved" : "no draft"}</span>
       <span>reminders automatic · 12/24/48/72h</span>
-      <span>{state.synergy.rated ? `Resonance ${state.synergy.score}/100` : "Resonance unrated — no evidence yet"}</span>
+      <span>{state.synergy.rated ? `Resonance ${state.synergy.score ?? 0}/100` : "Resonance unrated — no evidence yet"}</span>
     </div>
   );
 }
@@ -12542,8 +12607,8 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
       return;
     }
     if (selectedOp.id === "rre.configure" &&
-        (configDraft.evaluator.adsId === "unset") !== (configDraft.evaluator.version === "unset")) {
-      setError("Draft evaluator is half-unset — record both an ADS id and a version, or leave both empty for unset/unset.");
+        (!configDraft.evaluator.adsId || !configDraft.evaluator.version || configDraft.evaluator.adsId === "unset" || configDraft.evaluator.version === "unset")) {
+      setError("Evaluator is immutable ADS v1 (chatgpt-browser/prompt-v1) — it cannot be unset or half-recorded; changing it needs partner acceptance with a real replacement.");
       return;
     }
     const parameters: Record<string, unknown> = {};
@@ -12803,13 +12868,19 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
             )}
           </p>
           {(selectedOp.id === "rre.gate" || selectedOp.id === "rre.finish") &&
-            run.evaluatorRef.adsId === "unset" && (
-            <p role="alert" className="mt-2 rounded-lg border border-[#d9a441] p-2.5 text-sm font-semibold text-[#d9a441]">
-              ⚠️ Evaluator unset/unset for this run — a {selectedOp.id === "rre.gate" ? "gate" : "finish"} verdict
-              cannot be measured against a recorded ADS. Configure one through
-              🎛️ rre.configure, or the result must record the verdict as unmeasured.
-            </p>
-          )}
+            (run.evaluatorRef.adsId === "unset" ? (
+              <p role="alert" className="mt-2 rounded-lg border border-[#d9a441] p-2.5 text-sm font-semibold text-[#d9a441]">
+                ⚠️ Legacy run: evaluator unset/unset in this snapshot — a {selectedOp.id === "rre.gate" ? "gate" : "finish"} verdict
+                cannot be measured; record it unresolved. New runs snapshot the
+                immutable ADS v1 evaluator (chatgpt-browser/prompt-v1).
+              </p>
+            ) : (
+              <p className="mt-2 rounded-lg border border-[var(--border)] p-2.5 text-sm text-[var(--dim)]">
+                ⚖️ External evaluator {run.evaluatorRef.adsId}/{run.evaluatorRef.version} (ChatGPT via
+                browser, ADS v1): dispatch/record flow, no self-certification — a
+                pass/fail without ChatGPT's recorded verdict is refused.
+              </p>
+            ))}
           {selectedOp.id === "rre.finish" && run.config &&
             run.config.terminationConditions.length === 0 && (
             <p className="mt-2 rounded-lg border border-[var(--border)] p-2.5 text-sm text-[var(--dim)]">
@@ -12970,8 +13041,8 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
               disabled={rerun.isPending || !forkPrompt.trim()}
               onClick={() => {
                 if (forkConfig &&
-                    (forkConfig.evaluator.adsId === "unset") !== (forkConfig.evaluator.version === "unset")) {
-                  setError("Fork evaluator is half-unset — record both an ADS id and a version, or leave both empty for unset/unset.");
+                    (!forkConfig.evaluator.adsId || !forkConfig.evaluator.version || forkConfig.evaluator.adsId === "unset" || forkConfig.evaluator.version === "unset")) {
+                  setError("Evaluator is immutable — a fork keeps the run lineage evaluator; changing it needs partner acceptance through rre.configure.");
                   return;
                 }
                 rerun.mutate({
@@ -13348,8 +13419,9 @@ function RreConfigSummary({ config, registry }: {
       </p>
       {unset && (
         <p className="mt-1.5 text-sm font-semibold text-[#d9a441]">
-          ⚠️ Evaluator unset/unset — gate and finish verdicts cannot be measured
-          against a recorded ADS until one is configured. No verdict will be invented.
+          ⚠️ Legacy snapshot: evaluator unset/unset — gate/finish verdicts record
+          unresolved. Current evaluator is immutable ADS v1
+          (chatgpt-browser/prompt-v1, external ChatGPT via browser).
         </p>
       )}
       {config.terminationConditions.length > 0 && (
@@ -13374,7 +13446,7 @@ function RreConfigFields({ config, onChange, registry, current, idPrefix }: {
     config.terminationConditions.join("\n"),
   );
   const unset = config.evaluator.adsId === "unset" || config.evaluator.version === "unset";
-  const halfUnset = (config.evaluator.adsId === "unset") !== (config.evaluator.version === "unset");
+  const halfUnset = !config.evaluator.adsId || !config.evaluator.version || config.evaluator.adsId === "unset" || config.evaluator.version === "unset";
   const setNumber = (id: string, value: number) => {
     if (!Number.isFinite(value)) return;
     onChange({ ...config, [id]: value } as RreConfig);
@@ -13489,24 +13561,24 @@ function RreConfigFields({ config, onChange, registry, current, idPrefix }: {
         <div className="mt-1 grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
           <input
             {...FIELDS.createRreRun.config.evaluator.adsId}
-            aria-label="Evaluator ADS id (empty means unset)"
+            aria-label="Evaluator ADS id (immutable ADS v1; change needs partner acceptance)"
             className={inputCls}
-            placeholder="ADS id — empty = unset"
-            value={config.evaluator.adsId === "unset" ? "" : config.evaluator.adsId}
+            placeholder="chatgpt-browser"
+            value={config.evaluator.adsId}
             onChange={(e) => onChange({
               ...config,
-              evaluator: { ...config.evaluator, adsId: e.target.value.trim() || "unset" },
+              evaluator: { ...config.evaluator, adsId: e.target.value.trim() },
             })}
           />
           <input
             {...FIELDS.createRreRun.config.evaluator.version}
-            aria-label="Evaluator version (empty means unset)"
+            aria-label="Evaluator version (immutable ADS v1; change needs partner acceptance)"
             className={inputCls}
-            placeholder="Version — empty = unset"
-            value={config.evaluator.version === "unset" ? "" : config.evaluator.version}
+            placeholder="prompt-v1"
+            value={config.evaluator.version}
             onChange={(e) => onChange({
               ...config,
-              evaluator: { ...config.evaluator, version: e.target.value.trim() || "unset" },
+              evaluator: { ...config.evaluator, version: e.target.value.trim() },
             })}
           />
         </div>
@@ -13515,13 +13587,14 @@ function RreConfigFields({ config, onChange, registry, current, idPrefix }: {
         </p>
         {halfUnset && (
           <p role="alert" className="mt-1 text-sm font-semibold text-[var(--danger)]">
-            Half-unset evaluator — record both an ADS id and a version, or leave
-            both empty for unset/unset. The server refuses a half-recorded evaluator.
+            Evaluator cannot be unset or half-recorded — immutable ADS v1
+            (chatgpt-browser/prompt-v1). Changing it needs partner acceptance
+            with a real replacement ADS id + version.
           </p>
         )}
         {unset && !halfUnset && (
           <p className="mt-1 text-sm font-semibold text-[#d9a441]">
-            ⚠️ Evaluator unset/unset — gate/finish will warn and no verdict is invented.
+            ⚠️ Evaluator unset — the server refuses this: ADS v1 is immutable and cannot be unset.
           </p>
         )}
       </div>
@@ -13641,7 +13714,7 @@ function RreConfigPanel({ board, registry, onNote, invalidate, draft: providedDr
   const checkpointRef =
     `rre-config:${source === "history" ? `history-${data?.historyId ?? registry.config.historyId ?? "?"}` : "defaults"}:${data?.changedAt ?? "never-applied"}`;
   const halfUnset =
-    (draft.evaluator.adsId === "unset") !== (draft.evaluator.version === "unset");
+    (!draft.evaluator.adsId || !draft.evaluator.version || draft.evaluator.adsId === "unset" || draft.evaluator.version === "unset");
 
   const resetDraft = (next: RreConfig) => {
     setDraft(structuredClone(next));
@@ -13651,7 +13724,7 @@ function RreConfigPanel({ board, registry, onNote, invalidate, draft: providedDr
 
   const submitProposal = () => {
     if (halfUnset) {
-      setError("Evaluator is half-unset — record both an ADS id and a version, or leave both empty for unset/unset.");
+      setError("Evaluator is immutable ADS v1 — it cannot be unset or half-recorded.");
       return;
     }
     if (diff.length === 0) {
@@ -13937,7 +14010,7 @@ function RreConfigPanel({ board, registry, onNote, invalidate, draft: providedDr
               <p className="mt-1.5 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
                 No applied changes yet — the canonical cosmos defaults are in
                 force (U=4 Stress Testing, M=1 Hybrid, X=3, Y=3, Z=3,
-                depth=2 Standard; evaluator unset/unset). The first partner-accepted
+                depth=2 Standard; evaluator chatgpt-browser/prompt-v1, immutable ADS v1). The first partner-accepted
                 configure lands here with its causal diff.
               </p>
             )}
@@ -14074,8 +14147,8 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
       return;
     }
     if (useDraftConfig &&
-        (configDraft.evaluator.adsId === "unset") !== (configDraft.evaluator.version === "unset")) {
-      setError("Draft evaluator is half-unset — record both an ADS id and a version in the configuration editor, or leave both empty for unset/unset.");
+        (!configDraft.evaluator.adsId || !configDraft.evaluator.version || configDraft.evaluator.adsId === "unset" || configDraft.evaluator.version === "unset")) {
+      setError("Evaluator is immutable ADS v1 — it cannot be unset or half-recorded in the configuration editor.");
       return;
     }
     create.mutate({
@@ -14884,7 +14957,7 @@ function RrePanel({ board, invalidate, onNote }: {
             Tap expands detail · long-press = policy tooltip · evaluator{" "}
             {registry.data.config.current.evaluator.adsId}/{registry.data.config.current.evaluator.version}
             {registry.data.config.current.evaluator.adsId === "unset"
-              ? " — unset, gate/finish warn until an ADS is configured"
+              ? " — legacy unset snapshot; current evaluator is immutable ADS v1 chatgpt-browser/prompt-v1"
               : ` (${registry.data.config.source === "default" ? "canonical cosmos defaults" : "configured"})`}.
           </p>
 
@@ -20564,6 +20637,12 @@ export function App() {
             "Write your note first.",
         };
       }
+      if (k === "limerick") {
+        const lines = b.split("\n").map((l) => l.trim()).filter(Boolean);
+        if (lines.length !== 5) {
+          return { error: `A mnemonic is exactly five lines (AABBA, play) — this has ${lines.length}. Compress the rule into five lines, or post it as a handover note instead.` };
+        }
+      }
       return { args: { kind: k, title: t || undefined, body: b } };
     }
     if (k === "song") {
@@ -21813,6 +21892,35 @@ export function App() {
                   )}
                 </div>
               )}
+              {/* ART D1: bonus artefacts visible/playable/deletable
+                  here too, not only buried in the ops queue. */}
+              {data.bonusProjects.filter(
+                (bonus) => (piecesFilter === "all" || bonus.person === piecesFilter) &&
+                  (!piecesSearch.trim() ||
+                    `${bonus.title ?? ""} ${bonus.body ?? ""} ${bonus.kind} bonus`
+                      .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
+              ).length > 0 && (
+                <>
+                  <h3 className="font-hand mt-6 text-3xl font-bold text-[var(--accent)]">
+                    📁 Bonus artefacts{" "}
+                    <span className="text-xl text-[var(--dim)]">
+                      · {data.bonusProjects.filter((bonus) => piecesFilter === "all" || bonus.person === piecesFilter).length} filed outside the turns
+                    </span>
+                  </h3>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {data.bonusProjects
+                      .filter(
+                        (bonus) => (piecesFilter === "all" || bonus.person === piecesFilter) &&
+                          (!piecesSearch.trim() ||
+                            `${bonus.title ?? ""} ${bonus.body ?? ""} ${bonus.kind} bonus`
+                              .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
+                      )
+                      .map((bonus) => (
+                        <BonusCard key={`bonus-${bonus.id}`} bonus={bonus} me={data.me} verified={data.verified} invalidate={invalidate} />
+                      ))}
+                  </div>
+                </>
+              )}
             </section>
 
             </div>
@@ -21870,6 +21978,21 @@ export function App() {
                       <PieceCard key={piece.id} piece={piece} me={data.me} verified={data.verified} board={data} invalidate={invalidate} onNote={setPostedNote} />
                     ))}
                 </div>
+              )}
+
+              {data.bonusProjects.filter((bonus) => bonus.person === projectsPerson).length > 0 && (
+                <>
+                  <h3 className="font-hand mt-8 text-3xl font-bold text-[var(--accent)]">
+                    📁 {NAME[projectsPerson]}'s bonus artefacts
+                  </h3>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {data.bonusProjects
+                      .filter((bonus) => bonus.person === projectsPerson)
+                      .map((bonus) => (
+                        <BonusCard key={`bonus-${bonus.id}`} bonus={bonus} me={data.me} verified={data.verified} invalidate={invalidate} />
+                      ))}
+                  </div>
+                </>
               )}
 
               <h3 className="font-hand mt-8 flex items-center gap-2 text-3xl font-bold text-[var(--accent)]">

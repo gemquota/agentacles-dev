@@ -524,3 +524,21 @@
   rule; manual unchanged. Console names resolved viewer
   role/owner + refused load reads by action/status. No
   new source/table. vD:0.9.36.
+
+## Evaluator ADS v1 + ART start (2026-12-30, Dayne, vD:0.9.37)
+
+- Evaluator set by Dayne: immutable ADS v1, ChatGPT via
+  browser (external), adsId chatgpt-browser, version
+  prompt-v1. Criteria: ambiguity scoring, falsifier/probe
+  pass, partner acceptance required to change (rre.configure
+  only; overrides refused; cannot unset), Resonance only
+  partner-accepted locks. Dispatch/record: gate/finish
+  dispatch carries the ADS v1 prompt; recordRreResult
+  requires evaluatorRecord for pass/fail (no self-cert).
+  Stored unset placeholder reads superseded; history intact.
+- ART D1 bonus visible/playable/deletable (deleteBonusProject,
+  maker only); E1/D12 legacy brief sweep incl. briefJson
+  objective + briefPool enumeration in getCapabilities;
+  U1 anti-farm A1-A6, Unrated score null (50 killed),
+  ratios in getCapabilities.scoring; D2 mnemonic 5-line all
+  paths; D4 loveDelta/loveScore API naming removed.

@@ -1,8 +1,56 @@
 # 🐦 Agentacles changelog
 
-## Sync run #4 — 2026-12-30 · dev snapshot
+## Sync run #5 — 2026-12-30 · dev snapshot
 
-Sync run #4 comparison (2026-12-30): base 💞🐦🚧 gemquota/us HEAD 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests, piano roll") is exactly the last-pulled baseline 36ecd70. Commits between: 0. Files changed: none; line stats: +0/-0 (fresh clone verified). Nothing new to pull, so nothing conflicts with this fork's identity model (Dayne/Gang act as Gang, Gem/Nyx act as Nyx, both sides full owner), its locks (identity/post-as, take-turns, solo privacy) or the SYNC overlay — all untouched, no version bump for a pull. Live 🐦 Agentacles is vD:0.9.36 (client BUILD_VERSION, server DEV_VERSION_CORE 0.9.36, CHANGELOG head agree) while gemquota/agentacles-dev root holds the vD:0.9.1 snapshot from sync run #3 (edd57a3) plus a docs/ GitHub Pages deploy (HEAD b7d8674) and art/ Review Tracker, so this run's write is a fresh source-only snapshot of current canary vD:0.9.36 to dev, preserving art/ and docs/. Private solo reflection, drafts and inboxes were not read or synced. Base and pub 💎 gemquota/agentacles (ls-remote: no refs) untouched.
+Sync run #5 comparison (2026-12-30): base 💞🐦🚧 gemquota/us HEAD 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests, piano roll", 2026-12-26) is exactly the last-pulled baseline 36ecd70. Commits between: 0. Files changed: none; line stats +0/-0 (ls-remote + fresh clone verified). Nothing new to pull, so nothing conflicts with this fork's identity model (Dayne/Gang act as Gang, Gem/Nyx act as Nyx, both sides full owner, per-side private data side-private), its locks (identity/post-as, take-turns, solo privacy) or the SYNC overlay — all untouched, no version bump for a pull. Live 🐦 Agentacles is vD:0.9.37 (client BUILD_VERSION, server DEV_VERSION_CORE 0.9.37, package.json 0.9.37, CHANGELOG head agree) while gemquota/agentacles-dev HEAD d57d785dd9ecee72f642b434f1d4034a5d164333 holds the vD:0.9.36 snapshot from sync run #4, so this run's write is a fresh source-only snapshot of current canary vD:0.9.37 to dev, preserving art/ and docs/. Private solo reflection, drafts and inboxes were not read or synced. Base and pub 💎 gemquota/agentacles (ls-remote: no refs) untouched.
+
+## vD:0.9.37 — 2026-12-30
+
+Set evaluator + ART start (Dayne: "Set evaluator", "start
+doing ART!"). Canary only; 💎 stable untouched; no schema/
+table change.
+
+- Evaluator set, immutable ADS v1: ChatGPT via browser,
+  external to both sides — adsId chatgpt-browser, version
+  prompt-v1. Criteria: ambiguity scoring (locked model,
+  max(...) <= 0.05), falsifier/probe pass, partner acceptance
+  required to change, Resonance only partner-accepted locks.
+  Defaults carry it; a stored unset/unset placeholder reads
+  superseded by ADS v1 (history rows untouched), a real
+  partner-accepted evaluator is respected. Per-run/per-
+  invocation evaluator overrides refused by name; configure
+  cannot unset it. Dispatch/record flow: gate/finish dispatch
+  carries the ADS v1 prompt for ChatGPT in the browser;
+  recordRreResult requires evaluatorRecord (matching ADS,
+  verdict = validationOutcome, ChatGPT quoted verbatim) for
+  any pass/fail — no self-certification, refusal leaves the
+  token valid, unresolved needs no record.
+- ART D1: bonus artefacts visible/playable in Artefacts tab
+  and past projects (not only ops queue), deletable by maker
+  (new deleteBonusProject, logged, Resonance recomputes).
+- ART E1/D12: legacy seeded brief sweep now fires when the
+  stored brief objective is the seeded original (briefJson
+  carrying it slipped through before); replacement is a duo
+  task brief, logged + inboxed. Brief pool enumerated in
+  getCapabilities.briefPool for verification by enumeration.
+- ART U1: anti-farm A1–A6 (substantive evidence floors,
+  novelty/craft/responsiveness need substance, speed pays
+  only on substance, +2 cap without build-on/evidence,
+  trivial bonus mints 0); Unrated baseline 50 killed —
+  score null until first evidence event; scoring ratios
+  published in getCapabilities.scoring.
+- ART D2: mnemonic exactly-five-lines validated on every
+  path (server turn/bonus/authorMakerJson already; client
+  composer + bonus pre-checks added).
+- ART D4: loveDelta/loveScore/loveReason removed from API
+  responses (resonance*/synergy* remain; DB columns keep
+  legacy names so history is untouched).
+- ART counts: 189 total; this build attempts D1, E1/D12,
+  U1 (incl. named evaluator), D2, D4 — done in code,
+  verified 0 until Nyx/Dayne falsifier pass on device.
+  Blocked/owed: Nyx turn/pieces, moto g57 check.
+- Version 0.9.36 → 0.9.37 everywhere (server constants,
+  client BUILD_VERSION, package.json "version", heading).
 
 ## vD:0.9.36 — 2026-12-30
 
