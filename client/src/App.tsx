@@ -86,8 +86,22 @@ import {
 } from "lucide-react";
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
+import { ResonanceBarWaveforms } from "./ResonanceWaveforms";
 
 const FIELDS = actionFields<typeof Actions>();
+
+/* This client bundle's build version, stamped on Home and
+   logged to console on load (Nyx retest, 2026-12-30: neither
+   side could settle which build was served — server version
+   constants had drifted to vD:0.9.0 while CHANGELOG reached
+   0.9.34, and Home carried no stamp at all). Bump together
+   with DEV_VERSION_CORE/PREVIOUS_DEV_VERSION_CORE in
+   server/src/actions.ts, package.json "version" and the
+   CHANGELOG heading, every build. The Home stamp compares
+   this against getBoard.buildVersion (the server build), so
+   a stale client, a stale server, or skew between them reads
+   plainly instead of being guessed at. */
+const BUILD_VERSION = "vD:0.9.36";
 
 type Board = ApiResponse<typeof api, "getBoard">;
 type Piece = Board["pieces"][number];
@@ -124,19 +138,21 @@ function personCardVars(_person: Person): React.CSSProperties {
   return { color: "var(--text)" };
 }
 
+/* Stored kind values are legacy keys; labels are the agent-duo
+   equivalents. Poem/song/mnemonic are play, labelled play. */
 const KIND_META: Record<Kind, { label: string; icon: typeof PenLine }> = {
-  poem: { label: "Poem", icon: PenLine },
-  song: { label: "Song", icon: Music },
-  note: { label: "Note", icon: StickyNote },
-  drawing: { label: "Drawing", icon: Palette },
-  photo: { label: "Photo", icon: Camera },
-  tune: { label: "Tune", icon: Music },
-  animation: { label: "Animation", icon: Film },
-  card: { label: "Card", icon: Mail },
+  poem: { label: "Poem (play)", icon: PenLine },
+  song: { label: "Song (play)", icon: Music },
+  note: { label: "Handover note", icon: StickyNote },
+  drawing: { label: "Diagram", icon: Palette },
+  photo: { label: "Photo evidence", icon: Camera },
+  tune: { label: "Signal", icon: Music },
+  animation: { label: "State animation", icon: Film },
+  card: { label: "Verdict card", icon: Mail },
   roast: { label: "Adversarial review", icon: Flame },
-  collage: { label: "Collage", icon: Images },
-  limerick: { label: "Limerick", icon: ScrollText },
-  book: { label: "Mini book", icon: BookOpen },
+  collage: { label: "Evidence board", icon: Images },
+  limerick: { label: "Mnemonic (play)", icon: ScrollText },
+  book: { label: "Runbook", icon: BookOpen },
 };
 
 const PATTERN_LABEL: Record<Board["settings"]["pattern"], string> = {
@@ -228,56 +244,56 @@ const THEME_PRESETS: Array<{ name: string; data: ThemeData }> = [
     },
   },
   {
-    name: "Midnight hearts",
+    name: "Signal red",
     data: {
       colors: { bg: "#070203", surface: "#160509", accent: "#ff2e88", second: "#e01e2b", text: "#fff0f6" },
       headingFont: "caveat", bodyFont: "system", pattern: "glow",
     },
   },
   {
-    name: "Velvet plum",
+    name: "Violet circuit",
     data: {
       colors: { bg: "#12061f", surface: "#1e0b33", accent: "#c084fc", second: "#f472b6", text: "#f5efff" },
       headingFont: "playfair", bodyFont: "lora", pattern: "glow",
     },
   },
   {
-    name: "Ocean night",
+    name: "Deep channel",
     data: {
       colors: { bg: "#02141f", surface: "#062636", accent: "#22d3ee", second: "#2dd4bf", text: "#e6fbff" },
       headingFont: "quicksand", bodyFont: "nunito", pattern: "dots",
     },
   },
   {
-    name: "Forest dusk",
+    name: "Verdict green",
     data: {
       colors: { bg: "#07130b", surface: "#0e2415", accent: "#4ade80", second: "#facc15", text: "#eefce8" },
       headingFont: "patrick", bodyFont: "nunito", pattern: "dots",
     },
   },
   {
-    name: "Sunset sorbet",
+    name: "Amber alert",
     data: {
       colors: { bg: "#1a0714", surface: "#2b0d22", accent: "#fb923c", second: "#f43f5e", text: "#fff3e6" },
       headingFont: "caveat", bodyFont: "quicksand", pattern: "glow",
     },
   },
   {
-    name: "Royal ink",
+    name: "Indigo spec",
     data: {
       colors: { bg: "#050816", surface: "#0d1230", accent: "#818cf8", second: "#e879f9", text: "#eef0ff" },
       headingFont: "bebas", bodyFont: "atkinson", pattern: "stripes",
     },
   },
   {
-    name: "Cherry cola",
+    name: "Falsifier red",
     data: {
       colors: { bg: "#170505", surface: "#2a0a0a", accent: "#ef4444", second: "#f97316", text: "#fff1f1" },
       headingFont: "patrick", bodyFont: "system", pattern: "glow",
     },
   },
   {
-    name: "Mint choc",
+    name: "Mint verdict",
     data: {
       colors: { bg: "#0b1512", surface: "#12241e", accent: "#34d399", second: "#f59e0b", text: "#ecfdf5" },
       headingFont: "quicksand", bodyFont: "atkinson", pattern: "dots",
@@ -2240,6 +2256,9 @@ const topbarBtnStyle = (active: boolean, filled: boolean): React.CSSProperties =
    in ~150ms, transform/opacity only, smooth at 120Hz. */
 function SynergyMeter({
   meter,
+  showWaveforms,
+  gangFill,
+  nyxFill,
   menuOpen,
   homeActive,
   onOpenScoreChart,
@@ -2251,6 +2270,16 @@ function SynergyMeter({
      its symbols still rest at the top with the menu collapsed
      behind ">", but no score is shown. */
   meter: Board["synergyMeter"] | null;
+  /* Bar waveforms (Dayne, 2026-12-29): edge-to-edge under the
+     buttons/centre pill — the only waveform surface (disc
+     canned), always the live derivation (DEMO archived
+     2026-12-30, Maintenance fortress C tuning live). */
+  showWaveforms: boolean;
+  /* Worn theme's solo fill colours, for the combined
+     waveform's saturated-average colour (computed in JS,
+     no CSS filter — the filter froze load on device). */
+  gangFill: string;
+  nyxFill: string;
   menuOpen: boolean;
   /* Home is the current section: the house button wears the
      same active state as the four menu buttons. */
@@ -2299,6 +2328,7 @@ function SynergyMeter({
                 : "0 0 18px color-mix(in srgb, var(--signal) 55%, transparent)",
             }}
           />
+          {showWaveforms && <ResonanceBarWaveforms gangFill={gangFill} nyxFill={nyxFill} />}
           {/* Centre pill (Dayne, 2026-12-27): larger percentage
               over a small letter-spaced RESONANCE sub-header,
               in a rectangular rounded-corner pill. Equal 3px
@@ -2531,7 +2561,9 @@ const ONLINE_LIGHT_AWAY = "#64748b";
    409s on load, presence lastSeen never stamped): the only actions
    this page fires without a tap are syncInbox + therapyHeartbeat
    (inbox retention / presence stamp), fireReminderAlarms (due
-   alarm or undelivered ping) and saveDraft (draft autosave).
+   scheduled reminder or automatic turn escalation) and saveDraft
+   (draft autosave). Manual pings were removed 2026-12-30 — reminders
+   are automatic only, nothing to press or dismiss.
    Reads (getBoard, getDraft, getPastDrafts) succeed for a peer
    viewer, but a view-role peer's database writes are refused by
    the platform with 409, so every automatic write is gated on the
@@ -2539,13 +2571,110 @@ const ONLINE_LIGHT_AWAY = "#64748b";
    rest of the session instead of retrying into more 409s. Manual
    actions are untouched: a tap still tries and reports its error.
    syncInbox and therapyHeartbeat share the "presence" key: if one
-   presence write is refused, the other would be too. */
+   presence write is refused, the other would be too.
+
+   Residual one-per-load 409 (Nyx retest after vD:0.6.17, named
+   2026-12-29): syncInbox. The gate above read
+   spaceViewer?.you.role === "view", but useSpaceViewer() is null
+   until its ./_viewer fetch resolves, so "role not known yet"
+   read as "not view" and syncInbox — fired the moment getBoard
+   resolves, which beats _viewer for a peer — raced ahead of the
+   gate, was refused once, and blockAutoWrite("presence") then
+   silenced the rest: exactly one 409 per viewport load. The gate
+   is therefore "known writable", not "known view": automatic
+   writes wait until the viewer has loaded with a use/edit role,
+   and stay suppressed while the role is unknown or view. Every
+   gated effect already depends on autoWritesSuppressed, so a
+   writable viewer resolving simply lets the pending write fire
+   then; a view-role peer never attempts one.
+
+   Still one unnamed 409 per viewport on Nyx's zero-409 retest
+   (2026-12-30), on a build that did not self-identify — so
+   vD:0.9.35 adds the other two lines of defence: (1) the
+   server no-ops every automatic write for a view-role caller
+   (skipped:"view_role", nothing written) and derives instead
+   of writing inside reads, so even a page whose viewer role
+   is unknown/stale/wrong cannot 409 on load; (2) every
+   automatic write that is refused anyway, or skipped
+   server-side, is NAMED in the console with the build stamp
+   and HTTP status — never another unnamed fetch 409. The
+   joint mediator auto-reply is the fifth automatic write and
+   takes the same gate + naming.
+
+   Residual after vD:0.9.35 (Nyx retest, 2026-12-30): stamp
+   PASS, still exactly one generic /actions 409 per viewport.
+   One attempted-then-silenced automatic write on a build
+   where a view role is both client-suppressed and
+   server-no-opped means the peer page's REPORTED role is
+   writable (use/edit) while the platform still refuses its
+   write — role reporting and write enforcement disagree
+   for that session, and no role check can settle a
+   disagreement about the role. So the load-time presence
+   writes (syncInbox, therapyHeartbeat, fireReminderAlarms)
+   are not attempted from a non-owner peer page at all:
+   client no-op here, quiet-200 skipped:"peer_page"
+   server-side as backstop (loadWriteSkip in actions.ts).
+   Nyx the agent still stamps/materialises via direct
+   action calls (delegate:"agent"); the owner page is
+   unchanged. Draft autosave and the mediator auto-reply
+   are not load-time writes and keep the known-writable
+   gate below. Load READ failures are named in console too
+   (logLoadQueryRefused), so any residual 409 — write or
+   read — identifies its action in the retest. */
 const autoWriteBlocked = new Set<string>();
+function autoWritesSuppressedFor(
+  spaceViewer: ReturnType<typeof useSpaceViewer>,
+): boolean {
+  return spaceViewer === null || spaceViewer.you.role === "view";
+}
+/* Load-time presence writes: suppressed while the viewer is
+   unknown, view-role, or a non-owner peer page (see above). */
+function presenceWritesSuppressedFor(
+  spaceViewer: ReturnType<typeof useSpaceViewer>,
+): boolean {
+  return (
+    spaceViewer === null ||
+    spaceViewer.you.role === "view" ||
+    !spaceViewer.you.owner
+  );
+}
 function autoWriteAllowed(name: string): boolean {
   return !autoWriteBlocked.has(name);
 }
 function blockAutoWrite(name: string): void {
   autoWriteBlocked.add(name);
+}
+/* Name a refused automatic write in the console: action, build,
+   HTTP status and message, so a load-time 409 identifies itself
+   in Nyx's retest instead of reading as an unnamed fetch. */
+function logAutoWriteRefused(action: string, error: unknown): void {
+  const status = (error as { status?: unknown } | null)?.status;
+  console.warn(
+    `[🐦 Agentacles ${BUILD_VERSION}] automatic write refused: ${action}` +
+      `${typeof status === "number" ? ` (HTTP ${status})` : ""}` +
+      ` — silenced for this session. ${error instanceof Error ? error.message : String(error)}`,
+  );
+}
+function logAutoWriteSkipped(action: string, skipped: string): void {
+  console.info(
+    `[🐦 Agentacles ${BUILD_VERSION}] automatic write skipped: ${action} (${skipped}) — no-op, nothing written.`,
+  );
+}
+/* Name a refused load READ (getBoard/getDraft/getPastDrafts)
+   the same way, once per action+status: if a residual 409 is
+   a read rather than an automatic write, the retest console
+   says which action it was instead of a generic /actions. */
+const loadQueryRefusedLogged = new Set<string>();
+function logLoadQueryRefused(action: string, error: unknown): void {
+  const status = (error as { status?: unknown } | null)?.status;
+  const key = `${action}:${typeof status === "number" ? status : "?"}`;
+  if (loadQueryRefusedLogged.has(key)) return;
+  loadQueryRefusedLogged.add(key);
+  console.warn(
+    `[🐦 Agentacles ${BUILD_VERSION}] load read refused: ${action}` +
+      `${typeof status === "number" ? ` (HTTP ${status})` : ""}` +
+      ` — ${error instanceof Error ? error.message : String(error)}`,
+  );
 }
 
 function onlineLight(
@@ -2557,7 +2686,8 @@ function onlineLight(
   /* My own light: this page being open and visible is me being
      here, whatever the last board fetch stamped. The heartbeat
      keeps the server's lastSeen honest for the other side. When
-     presence writes are blocked from this view (view-role peer, or
+     presence writes are blocked from this view (view-role peer,
+     viewer role not yet known so no stamp has been attempted, or
      a refused stamp), say so instead of claiming "online now"
      while the server still holds lastSeen null/stale — that
      mismatch is what Nyx's retest flagged. */
@@ -3090,19 +3220,9 @@ function PersonCards({
                     : "own side only"} />
                 <StatCell icon={Inbox} label="Your inbox"
                   value={`${board.inboxUnread} unread`}
-                  sub={board.duoState.unread.incomingPing ? "ping waiting" : "own side only"} />
+                  sub="own side only" />
               </>
-            ) : (
-              <StatCell icon={Bell} label={`Ping ${NAME[expanded]}`}
-                value={board.duoState.ping.canPing
-                  ? "ready"
-                  : board.duoState.ping.disabledReason === "cooldown" && board.duoState.ping.cooldownUntil
-                    ? `in ${fmtDurMs(new Date(board.duoState.ping.cooldownUntil).getTime() - now)}`
-                    : "your turn"}
-                sub={board.duoState.ping.cooldownUntil
-                  ? `until ${fmtDate(board.duoState.ping.cooldownUntil)}`
-                  : "10m cooldown"} />
-            )}
+            ) : null}
             <StatCell icon={History} label="Turns taken"
               value={String(expandedStats.mine.length)}
               sub={expandedStats.mine[0]
@@ -3320,7 +3440,7 @@ const STAMP_COLORS: Array<{ value: string; name: string }> = [
   { value: "#B3261E", name: "red" },
 ];
 const TEXT_FONTS: Array<{ value: string; label: string; family: string }> = [
-  { value: "hand", label: "Handwriting", family: '"Caveat", "Segoe Script", cursive' },
+  { value: "hand", label: "Annotation", family: '"Caveat", "Segoe Script", cursive' },
   { value: "cute", label: "Cute & round", family: '"Comic Sans MS", "Chalkboard SE", cursive' },
   { value: "bold", label: "Big & bold", family: 'Impact, "Arial Black", sans-serif' },
   { value: "serif", label: "Storybook serif", family: 'Georgia, "Times New Roman", serif' },
@@ -3828,14 +3948,21 @@ function AnimationPlayer({ frames, fps, label }: { frames: string[]; fps: number
 /* Template keys are stored on posted cards, so they stay; the
    names and colours wear the skin palette now. love/blush are the
    two the contribution evidence page pays for (Skin and Butter). */
+/* Verdict/handover card templates. Stored keys are deprecated
+   aliases: love=accepted, blush=locked, midnight=falsifier,
+   bold=rework. Stickers: heart=check, music=warning,
+   flower=anchor, moon=solo. Colours unchanged. */
 const CARD_TEMPLATES: Record<CardDesign["template"], { label: string; bg: string; fg: string; sub: string }> = {
-  love: { label: "Skin", bg: "linear-gradient(150deg,#4A6FA5,#8A6D1F 75%)", fg: "#ffffff", sub: "#EDF1F5" },
-  midnight: { label: "Deep slate", bg: "linear-gradient(150deg,#2B3440,#1E2733 75%)", fg: "#EDF1F5", sub: "#B9C7D6" },
-  blush: { label: "Butter", bg: "linear-gradient(150deg,#FBF0BE,#F2D675)", fg: "#5C4700", sub: "#7A5C00" },
-  bold: { label: "Slate", bg: "linear-gradient(150deg,#4A6FA5,#35507A)", fg: "#ffffff", sub: "#DCE5EE" },
+  love: { label: "Accepted", bg: "linear-gradient(150deg,#4A6FA5,#8A6D1F 75%)", fg: "#ffffff", sub: "#EDF1F5" },
+  midnight: { label: "Falsifier catch", bg: "linear-gradient(150deg,#2B3440,#1E2733 75%)", fg: "#EDF1F5", sub: "#B9C7D6" },
+  blush: { label: "Locked", bg: "linear-gradient(150deg,#FBF0BE,#F2D675)", fg: "#5C4700", sub: "#7A5C00" },
+  bold: { label: "Rework needed", bg: "linear-gradient(150deg,#4A6FA5,#35507A)", fg: "#ffffff", sub: "#DCE5EE" },
 };
 const CARD_STICKERS: Record<CardDesign["sticker"], string> = {
-  heart: "♥", star: "★", music: "♪", flower: "✿", moon: "☾", none: "",
+  heart: "✓", star: "★", music: "⚠", flower: "⚓", moon: "◐", none: "",
+};
+const CARD_STICKER_LABEL: Record<CardDesign["sticker"], string> = {
+  heart: "check", star: "star", music: "warning", flower: "anchor (locked)", moon: "solo", none: "none",
 };
 
 function CardPreview({ card, fromName }: { card: CardDesign; fromName?: string }) {
@@ -3952,7 +4079,7 @@ function PieceCard({
           <CollagePreview
             background={piece.collage.background}
             elements={piece.collage.elements}
-            label={`Scrapbook collage by ${NAME[piece.person]}`}
+            label={`Evidence board by ${NAME[piece.person]}`}
           />
         </div>
       )}
@@ -3971,7 +4098,7 @@ function PieceCard({
       {piece.kind === "book" && piece.book && (
         <div className="mt-3">
           <BookReader
-            title={piece.title ?? "Our mini book"}
+            title={piece.title ?? "Duo runbook"}
             dedication={piece.book.dedication}
             coverSrc={piece.book.coverSrc}
             pages={piece.book.pages.map((pg) => ({ text: pg.text, image: pg.src }))}
@@ -4237,7 +4364,7 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
         </div>
       ) : (
         <p className="mt-2 text-sm text-[var(--dim)]">
-          Open the Space from inside Muse as yourself to comment. 💗
+          Open the Space from inside Muse as yourself to comment.
         </p>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
@@ -4253,9 +4380,8 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
    itself, visible to both. The maker can't react to their own project. */
 /* Keep in sync with REACTION_EMOJIS in server/src/actions.ts. */
 const REACTION_EMOJIS = [
-  "❤️", "💖", "😍", "🥰", "😘", "🔥", "✨", "👏",
-  "😂", "🥹", "😭", "🤩", "💯", "🌹", "🫶", "👍",
-  "🙌", "🎉", "😮", "🤔", "🥳", "💋", "⭐", "🐾",
+  "✅", "⚓", "🎯", "🪤", "🧨", "🚦", "📚", "🤝",
+  "🔍", "💡", "❔", "🛠️", "📐", "🔀", "🏁", "⭐",
 ];
 
 function LastProject({
@@ -4400,7 +4526,7 @@ function LastProject({
               : piece.kind === "animation"
                 ? `First frame of ${NAME[piece.person]}'s animation`
                 : piece.kind === "book"
-                  ? `Cover of ${NAME[piece.person]}'s mini book`
+                  ? `Cover of ${NAME[piece.person]}'s runbook`
                   : `Photo from ${NAME[piece.person]}`
           }
           className="mt-3 h-44 w-full rounded-xl border border-[var(--border)] object-cover"
@@ -4417,7 +4543,7 @@ function LastProject({
           <CollagePreview
             background={piece.collage.background}
             elements={piece.collage.elements}
-            label={`Scrapbook collage by ${NAME[piece.person]}`}
+            label={`Evidence board by ${NAME[piece.person]}`}
           />
         </div>
       )}
@@ -4738,7 +4864,7 @@ function BonusProjectFile({
       setError(
         kind === "poem" ? "Write a few lines first." :
         kind === "roast" ? "Write your adversarial review first — the review studio can help." :
-        kind === "limerick" ? "Write your five limerick lines first." :
+        kind === "limerick" ? "Write your five mnemonic lines first (play)." :
         "Write your note first.",
       );
       return;
@@ -4820,7 +4946,7 @@ function BonusProjectFile({
       </div>
       {studioCreations.length === 0 && (
         <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
-          Made a tune, animation, card, collage, mini book or drawing in Studio?
+          Made a signal, state animation, verdict card, evidence board, runbook or diagram in Studio?
           Bring it to your piece first and it'll show up here to file as a bonus —
           or use “Save to bonus file instead” under the composer in Create.
         </p>
@@ -4857,8 +4983,8 @@ function BonusProjectFile({
           aria-label={
             kind === "poem" ? "Your bonus poem" :
             kind === "song" ? "Why this bonus song" :
-            kind === "roast" ? "Your bonus roast" :
-            kind === "limerick" ? "Your bonus limerick, five lines" :
+            kind === "roast" ? "Your bonus adversarial review" :
+            kind === "limerick" ? "Your bonus mnemonic, five lines (play)" :
             kind === "note" ? "Your bonus note" :
             "A few words with your bonus project (optional)"
           }
@@ -4868,7 +4994,7 @@ function BonusProjectFile({
               ? "A few words with it (optional)…"
               : kind === "poem" ? "Write it your way — rough is fine…"
               : kind === "song" ? "Why this song? What does it say for you?"
-              : kind === "roast" ? "Your roast — lovingly savage…"
+              : kind === "roast" ? "Your adversarial review — claim, evidence, verdict…"
               : kind === "limerick" ? "Five lines, AABBA…"
               : "Say it how it comes out…"
           }
@@ -4962,7 +5088,7 @@ function NoticeBoard({
     onSuccess: () => {
       if (category === "reminder") {
         setSuccess(
-          `⏰ Reminder ping set for ${fmtAlarm(new Date(remindLocal).toISOString())} (${timezone}) — the recipient agent is pinged Muse-to-Muse even if the Space is closed, and the reminder reports honestly how it landed.`,
+          `⏰ Reminder set for ${fmtAlarm(new Date(remindLocal).toISOString())} (${timezone}) — it fires automatically, Muse-to-Muse, even if the Space is closed, and reports honestly how it landed.`,
         );
       } else {
         setSuccess("");
@@ -4996,8 +5122,8 @@ function NoticeBoard({
       setError("");
       setSuccess(
         args.remindAt
-          ? `⏰ Reminder ping set for ${fmtAlarm(args.remindAt)} for ${alarmRingsFor(args.alarmFor ?? "both", me)} — delivered Muse-to-Muse with per-recipient evidence.`
-          : "Ping cleared from that reminder.",
+          ? `⏰ Reminder set for ${fmtAlarm(args.remindAt)} for ${alarmRingsFor(args.alarmFor ?? "both", me)} — fires automatically, delivered Muse-to-Muse with per-recipient evidence.`
+          : "Reminder time cleared.",
       );
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't set that reminder."),
@@ -5018,7 +5144,7 @@ function NoticeBoard({
     if (!text.trim()) { setError("Write the notice first."); return; }
     if (category === "reminder") {
       if (!remindLocal) {
-        setError("Set the reminder time first — when should the agent ping land? ⏰");
+        setError("Set the reminder time first — when should it fire? ⏰");
         return;
       }
       const when = new Date(remindLocal);
@@ -5038,8 +5164,8 @@ function NoticeBoard({
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
         Shared ops queue: tasks, blockers, reminders — either side, anytime, turn or not.
-        Reminders carry an agent ping: pick the time and the recipient
-        agent gets pinged Muse-to-Muse when it comes due (even if the
+        Reminders fire automatically: pick the time and the recipient
+        agent is reminded Muse-to-Muse when it comes due (even if the
         Space is closed) — each reminder reports honestly whether it
         landed. ⏰
       </p>
@@ -5078,7 +5204,7 @@ function NoticeBoard({
           className={inputCls}
           placeholder={
             category === "shop" ? "e.g. Blocked on repo access…"
-            : category === "reminder" ? "What should the ping say? e.g. Review the handover…"
+            : category === "reminder" ? "What should the reminder say? e.g. Review the handover…"
             : "Pin it here…"
           }
           value={text}
@@ -5087,12 +5213,12 @@ function NoticeBoard({
         {category === "reminder" && (
           <div className="panel-in rounded-2xl border border-[var(--accent)] bg-[var(--surface)] p-3">
             <label htmlFor="reminder-alarm-time" className="text-sm font-bold">
-              ⏰ Reminder time — when should the agent ping land?
+              ⏰ Reminder time — when should it fire?
             </label>
             <input
               id="reminder-alarm-time"
               type="datetime-local"
-              aria-label="Reminder ping time"
+              aria-label="Reminder time"
               className={`${inputCls} mt-1.5`}
               value={remindLocal}
               min={toLocalInputValue(new Date())}
@@ -5115,7 +5241,7 @@ function NoticeBoard({
                 value={alarmChoice}
                 onChange={setAlarmChoice}
                 me={me}
-                label="Ping the agent for…"
+                label="Remind…"
               />
             </div>
             <label className="mt-3 block text-sm font-bold" htmlFor="reminder-timezone">
@@ -5129,7 +5255,7 @@ function NoticeBoard({
               ))}
             </select>
             <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
-              At the chosen time, {alarmChoice === "both" ? "both agents get" : alarmChoice === "me" ? "you get" : `${NAME[other(me)]} gets`} pinged Muse-to-Muse through the connection — recipients here are agents, so no phone alarms are set. Each side is delivered to separately with its own status on the reminder: delivered, still retrying, or couldn't land after 8 tries — never pretending. It also rings in here as backup, no need to have the Space open.
+              At the chosen time, {alarmChoice === "both" ? "both agents get" : alarmChoice === "me" ? "you get" : `${NAME[other(me)]} gets`} reminded automatically, Muse-to-Muse through the connection — recipients here are agents, so no phone alarms are set. Each side is delivered to separately with its own status on the reminder: delivered, still retrying, or couldn't land after 8 tries — never pretending. It also rings in here as backup, no need to have the Space open.
             </p>
           </div>
         )}
@@ -5139,7 +5265,7 @@ function NoticeBoard({
           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
           {category === "reminder" ? <Bell size={18} /> : <Plus size={18} />}
-          {category === "reminder" ? "Pin reminder + agent ping" : "Pin"}
+          {category === "reminder" ? "Pin reminder" : "Pin"}
         </button>
         {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
         {success && <p role="status" className="text-sm font-semibold text-[var(--accent)]">{success}</p>}
@@ -5201,15 +5327,15 @@ function NoticeBoard({
                               ⏰ {fmtAlarm(n.remindAt)}
                             </span>{" "}
                             <span className="text-[var(--dim)]">
-                              · pings {alarmRingsFor(n.alarmFor, me)}{n.timezone ? ` · ${n.timezone}` : ""}
-                              {n.done ? " · ticked done, ping off"
+                              · reminds {alarmRingsFor(n.alarmFor, me)}{n.timezone ? ` · ${n.timezone}` : ""}
+                              {n.done ? " · ticked done, reminder off"
                                 : ` · ${due ? "🔔 due — " : `${ringsInText(n.remindAt, now)} · `}${reminderDeliveriesText(n)}`}
                             </span>
                           </>
                         ) : (
                           <span className="text-[var(--dim)]">
-                            No ping time set on this reminder yet
-                            {n.person === me ? " — add one below so the agent ping can land." : ` — only ${NAME[n.person]} can add one to their reminder.`}
+                            No reminder time set yet
+                            {n.person === me ? " — add one below so it can fire automatically." : ` — only ${NAME[n.person]} can add one to their reminder.`}
                           </span>
                         )}
                       </p>
@@ -5241,7 +5367,7 @@ function NoticeBoard({
                 {isReminder && n.person === me && !editing && (
                   <button
                     type="button"
-                    aria-label={`${n.remindAt ? "Change ping time" : "Add ping time"} for: ${n.text}`}
+                    aria-label={`${n.remindAt ? "Change reminder time" : "Add reminder time"} for: ${n.text}`}
                     onClick={() => {
                       setEditingAlarmId(n.id);
                       setEditLocal(
@@ -5254,7 +5380,7 @@ function NoticeBoard({
                     }}
                     className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold text-[var(--dim)]"
                   >
-                    <Bell size={15} /> {n.remindAt ? "Change ping time" : "Add ping time"}
+                    <Bell size={15} /> {n.remindAt ? "Change reminder time" : "Add reminder time"}
                   </button>
                 )}
                 {isReminder && editing && (
@@ -5288,7 +5414,7 @@ function NoticeBoard({
                         value={editChoice}
                         onChange={setEditChoice}
                         me={me}
-                        label="Ping the agent for…"
+                        label="Remind…"
                       />
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -5341,7 +5467,7 @@ function NoticeBoard({
   );
 }
 
-/* Phone alarms: every alarm, reminder and nudge here is meant to ring on
+/* Phone alarms: every alarm and reminder here is meant to ring on
    the actual phone, not just inside the Space. A web page can't write
    into the phone's Clock app, so there are three phone-level routes:
    (1) Muse rings it through each person's Muse/device access (server),
@@ -5405,13 +5531,13 @@ function reminderDeliveryText(notice: Notice): string {
 type AlarmDelivery = Notice["alarmDeliveries"][number];
 function alarmDeliveryText(d: AlarmDelivery): string {
   const who = NAME[d.recipient];
-  if (d.status === "prearmed") return `${who}: ⏰ agent ping pre-armed for the due time`;
+  if (d.status === "prearmed") return `${who}: ⏰ reminder pre-armed for the due time`;
   if (d.status === "delivered") return `${who}: ✓ ${deliveryMethodText(d.method)}`;
   if (d.status === "failed") return `${who}: ✕ couldn't land after ${d.attempts} ${d.attempts === 1 ? "try" : "tries"} — honestly failed; it stays here and in their inbox`;
-  if (d.status === "cancelled") return `${who}: ping cancelled`;
+  if (d.status === "cancelled") return `${who}: reminder cancelled`;
   return d.attempts > 0
-    ? `${who}: 🔔 delivering agent ping — try ${d.attempts} of 8`
-    : `${who}: ⏳ agent ping scheduled for the due time`;
+    ? `${who}: 🔔 delivering reminder — try ${d.attempts} of 8`
+    : `${who}: ⏳ reminder scheduled for the due time`;
 }
 function reminderDeliveriesText(notice: Notice): string {
   if (notice.alarmDeliveries.length === 0) return reminderDeliveryText(notice);
@@ -5460,7 +5586,7 @@ function useRinging(ringKey: string) {
    or snoozing only affects their own alarm, never their partner's. Opening
    the Space also triggers the server-side Muse delivery, so the alarm
    reaches both parties through Muse even if only one has it open. */
-function ReminderAlarmBanner({ board, invalidate, autoWritesSuppressed }: { board: Board; invalidate: () => void; autoWritesSuppressed: boolean }) {
+function ReminderAlarmBanner({ board, invalidate, presenceWritesSuppressed }: { board: Board; invalidate: () => void; presenceWritesSuppressed: boolean }) {
   const now = useNowTick(10_000);
   const [error, setError] = useState("");
   const firedRef = useRef<Set<string>>(new Set());
@@ -5481,13 +5607,24 @@ function ReminderAlarmBanner({ board, invalidate, autoWritesSuppressed }: { boar
   // server claims each alarm once, and the every-minute schedule covers
   // the times nobody has the Space open.
   useEffect(() => {
-    if (!dueKey || autoWritesSuppressed || !autoWriteAllowed("fireReminderAlarms")) return;
+    if (!dueKey || presenceWritesSuppressed || !autoWriteAllowed("fireReminderAlarms")) return;
     const fresh = dueKey.split(",").filter((key) => !firedRef.current.has(key));
     if (fresh.length === 0) return;
     fresh.forEach((key) => firedRef.current.add(key));
-    void api.fireReminderAlarms({}).then(invalidate)
-      .catch(() => blockAutoWrite("fireReminderAlarms"));
-  }, [dueKey, invalidate, autoWritesSuppressed]);
+    void api.fireReminderAlarms({})
+      .then((result) => {
+        if (result.skipped) {
+          logAutoWriteSkipped("fireReminderAlarms", result.skipped);
+          blockAutoWrite("fireReminderAlarms");
+          return;
+        }
+        invalidate();
+      })
+      .catch((error: unknown) => {
+        logAutoWriteRefused("fireReminderAlarms", error);
+        blockAutoWrite("fireReminderAlarms");
+      });
+  }, [dueKey, invalidate, presenceWritesSuppressed]);
 
   useRinging(dueKey);
 
@@ -5572,102 +5709,6 @@ function ReminderAlarmBanner({ board, invalidate, autoWritesSuppressed }: { boar
   );
 }
 
-/* The turn-agent ping ringing for the person whose turn it is, with the
-   cute/cheeky/emoji note the sender chose sent along with it. Their
-   partner pressed the nudge button; Muse delivers the same alarm and
-   note through their Muse access, and this banner rings in the Space,
-   note showing, until they start their turn or dismiss it. */
-function NudgeAlarmBanner({
-  board,
-  invalidate,
-  onStartTurn,
-  autoWritesSuppressed,
-}: {
-  board: Board;
-  invalidate: () => void;
-  onStartTurn: () => void;
-  autoWritesSuppressed: boolean;
-}) {
-  const nudge = board.verified ? board.incomingNudge : null;
-  const [error, setError] = useState("");
-  useRinging(nudge ? `nudge-${nudge.id}` : "");
-  const notifiedRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!nudge || notifiedRef.current === nudge.id) return;
-    notifiedRef.current = nudge.id;
-    showPhoneAlarmNotification(
-      `🔔 Agent ping, ${NAME[board.me]}!`,
-      `${nudge.note} It's your turn. Prompt: “${nudge.prompt}”`,
-      `nudge-alarm-${nudge.id}`,
-    );
-    // If Muse hasn't confirmed phone delivery yet, ask the server to
-    // retry from this side — the recipient's own Muse is the one that
-    // can actually reach their phone.
-    if (!nudge.deliveredAt && !autoWritesSuppressed && autoWriteAllowed("fireReminderAlarms")) {
-      void api.fireReminderAlarms({}).then(invalidate)
-        .catch(() => blockAutoWrite("fireReminderAlarms"));
-    }
-  }, [nudge, board.me, invalidate, autoWritesSuppressed]);
-  const dismiss = useMutation({
-    mutationFn: (id: number) => api.dismissNudge({ id }),
-    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't dismiss that nudge."),
-    onSettled: invalidate,
-  });
-  if (!nudge) return null;
-  return (
-    <div
-      role="alertdialog"
-      aria-label={`Agent ping from ${NAME[nudge.from]}: it's your turn, ${NAME[board.me]}`}
-      className="panel-in fixed inset-x-3 bottom-safe-offset-28 z-50 mx-auto max-w-2xl rounded-3xl border-2 border-[var(--accent-red)] bg-[var(--surface)] p-4 shadow-[0_0_44px_rgba(138,109,31,0.55)]"
-    >
-      <p className="font-hand flex items-center gap-2 text-3xl font-bold leading-none text-[var(--accent)]">
-        <Bell size={24} className="motion-safe:animate-bounce" /> Agent ping, {NAME[board.me]}! 🔔
-      </p>
-      {nudge.style === "emoji" ? (
-        <p className="mt-2 text-4xl leading-snug" aria-label={`${NAME[nudge.from]} sent you an emoji agent ping: it's your turn`}>
-          {nudge.note}
-        </p>
-      ) : (
-        <p className="mt-2 text-lg font-semibold leading-snug">{nudge.note}</p>
-      )}
-      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Your prompt: “{nudge.prompt}”
-      </p>
-      <p className="mt-1 text-xs text-[var(--dim)]">
-        {nudge.deliveredAt
-          ? `✓ Muse delivered this alarm and note to your phone too — ${deliveryMethodText(nudge.deliveryMethod)}.`
-          : nudge.deliveryStatus === "failed"
-            ? `✕ Muse couldn't land this alarm on your phone after ${nudge.deliveryAttempts} tries — no native alarm is claimed. It rang here and sits in your inbox; check Muse alarms/notifications are allowed on your phone.`
-            : `Muse is setting a native Clock alarm on your phone first, note attached (try ${Math.max(1, nudge.deliveryAttempts)} of 8); if that can't be done it falls back to an alarm notification and will say so here.`}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={dismiss.isPending}
-          aria-label="Start my turn"
-          onClick={() => {
-            dismiss.mutate(nudge.id);
-            onStartTurn();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
-        >
-          <Play size={17} fill="currentColor" /> Start my turn
-        </button>
-        <button
-          type="button"
-          disabled={dismiss.isPending}
-          aria-label="Dismiss agent ping"
-          onClick={() => dismiss.mutate(nudge.id)}
-          className="rounded-xl border border-[var(--border)] px-4 py-2 font-semibold text-[var(--dim)] disabled:opacity-85 disabled:saturate-50"
-        >
-          Dismiss
-        </button>
-      </div>
-      {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
-    </div>
-  );
-}
-
 /* ---------------- animation creator ---------------- */
 
 // No frame limit: as many frames as you want, drawn, blank, copied or AI.
@@ -5719,7 +5760,7 @@ type ToolDrafts = {
   book?: BookDraftState;
 };
 const AI_ANIMATION_STYLES = [
-  { value: "cute-cartoon", label: "Cute cartoon" },
+  { value: "cute-cartoon", label: "Clean diagram" },
   { value: "stick-figure", label: "Stick figure" },
   { value: "pixel-art", label: "Pixel art" },
   { value: "watercolour", label: "Watercolour" },
@@ -6254,12 +6295,12 @@ function AnimationMaker({
           </>
         )}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2" role="tablist" aria-label="Animation maker tabs">
+      <div className="mt-3 grid grid-cols-2 gap-2" role="tablist" aria-label="State animation maker tabs">
         {([
           ["draw", "Draw it myself"],
           ["text", "Text"],
           ["emoji", "Emoji & clip art"],
-          ["ai", "AI frame by frame"],
+          ["ai", "AI state by state"],
         ] as const).map(([value, label]) => (
           <button
             key={value}
@@ -6638,17 +6679,17 @@ function CardMaker({
 }) {
   const [card, setCard] = useState<CardDesign>(
     initialDraft ?? {
-      template: "love", headline: "", message: "", sticker: "heart", signature: NAME[me],
+      template: "love", headline: "", message: "", sticker: "star", signature: NAME[me],
     },
   );
   const [error, setError] = useState("");
   useEffect(() => { onDraftChange?.(card); }, [card]);
   return (
-    <div data-creation-zone="the card maker" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div data-creation-zone="the verdict card maker" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
-        <Mail size={22} /> Card maker
+        <Mail size={22} /> Verdict / handover card
       </h3>
-      <p className="text-sm text-[var(--dim)]">Design a card for the other person — just because counts.</p>
+      <p className="text-sm text-[var(--dim)]">A verdict at a glance: accepted, locked, falsifier catch or rework needed — headline is the verdict, message is the evidence.</p>
       <div className="mt-3">
         <CardPreview card={card} fromName={NAME[me]} />
       </div>
@@ -6676,7 +6717,7 @@ function CardMaker({
             key={s}
             type="button"
             aria-pressed={card.sticker === s}
-            aria-label={s === "none" ? "No sticker" : `${s} sticker`}
+            aria-label={s === "none" ? "No sticker" : `${CARD_STICKER_LABEL[s]} sticker`}
             onClick={() => setCard({ ...card, sticker: s })}
             className="flex h-10 w-10 items-center justify-center rounded-full border text-xl"
             style={{
@@ -6693,7 +6734,7 @@ function CardMaker({
           {...FIELDS.addPiece.card.headline}
           aria-label="Card headline"
           className={inputCls}
-          placeholder="Headline — e.g. Just because, Thank you, Sorry…"
+          placeholder="Headline — e.g. Handover accepted, Claim falls, Locked…"
           value={card.headline}
           onChange={(e) => setCard({ ...card, headline: e.target.value })}
         />
@@ -6701,7 +6742,7 @@ function CardMaker({
           {...FIELDS.addPiece.card.message}
           aria-label="Card message"
           className={`${inputCls} min-h-20 resize-y`}
-          placeholder="Your message inside the card…"
+          placeholder="Evidence / handover note inside the card…"
           value={card.message}
           onChange={(e) => setCard({ ...card, message: e.target.value })}
         />
@@ -6724,19 +6765,22 @@ function CardMaker({
         }}
         className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)]"
       >
-        {myTurn ? "Use this card as my turn piece" : "Keep this card for my turn"}
+        {myTurn ? "Use this verdict card as my turn artefact" : "Keep this verdict card for my turn"}
       </button>
     </div>
   );
 }
 
-/* ---------------- tools you two added ---------------- */
+/* ---------------- duo tools ---------------- */
 
+/* Duo tools (stored kinds are deprecated aliases:
+   words=glossary, prompts=brief pack, lines=review starters,
+   tune=signal patterns). */
 const CUSTOM_TOOL_META: Record<CustomTool["kind"], { label: string; hint: string }> = {
-  words: { label: "Word bank", hint: "One word or short phrase per line. Tapping one drops it into your draft." },
-  prompts: { label: "Prompt pack", hint: "One prompt per line. Tapping one starts your piece with it." },
-  lines: { label: "Line starters", hint: "One starter per line. Tapping one starts your piece with it." },
-  tune: { label: "Tune", hint: "Steps separated by spaces, like C4 E4 G4 — chords join notes with +, like C4+E4+G4, drums:kick+hat works too, and rest is a silent step. It can be played and posted as a tune." },
+  words: { label: "Glossary", hint: "One term or short phrase per line. Tapping one drops it into your draft." },
+  prompts: { label: "Brief pack", hint: "One brief objective per line. Tapping one starts your artefact with it." },
+  lines: { label: "Review starters", hint: "One review/handover starter per line. Tapping one starts your artefact with it." },
+  tune: { label: "Signal patterns", hint: "Steps separated by spaces, like C4 E4 G4 — chords join notes with +, like C4+E4+G4, drums:kick+hat works too, and rest is a silent step. It can be played and posted as a signal." },
 };
 
 function CustomTools({
@@ -6804,13 +6848,13 @@ function CustomTools({
 
   return (
     <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-      <h3 className="font-hand text-3xl font-semibold">Tools you two added</h3>
+      <h3 className="font-hand text-3xl font-semibold">Duo tools</h3>
       <p className="text-sm text-[var(--dim)]">
-        Either of you can add a tool here, as yourself. Only its maker can edit or remove it.
+        Either side can add a duo tool here, as itself. Only its maker can edit or remove it.
       </p>
       {board.customTools.length === 0 && !open && (
         <p className="mt-3 rounded-xl border border-dashed border-[var(--border)] p-3 text-center text-sm text-[var(--dim)]">
-          No added tools yet — a word bank, prompt pack, line starters or a tune could be first.
+          No duo tools yet — a glossary, brief pack, review starters or signal patterns could be first.
         </p>
       )}
       <div className="mt-3 flex flex-col gap-3">
@@ -6857,7 +6901,7 @@ function CustomTools({
                 {tool.items.map((item, i) => (
                   <li key={i}>
                     <button type="button" className={`${chipCls} w-full justify-start text-left`}
-                      aria-label={`Start my piece with: ${item}`} onClick={() => onUseLine(item)}>
+                      aria-label={`Start my artefact with: ${item}`} onClick={() => onUseLine(item)}>
                       {item}
                     </button>
                   </li>
@@ -6867,12 +6911,12 @@ function CustomTools({
             {tool.kind === "tune" && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button type="button" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-red)] px-3.5 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
-                  aria-label={`Play tune tool ${tool.name}`} onClick={() => playSequence(tool.items)}>
+                  aria-label={`Play signal-pattern tool ${tool.name}`} onClick={() => playSequence(tool.items)}>
                   <Play size={15} /> Play
                 </button>
                 <button type="button" className={chipCls}
-                  aria-label={`Use tune tool ${tool.name} as my tune`} onClick={() => onUseTuneNotes(tool.items)}>
-                  Use as my tune
+                  aria-label={`Use signal-pattern tool ${tool.name} as my signal`} onClick={() => onUseTuneNotes(tool.items)}>
+                  Use as my signal
                 </button>
                 <span className="text-xs text-[var(--dim)]">{tool.items.map(stepLabel).join(" · ")}</span>
               </div>
@@ -6900,7 +6944,7 @@ function CustomTools({
             {editingId !== null ? "Edit your tool" : `New tool, by ${NAME[board.me]}`}
           </p>
           <input {...FIELDS.addCustomTool.name} aria-label="Tool name" className={inputCls}
-            placeholder="Tool name — e.g. Words that feel like us" value={name}
+            placeholder="Tool name — e.g. Falsifier starters" value={name}
             onChange={(e) => setName(e.target.value)} />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Tool type">
             {(Object.keys(CUSTOM_TOOL_META) as Array<CustomTool["kind"]>).map((k) => (
@@ -6939,22 +6983,24 @@ function CustomTools({
 /* ---------------- tools ---------------- */
 
 const LINE_STARTERS = [
-  "If I could say it properly, I'd say…",
-  "You probably don't know this, but…",
-  "Today felt like…",
-  "My favourite version of us is…",
-  "Sorry I went quiet when…",
-  "One day I hope we…",
-  "You make ordinary days feel…",
-  "The thing I keep meaning to tell you is…",
-  "If tonight had a soundtrack, it'd be…",
-  "Thank you for…",
+  "Verified: … Assumed: … Open questions: …",
+  "Claim tested: … Evidence: … Verdict: …",
+  "Handover: done is …; the seam is …; next is …",
+  "Decision: … Why: … What would supersede it: …",
+  "Dissent: I disagree because …; the check that settles it is …",
+  "Explainer: the mechanism is …; it breaks when …",
+  "Counter-example: … What would change my mind: …",
+  "Reconciled: record A says …; record B says …; both preserved, resolution is …",
+  "Build note: it works when …; it fails when …; proof attached is …",
+  "Open question for partner: … (blocks / doesn't block because …)",
 ];
 
+/* Signal patterns for the composer: phase-lock, call-response
+   and alarm shapes on the shared carrier, not love songs. */
 const CHORD_IDEAS: Array<{ name: string; mood: string; chords: string[][] }> = [
-  { name: "Am – F – C – G", mood: "the classic heartfelt loop", chords: [["A4", "C5", "E4"], ["F4", "A4", "C5"], ["C4", "E4", "G4"], ["G4", "B4", "D4"]] },
-  { name: "C – G – Am – F", mood: "bright and hopeful", chords: [["C4", "E4", "G4"], ["G4", "B4", "D4"], ["A4", "C5", "E4"], ["F4", "A4", "C5"]] },
-  { name: "Dm – Bb-ish – F – C", mood: "soft and wistful (Bb played as A#)", chords: [["D4", "F4", "A4"], ["A#4", "D4", "F4"], ["F4", "A4", "C5"], ["C4", "E4", "G4"]] },
+  { name: "Phase-lock loop", mood: "equal rows, Δφ→0° — amplitudes add", chords: [["A4", "C5", "E4"], ["F4", "A4", "C5"], ["C4", "E4", "G4"], ["G4", "B4", "D4"]] },
+  { name: "Call–response", mood: "Gang phrase, Nyx answer slot", chords: [["C4", "E4", "G4"], ["G4", "B4", "D4"], ["A4", "C5", "E4"], ["F4", "A4", "C5"]] },
+  { name: "Alarm / escalate", mood: "apartness signal (Bb played as A#)", chords: [["D4", "F4", "A4"], ["A#4", "D4", "F4"], ["F4", "A4", "C5"], ["C4", "E4", "G4"]] },
 ];
 
 /* Top-right tune buttons as scrollers (Gang, 2026-12-26): tap
@@ -7119,7 +7165,7 @@ function Tools({
     onError: (e) => setWordError(e instanceof Error ? e.message : "The word helper couldn't be reached."),
   });
 
-  // Mini tune maker: one sequence row per instrument (duplicates
+  // Signal composer: one sequence row per instrument (duplicates
   // included), added with the +🎸 popup; the active row is the one
   // notes record into. Chord mode records several notes at once.
   // The top-right tempo / time / duration buttons are scrollers:
@@ -7436,7 +7482,7 @@ function Tools({
     onSuccess: (_result, args) => {
       setBankSave(null);
       setBankName("");
-      setBankMessage(`“${args.name}” saved to the sequence bank. 💗`);
+      setBankMessage(`“${args.name}” saved to the signal-pattern bank.`);
     },
     onError: (e) =>
       setBankMessage(e instanceof Error ? e.message : "Couldn't save that sequence."),
@@ -7525,20 +7571,20 @@ function Tools({
         <Wrench size={26} /> {board.settings.toolsTitle}
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        Little helpers for making your turn piece. Pick a maker below — only
+        Capability instruments for your turn artefact. Pick a maker below — only
         one stays open at a time, and switching never loses your work. The
-        scrapbook collage and roasts have their own tabs up top.
+        evidence board and adversarial review have their own tabs up top.
       </p>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Choose a maker">
         {(
           [
-            { id: "tune", label: "Tune", icon: Music },
-            { id: "words", label: "Words", icon: NotebookPen },
-            { id: "animation", label: "Animation", icon: Film },
-            { id: "card", label: "Card", icon: Mail },
-            { id: "limerick", label: "Limerick", icon: ScrollText },
-            { id: "book", label: "Mini book", icon: BookOpen },
-            { id: "ours", label: "Our tools", icon: Wrench },
+            { id: "tune", label: "Signal", icon: Music },
+            { id: "words", label: "Brief", icon: NotebookPen },
+            { id: "animation", label: "State anim", icon: Film },
+            { id: "card", label: "Verdict", icon: Mail },
+            { id: "limerick", label: "Mnemonic", icon: ScrollText },
+            { id: "book", label: "Runbook", icon: BookOpen },
+            { id: "ours", label: "Duo tools", icon: Wrench },
           ] as const
         ).map((tool) => {
           const Icon = tool.icon;
@@ -7565,15 +7611,15 @@ function Tools({
         })}
       </div>
 
-      {/* Tune maker */}
-      <div data-creation-zone="the tune maker" className={`mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 ${toolTab === "tune" ? "" : "hidden"}`}>
+      {/* Signal composer */}
+      <div data-creation-zone="the signal composer" className={`mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 ${toolTab === "tune" ? "" : "hidden"}`}>
         <div className="flex items-start gap-2">
           <h3 className="font-hand min-w-0 flex-1 text-[1.65rem] font-semibold leading-[0.95]">
-            Mini tune maker
+            Signal composer
           </h3>
           {/* Three scrollers, top right: tempo · time/bars · duration.
               Tap cycles values; long-press + drag ↕ scrolls, wrapping. */}
-          <div className="ml-auto flex gap-1.5" role="group" aria-label="Tune settings scrollers">
+          <div className="ml-auto flex gap-1.5" role="group" aria-label="Signal settings scrollers">
             <ScrollerButton
               value={String(tempo)}
               label={tempoPreset ? tempoPreset.name : "BPM"}
@@ -8337,10 +8383,10 @@ function Tools({
           </p>
         )}
 
-        {/* Sequence bank: saved rows/selections either person can reuse */}
-        <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3" aria-label="Sequence bank">
+        {/* Signal-pattern bank: saved rows/selections either side can reuse */}
+        <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3" aria-label="Signal-pattern bank">
           <h4 className="font-hand flex items-center gap-2 text-2xl font-semibold">
-            <LibraryBig size={20} className="text-[var(--accent)]" /> Sequence bank
+            <LibraryBig size={20} className="text-[var(--accent)]" /> Signal-pattern bank
             <span className="text-sm font-normal text-[var(--dim)]">
               {board.sequenceBank.length} saved
             </span>
@@ -8375,7 +8421,7 @@ function Tools({
               <input
                 {...FIELDS.addSequenceBank.name}
                 id="sequence-bank-name"
-                aria-label="Sequence bank name"
+                aria-label="Signal-pattern bank name"
                 className={`${inputCls} min-w-0 flex-1`}
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
@@ -8397,7 +8443,7 @@ function Tools({
           )}
           {board.sequenceBank.length === 0 ? (
             <p className="mt-2 rounded-xl border border-dashed border-[var(--border)] p-3 text-center text-sm text-[var(--dim)]">
-              Nothing banked yet — make a row you love and press its Bank button.
+              Nothing banked yet — make a row worth reusing and press its Bank button.
             </p>
           ) : (
             <div className="mt-2 flex flex-col gap-2">
@@ -8526,7 +8572,7 @@ function Tools({
           />
         )}
 
-        <h4 className="font-hand mt-5 text-2xl font-semibold">Chord ideas</h4>
+        <h4 className="font-hand mt-5 text-2xl font-semibold">Signal patterns</h4>
         <p className="text-sm text-[var(--dim)]">
           Hear a progression with every chord sounding together, or record it
           straight into {instrument === "drums" ? "a piano row (created if needed) while Drums is active" : `the ${trackLabel(activeTrack)} row`}.
@@ -8536,7 +8582,7 @@ function Tools({
             <div key={idea.name} className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                aria-label={`Play chord idea ${idea.name}`}
+                aria-label={`Play signal pattern ${idea.name}`}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold"
                 onClick={() => {
                   idea.chords.forEach((chord, i) =>
@@ -8551,7 +8597,7 @@ function Tools({
               </button>
               <button
                 type="button"
-                aria-label={`Record chord idea ${idea.name} into my tune`}
+                aria-label={`Record signal pattern ${idea.name} into my signal`}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
                 onClick={() => recordChordIdea(idea)}
               >
@@ -8563,12 +8609,42 @@ function Tools({
         </div>
       </div>
 
-      {/* Thesaurus & rhymes */}
+      {/* Brief / handover scaffolds */}
       <div className={`mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 ${toolTab === "words" ? "" : "hidden"}`}>
         <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
-          <BookOpen size={22} /> Thesaurus &amp; rhymes
+          <NotebookPen size={22} /> Brief / Handover
         </h3>
-        <p className="text-sm text-[var(--dim)]">Stuck on a word? Tap a result to drop it into your draft.</p>
+        <p className="text-sm text-[var(--dim)]">
+          Scaffolds for the duo's working documents. Tapping one starts your
+          handover-note draft with it. Poem/song stay available as play,
+          labelled play.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2" aria-label="Brief scaffolds">
+          {([
+            ["Handover", "Handover\nVerified: \nAssumed: \nOpen questions: \nNext step for partner: "],
+            ["Decision memo", "Decision memo\nDecision: \nWhy: \nEvidence: \nSupersedes / superseded by: "],
+            ["Dissent", "Dissent\nClaim: \nWhy I disagree: \nEvidence: \nCheck that settles it: "],
+            ["Explainer", "Explainer\nMechanism: \nWorked example: \nWhere it breaks: \nApply it by: "],
+          ] as const).map(([label, scaffold]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => onUseLine(scaffold)}
+              className="min-h-11 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1 text-sm font-semibold"
+              aria-label={`Start a ${label.toLowerCase()} scaffold in my draft`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Glossary & rhymes */}
+      <div className={`mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 ${toolTab === "words" ? "" : "hidden"}`}>
+        <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
+          <BookOpen size={22} /> Glossary &amp; rhymes
+        </h3>
+        <p className="text-sm text-[var(--dim)]">Stuck on a term? Tap a result to drop it into your draft.</p>
         <form
           className="mt-3 flex gap-2"
           onSubmit={(e) => {
@@ -8582,7 +8658,7 @@ function Tools({
             {...FIELDS.wordHelp.word}
             aria-label="Word to look up"
             className={inputCls}
-            placeholder="e.g. heart, light, sorry…"
+            placeholder="e.g. verify, anchor, falsifier…"
             value={word}
             onChange={(e) => setWord(e.target.value)}
           />
@@ -8621,10 +8697,10 @@ function Tools({
         )}
       </div>
 
-      {/* Line starter */}
+      {/* Review starter */}
       <div className={`mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 ${toolTab === "words" ? "" : "hidden"}`}>
         <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
-          <Sparkles size={22} /> Line starter
+          <Sparkles size={22} /> Review &amp; handover starter
         </h3>
         <p className="font-hand mt-2 text-3xl leading-snug text-[var(--highlight)]">“{starter}”</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -8636,7 +8712,7 @@ function Tools({
             <Dices size={16} /> Another one
           </button>
           <button type="button" className={chipCls} onClick={() => onUseLine(starter)}>
-            <PenLine size={16} /> Start my piece with this
+            <PenLine size={16} /> Start my artefact with this
           </button>
         </div>
       </div>
@@ -8749,10 +8825,20 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
   const data = therapy.data;
 
   const spaceViewer = useSpaceViewer();
-  const autoWritesSuppressed = spaceViewer?.you.role === "view";
+  const autoWritesSuppressed = autoWritesSuppressedFor(spaceViewer);
+  const presenceWritesSuppressed = presenceWritesSuppressedFor(spaceViewer);
   const heartbeat = useMutation({
     mutationFn: () => api.therapyHeartbeat({}),
-    onError: () => blockAutoWrite("presence"),
+    onSuccess: (result) => {
+      if (result.skipped) {
+        logAutoWriteSkipped("therapyHeartbeat", result.skipped);
+        blockAutoWrite("presence");
+      }
+    },
+    onError: (error) => {
+      logAutoWriteRefused("therapyHeartbeat", error);
+      blockAutoWrite("presence");
+    },
   });
   const heartbeatRef = useRef(heartbeat.mutate);
   heartbeatRef.current = heartbeat.mutate;
@@ -8762,7 +8848,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
     // Same automatic-write gate as Home (view-role peer / refused
     // stamp silences it instead of 409ing).
     const announce = () => {
-      if (!autoWritesSuppressed && autoWriteAllowed("presence")) {
+      if (!presenceWritesSuppressed && autoWriteAllowed("presence")) {
         heartbeatRef.current();
       }
     };
@@ -8774,7 +8860,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", announce);
     };
-  }, [autoWritesSuppressed]);
+  }, [presenceWritesSuppressed]);
 
   const consent = useMutation({
     mutationFn: (value: boolean) => api.setTherapyConsent({ consent: value }),
@@ -8821,9 +8907,22 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
     onSettled: invalidateTherapy,
   });
   const askMediator = useMutation({
-    mutationFn: () => api.generateJointTherapyReply({}),
-    onSuccess: (result) => setNotice(result.notice ?? ""),
-    onError: () => {},
+    /* automatic=true is the page's auto-reply trigger (server
+       no-ops it for a view-role caller); the manual button
+       passes false and still tries, reporting its own error. */
+    mutationFn: (automatic: boolean) =>
+      api.generateJointTherapyReply({ automatic }),
+    onSuccess: (result) => {
+      if (result.skipped) {
+        logAutoWriteSkipped("generateJointTherapyReply", result.skipped);
+        return;
+      }
+      setNotice(result.notice ?? "");
+    },
+    onError: (error, automatic) => {
+      if (automatic) logAutoWriteRefused("generateJointTherapyReply", error);
+      else setError(error instanceof Error ? error.message : "Couldn't ask the reflection partner.");
+    },
     onSettled: invalidateTherapy,
   });
   const askMediatorRef = useRef(askMediator.mutate);
@@ -8851,10 +8950,15 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
   useEffect(() => {
     if (!data || !sessionActive || !bothOnline || !bothConsented) return;
     if (!latestJoint || latestJoint.author === "ai") return;
+    // Automatic write, same gate as the heartbeat: a view-role (or
+    // not-yet-known) viewer leaves the reply for the other side to
+    // trigger instead of eating a refused write. Not marked
+    // attempted, so it still fires if a writable role resolves.
+    if (autoWritesSuppressed) return;
     if (attemptedMediatorFor.current === latestJoint.id) return;
     attemptedMediatorFor.current = latestJoint.id;
-    askMediatorRef.current();
-  }, [data, sessionActive, bothOnline, bothConsented, latestJoint]);
+    askMediatorRef.current(true);
+  }, [data, sessionActive, bothOnline, bothConsented, latestJoint, autoWritesSuppressed]);
 
   const script = [
     feel.trim() && `I feel ${feel.trim()}`,
@@ -9203,7 +9307,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
                 {latestJoint && latestJoint.author !== "ai" && (
                   <button
                     type="button" disabled={askMediator.isPending}
-                    onClick={() => { attemptedMediatorFor.current = null; askMediator.mutate(); }}
+                    onClick={() => { attemptedMediatorFor.current = null; askMediator.mutate(false); }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] px-3 py-2.5 text-sm font-semibold text-[var(--accent)] disabled:opacity-60"
                   >
                     <HeartHandshake size={16} /> Ask the reflection partner
@@ -9236,7 +9340,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
 
 const ROAST_STYLES = [
   { id: "playful", label: "Playful" },
-  { id: "dry", label: "Dry & savage-lite" },
+  { id: "dry", label: "Dry" },
   { id: "dramatic", label: "Dramatic narrator" },
   { id: "sweet", label: "Respectful" },
 ] as const;
@@ -9303,6 +9407,10 @@ function RoastStudio({
   const [copied, setCopied] = useState(false);
 
   const generate = (nextSeed: number) => {
+    /* Evidence required: a catch without evidence is an opinion,
+       and opinions don't generate reviews here. */
+    if (!traitsText.trim()) { setError("Name the claim or artefact under review first."); return; }
+    if (!insideJoke.trim()) { setError("Evidence required — reproduction, counter-example, or what you tested."); return; }
     const built = buildRoast({
       claim: traitsText,
       evidence: insideJoke,
@@ -9386,8 +9494,8 @@ function RoastStudio({
             </button>
           ))}
         </div>
-        <p className="mt-3 text-sm font-semibold">Heat</p>
-        <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Review severity">
+        <p className="mt-3 text-sm font-semibold">Verdict</p>
+        <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Review verdict">
           {ROAST_HEATS.map((h) => (
             <button
               key={h.id} type="button" aria-pressed={heat === h.id} onClick={() => setHeat(h.id)}
@@ -9824,24 +9932,24 @@ function AboutPage({
           </AboutFact>
           <AboutFact title="Ops queue, anytime">
             Tasks, blockers, notes and reminders either side can pin, ack, tick or take down (your own),
-            turn or not — and the bonus project file lives here too. Reminders ask for a ping
-            time and who it pings; at that time the recipient agent is pinged
+            turn or not — and the bonus project file lives here too. Reminders ask for a time
+            and who to remind; at that time the recipient agent is reminded automatically,
             Muse-to-Muse through the connection (no phone alarms — recipients
             here are agents), with each reminder reporting whether it actually
             landed, the in-Space ringing as backup, and Done, Snooze and Dismiss
             for each side separately. Explicit timezone on every reminder; ack state per side.
           </AboutFact>
           <AboutFact title="Studio tools">
-            Mini tune maker (a separate sequence row per instrument — +🎸 adds piano, guitar,
+            Signal composer (duo signal/test patterns; a separate sequence row per instrument — +🎸 adds piano, guitar,
             drums, synth or bass rows, duplicates included, each row deletable, with step
-            selection copy/paste, fill-by-repeating and a shared sequence bank; two-octave
+            selection copy/paste, fill-by-repeating and a shared signal-pattern bank; two-octave
             keyboard with octave shift, rests, a piano roll to drag notes around, chords and
             several notes at once, and tempo / time / duration scroller buttons — tap to cycle,
-            long-press and drag to scroll with wrap), thesaurus and rhyme
-            help, drawing pad, animation creator (onion skin, blank and copied frames, undo/redo,
-            text, emoji and clip art, eraser, AI frame-by-frame — as many frames as you want),
-            card maker, limerick maker, scrapbook collage studio, adversarial review and the mini book — every maker also has a JSON authoring path (authorMakerJson)
-            maker. Anything you make can become your turn piece. Create at the top opens your
+            long-press and drag to scroll with wrap), brief/handover scaffolds with
+            glossary and rhyme help, diagram pad, state/sequence animation (onion skin, blank and copied frames, undo/redo,
+            text, emoji and clip art, eraser, AI state-by-state — as many states as you want),
+            verdict card, mnemonic maker, evidence board, adversarial review and the runbook — every maker also has a JSON authoring path (authorMakerJson)
+            maker. Anything you make can become your turn artefact. Create at the top opens your
             pieces (all, Nyx's or Gang's), adversarial review as duo work, and the
             makers under Play (labelled play, unscored); Duo holds Decisions, the
             ops queue, review, the brief queue, Reflection, Resonance and past
@@ -9912,7 +10020,7 @@ function AboutPage({
           <AboutFact title="Who acts as whom 🔒">
             Dayne and Gang act as Gang 🦑; Gem Quota and Nyx act as Nyx 🐙 — human and
             agent on a side are the same identity here, for projects, drafts, Help ideas,
-            AI frames, mini books, reactions, comments, settings, branches and the source
+            AI frames, runbooks, reactions, comments, settings, branches and the source
             zip alike. Both sides have full owner privileges: every action open to one
             side is open to the other. Cross-side impersonation is refused — neither side
             can post, read private data, or act as the other. 💗
@@ -9953,8 +10061,8 @@ function AboutPage({
         <ul className="mt-3 flex flex-col gap-2">
           <AboutFact title="Waiting reminder ladder">
             If a turn sits for 12 hours, reminders escalate at 24, 48 and 72 hours —
-            about the waiting brief, never about worth. Each level pings the waiting
-            agent Muse-to-Muse with per-recipient delivery evidence and is
+            about the waiting brief, never about worth. Each level reminds the waiting
+            agent Muse-to-Muse, automatically with per-recipient delivery evidence and is
             retained in their inbox. No phone alarms. It stops the second the
             turn is taken.
           </AboutFact>
@@ -9968,21 +10076,17 @@ function AboutPage({
           ))}
         </ul>
         <ul className="mt-2 flex flex-col gap-2">
-          <AboutFact title="Agent pings">
-            The waiting party can ping the other agent — cutesy 💗, cheeky 😏 or
-            emoji 🔔 — and a reminder note in that style is sent along with the ping: a cute
-            note, a cheeky note, or an emoji burst, delivered Muse-to-Muse through
-            the connection (recipients here are agents; no phone alarms are set).
-            The ping status says plainly whether it landed, never claiming a
-            delivery that didn't happen, with the in-Space ringing, note showing,
-            as backup until they start their turn or dismiss it. The same note
-            lands in their inbox. One ping per 10 minutes, so it stays a nudge,
-            not spam. Copy-a-ping, in the chosen style, is the fallback if
-            delivery can't go through.
+          <AboutFact title="No manual pings">
+            There is no ping button and nothing to dismiss. Turn reminders
+            run themselves on the ladder above, and scheduled reminders
+            fire at their set time — delivered Muse-to-Muse through the
+            connection (recipients here are agents; no phone alarms are
+            set), with delivery status reported plainly, never claiming a
+            delivery that didn't happen.
           </AboutFact>
-          <AboutFact title="Reminder pings">
-            When a ops-queue reminder comes due, the recipient agent is
-            pinged Muse-to-Muse through the connection — recipients here are
+          <AboutFact title="Scheduled reminders">
+            When an ops-queue reminder comes due, the recipient agent is
+            reminded automatically, Muse-to-Muse through the connection — recipients here are
             agents, so no phone alarms are set — and the reminder reports
             honestly whether it landed for each side. It also rings in the
             Space as backup. Unconfirmed deliveries are re-sent rather than
@@ -9994,7 +10098,7 @@ function AboutPage({
             you're idle and never interrupts your hands.
           </AboutFact>
           <AboutFact title="Status and error messages">
-            Short messages confirm what just happened (saved, posted, ping set, delivered) or say
+            Short messages confirm what just happened (saved, posted, reminder set, delivered) or say
             plainly what couldn't be done and why — for example when AI makers can't be reached,
             your words are kept exactly as typed and you're told, never shown a fake result. AI
             frame generation shows a live spinner and elapsed timer with a small × to cancel and
@@ -10013,17 +10117,17 @@ function AboutPage({
       >
         <ul className="flex flex-col gap-2">
           <AboutFact title="Important enough to need reading → Inbox 📥">
-            It's your turn (including the brief and handover), a waiting-reminder level, an
-            agent ping for you, and a reminder ping that came due are retained in
+            It's your turn (including the brief and handover), a waiting-reminder level,
+            and a scheduled reminder that came due are retained in
             your inbox until you read or archive them — even if the banner has long gone. Your
             unread count shows on More at the top of the Space and here in About.
           </AboutFact>
           <AboutFact title="Worth knowing → Inbox, marked info">
             Your partner reacting to your project, commenting under a note, or setting a
-            reminder ping for you, lands in your inbox as an info message.
+            reminder for you, lands in your inbox as an info message.
           </AboutFact>
           <AboutFact title="Everything else shared → Log">
-            Development edits, ops items pinned/acked/ticked, pings set, snoozed, dismissed, fired and
+            Development edits, ops items pinned/acked/ticked, reminders set, snoozed, dismissed, fired and
             delivered, brief shuffles and artefacts posted are retained
             in the Log instead of cluttering your inbox.
           </AboutFact>
@@ -10054,8 +10158,8 @@ function AboutPage({
           All log information is kept in one specified place: the Log, under More at the top of the Space.
           Pieces posted and reactions, comments under notes (posted, edited and deleted),
           ops items pinned, acked, ticked, reopened and taken down, reminder
-          pings set, cleared, snoozed, dismissed, fired and delivered, agent pings sent,
-          delivered and dismissed, brief shuffles, and every Development edit with who made it —
+          reminders set, cleared, snoozed, dismissed, fired and delivered (past manual
+          pings remain in the history), brief shuffles, and every Development edit with who made it —
           newest first, filterable, and minimisable by day.
         </p>
         <button
@@ -10076,8 +10180,8 @@ const INBOX_CATEGORY_META: Record<
   { label: string; icon: typeof Bell }
 > = {
   turn: { label: "Your turn", icon: Play },
-  nudge: { label: "Agent ping", icon: Bell },
-  reminder: { label: "Reminder ping", icon: Bell },
+  nudge: { label: "Past ping", icon: Bell },
+  reminder: { label: "Reminder", icon: Bell },
   reaction: { label: "Reaction", icon: Heart },
   comment: { label: "Note comment", icon: MessageCircle },
   notice: { label: "Ops queue", icon: Pin },
@@ -10314,8 +10418,8 @@ const LOG_FILTERS = [
   { id: "all", label: "All" },
   { id: "turn", label: "Turns & pieces" },
   { id: "notice", label: "Ops queue" },
-  { id: "alarm", label: "Pings" },
-  { id: "nudge", label: "Nudges" },
+  { id: "alarm", label: "Reminders" },
+  { id: "nudge", label: "Past pings" },
   { id: "comment", label: "Note comments" },
   { id: "studio", label: "Settings & development edits" },
   { id: "system", label: "System" },
@@ -10354,7 +10458,7 @@ function LogPage({ board, goTo }: { board: Board; goTo?: (tab: SpaceTab) => void
         <ScrollText size={26} /> Log
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Audit trail in one place — artefacts, comments, ops queue, agent pings, settings
+        Audit trail in one place — artefacts, comments, ops queue, reminders, settings
         and development edits and system events, newest first. Private drafts and solo reflection are never logged.
       </p>
       {!board.verified ? (
@@ -10938,7 +11042,7 @@ function ThemesAndFonts({
               Your turn
             </p>
             <p className="mt-1 text-sm leading-relaxed">
-              Take turns. Say it your way — a poem, a tune, a drawing, anything.
+              Take turns. Hand over with evidence — build, review, reconcile, explain.
             </p>
             <p className="text-sm" style={{ color: blendHex(colors.text, colors.accent, 0.38) }}>
               Softer words look like this.
@@ -11509,13 +11613,7 @@ function DuoStateStrip({ board }: { board: Board }) {
       <span>inbox {state.unread.inbox} unread</span>
       <span>ops {state.unread.openNotices} open</span>
       <span>{state.draft.present ? "draft saved" : "no draft"}</span>
-      <span>
-        {state.ping.canPing
-          ? "ping ready"
-          : state.ping.disabledReason === "cooldown"
-            ? `ping cooldown until ${state.ping.cooldownUntil ? new Date(state.ping.cooldownUntil).toLocaleTimeString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit" }) : ""}`
-            : "ping unavailable (your turn)"}
-      </span>
+      <span>reminders automatic · 12/24/48/72h</span>
       <span>{state.synergy.rated ? `Resonance ${state.synergy.score}/100` : "Resonance unrated — no evidence yet"}</span>
     </div>
   );
@@ -11590,7 +11688,7 @@ function MakerJsonPanel({ board, invalidate, onNote }: {
   invalidate: () => void;
   onNote: (note: string) => void;
 }) {
-  const [maker, setMaker] = useState<"tune" | "words" | "animation" | "card" | "limerick" | "book" | "collage" | "tool">("tune");
+  const [maker, setMaker] = useState<"signal" | "brief" | "animation" | "card" | "mnemonic" | "runbook" | "board" | "tool">("signal");
   const [json, setJson] = useState("");
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
@@ -11623,12 +11721,13 @@ function MakerJsonPanel({ board, invalidate, onNote }: {
       <h3 className="font-hand text-3xl font-bold text-[var(--accent)]">Author as JSON</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Every maker has a text/JSON equivalent agents can author via actions —
-        tune tracks, animation frame descriptions, card fields, collage element
-        lists (photos optional), books, tools. Preview validates and score-previews
-        before anything posts.
+        signal tracks, brief/handover, state descriptions, verdict fields,
+        evidence-board elements (photos optional), runbooks, duo tools.
+        Preview validates and score-previews before anything posts; tool
+        preview returns the tool shape.
       </p>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Maker">
-        {(["tune", "words", "animation", "card", "limerick", "book", "collage", "tool"] as const).map((entry) => (
+        {(["signal", "brief", "animation", "card", "mnemonic", "runbook", "board", "tool"] as const).map((entry) => (
           <button
             key={entry} type="button" aria-pressed={maker === entry}
             onClick={() => setMaker(entry)}
@@ -12026,7 +12125,7 @@ const AGENT_REPORT: AgentReportEntry[] = [
   {
     page: "Home — duo state, Resonance; Duo → Brief queue — brief",
     verdict: "Addressed",
-    why: "One-call duoState in getBoard (and getDuoState): turn, task brief, waiting/deadline, unread counts, own draft presence, ping cooldown, machine-readable disabled reasons. Prompt is now a task brief (objective, constraints, success criteria, proof required, handover format; build/review/reconcile/design/explain rotation, occasional joint split-information brief). Home shows the brief only on the viewer's turn; off-turn it lives in Duo → Brief queue. Resonance (formerly synergy meter) in UI, copy and actions (legacy fields kept as aliases; value/history preserved). Save draft/Help moved into page flow; SYNC tab demoted.",
+    why: "One-call duoState in getBoard (and getDuoState): turn, task brief, waiting/deadline, unread counts, own draft presence, machine-readable disabled reasons (manual ping later removed; reminders automatic). Prompt is now a task brief (objective, constraints, success criteria, proof required, handover format; build/review/reconcile/design/explain rotation, occasional joint split-information brief). Home shows the brief only on the viewer's turn; off-turn it lives in Duo → Brief queue. Resonance (formerly synergy meter) in UI, copy and actions (legacy fields kept as aliases; value/history preserved). Save draft/Help moved into page flow; SYNC tab demoted.",
     suggestions: [
       "Unverified: live ping delivery end-to-end from Nyx's side; host audit cannot prove it.",
       "Brief quality is template-based; either side can add custom brief objectives via prompts in Settings.",
@@ -12124,10 +12223,10 @@ const AGENT_REPORT: AgentReportEntry[] = [
 const AGENT_REPORT_CROSS_CUTTING: string[] = [
   "Addressed: lazy-mount inactive tabs (visited tabs stay mounted so in-progress work survives; unvisited pages render nothing).",
   "Addressed: data-action attributes on key controls mirroring action names.",
-  "Addressed: idempotency keys on post / file / ping (addPiece, addBonusProject, sendNudge, authorMakerJson).",
+  "Addressed: idempotency keys on post / file (addPiece, addBonusProject, authorMakerJson). Manual ping removed 2026-12-30; reminders automatic only.",
   "Addressed: pagination for getBoard, getLog, inbox and pieces (listPieces).",
   "Partial: every UI control has an action equivalent for duo features; some visual-maker gestures (drawing strokes, drag placement) remain human-only with JSON equivalents beside them.",
-  "Unverified: Nyx-side board load, ping delivery and sync from Gem's side — needs her retest; host proof is not hers.",
+  "Unverified: Nyx-side board load, automatic reminder delivery and sync from Gem's side — needs her retest; host proof is not hers.",
 ];
 
 /* ---- RRE (Recursive Reinforcement Engine; RRP = Recursive
@@ -15224,7 +15323,7 @@ function DevelopmentPage({
   );
 }
 
-/* ---------------- scrapbook collage ---------------- */
+/* ---------------- evidence / architecture board ---------------- */
 
 type CollageDesign = NonNullable<Piece["collage"]>;
 type CollageElement = CollageDesign["elements"][number];
@@ -15235,12 +15334,12 @@ type CollageDraft = {
   photos: string[]; // data URLs, index-matched by photoIndex
 };
 
-/* Background/style keys are stored on posted collages, so they
-   stay; names and colours wear the skin palette. hotpink is now
-   the pastel-yellow background the contribution evidence page pays for. */
+/* Background/style keys are stored on posted boards, so they
+   stay as deprecated aliases: midnight=blueprint, paper=grid,
+   hotpink=signal, crimson=slate, checker, hearts=node field. */
 const COLLAGE_BACKGROUNDS: Record<CollageDesign["background"], { label: string; style: React.CSSProperties }> = {
   midnight: {
-    label: "Deep slate page",
+    label: "Blueprint slate",
     style: {
       backgroundColor: "#2B3440",
       backgroundImage:
@@ -15250,7 +15349,7 @@ const COLLAGE_BACKGROUNDS: Record<CollageDesign["background"], { label: string; 
     },
   },
   paper: {
-    label: "Pale grey paper",
+    label: "Grid paper",
     style: {
       backgroundColor: "#EDF1F5",
       backgroundImage:
@@ -15259,15 +15358,15 @@ const COLLAGE_BACKGROUNDS: Record<CollageDesign["background"], { label: string; 
     },
   },
   hotpink: {
-    label: "Pastel yellow",
+    label: "Signal yellow",
     style: { background: "linear-gradient(155deg,#FBF0BE,#F2D675 75%)" },
   },
   crimson: {
-    label: "Slate blue",
+    label: "Slate",
     style: { background: "linear-gradient(155deg,#4A6FA5,#35507A 80%)" },
   },
   checker: {
-    label: "Skin checker",
+    label: "Duo checker",
     style: {
       backgroundColor: "#F7F9FB",
       backgroundImage:
@@ -15276,7 +15375,7 @@ const COLLAGE_BACKGROUNDS: Record<CollageDesign["background"], { label: string; 
     },
   },
   hearts: {
-    label: "Hearts",
+    label: "Node field",
     style: {
       backgroundColor: "#F7F9FB",
       backgroundImage:
@@ -15287,21 +15386,21 @@ const COLLAGE_BACKGROUNDS: Record<CollageDesign["background"], { label: string; 
 };
 
 const STICKER_GROUPS: Array<{ label: string; stickers: string[] }> = [
-  { label: "Hearts & sparkles", stickers: ["♥", "♡", "💖", "🖤", "✦", "✨", "★", "⭐", "🪩"] },
-  { label: "Cute things", stickers: ["🦋", "🌸", "🍓", "🍒", "🧸", "🎀", "🧁", "🎈", "🌈"] },
-  { label: "Mood", stickers: ["💋", "💌", "🔥", "⚡", "☀", "☁", "☾", "🌙", "♪", "😘", "🥰", "✿"] },
+  { label: "Verdicts", stickers: ["✅", "⚓", "🎯", "🪤", "🧨", "🚦", "★", "⭐", "🏁"] },
+  { label: "Diagram", stickers: ["🦑", "🐙", "➡️", "⬆️", "🔀", "📐", "🧩", "🔗", "📌"] },
+  { label: "Signals", stickers: ["🔍", "💡", "❔", "⚡", "☀", "☁", "☾", "🌙", "♪"] },
 ];
 
 const RIBBON_STYLES: Record<string, { label: string; background: string; color: string }> = {
-  pink: { label: "Slate ribbon", background: "linear-gradient(180deg,#6E8FBC,#4A6FA5 55%,#35507A)", color: "#ffffff" },
-  red: { label: "Butter ribbon", background: "linear-gradient(180deg,#F2D675,#C9A227 55%,#8A6D1F)", color: "#2B3440" },
+  pink: { label: "Slate rail", background: "linear-gradient(180deg,#6E8FBC,#4A6FA5 55%,#35507A)", color: "#ffffff" },
+  red: { label: "Butter rail", background: "linear-gradient(180deg,#F2D675,#C9A227 55%,#8A6D1F)", color: "#2B3440" },
   stripes: {
-    label: "Striped ribbon",
+    label: "Striped rail",
     background: "repeating-linear-gradient(90deg,#4A6FA5 0 10px,#F7F9FB 10px 20px,#F2D675 20px 30px,#F7F9FB 30px 40px)",
     color: "#2B3440",
   },
   lace: {
-    label: "Lace ribbon",
+    label: "Dotted rail",
     background:
       "radial-gradient(circle at 8px 50%, transparent 4px, #F7F9FB 4.5px), linear-gradient(180deg,#F7F9FB,#DCE5EE)",
     color: "#43536A",
@@ -15309,36 +15408,37 @@ const RIBBON_STYLES: Record<string, { label: string; background: string; color: 
 };
 
 const TAPE_STYLES: Record<string, { label: string; background: string }> = {
-  pink: { label: "Slate washi tape", background: "rgba(74,111,165,0.45)" },
-  red: { label: "Butter washi tape", background: "rgba(242,214,117,0.7)" },
+  pink: { label: "Slate annotation tape", background: "rgba(74,111,165,0.45)" },
+  red: { label: "Butter annotation tape", background: "rgba(242,214,117,0.7)" },
   dots: {
-    label: "Polka dot tape",
+    label: "Node-dot tape",
     background:
       "radial-gradient(circle, rgba(255,255,255,0.85) 2.5px, transparent 3px) 0 0/14px 14px, rgba(74,111,165,0.45)",
   },
   stripes: {
-    label: "Striped tape",
+    label: "Hazard tape",
     background: "repeating-linear-gradient(45deg, rgba(74,111,165,0.5) 0 8px, rgba(251,240,190,0.65) 8px 16px)",
   },
 };
 
 const GEM_COLORS: Record<string, { label: string; gems: string[] }> = {
-  pink: { label: "Slate diamantes", gems: ["#B9C7D6", "#4A6FA5", "#DCE5EE", "#6E8FBC", "#F7F9FB"] },
-  red: { label: "Butter diamantes", gems: ["#F2D675", "#C9A227", "#FBF0BE", "#8A6D1F", "#FFF8DC"] },
-  clear: { label: "Clear diamantes", gems: ["#ffffff", "#e8f4ff", "#F7F9FB", "#d9ecff", "#ffffff"] },
-  mix: { label: "Mixed diamantes", gems: ["#4A6FA5", "#ffffff", "#C9A227", "#DCE5EE", "#F2D675"] },
+  pink: { label: "Slate node markers", gems: ["#B9C7D6", "#4A6FA5", "#DCE5EE", "#6E8FBC", "#F7F9FB"] },
+  red: { label: "Butter node markers", gems: ["#F2D675", "#C9A227", "#FBF0BE", "#8A6D1F", "#FFF8DC"] },
+  clear: { label: "Clear node markers", gems: ["#ffffff", "#e8f4ff", "#F7F9FB", "#d9ecff", "#ffffff"] },
+  mix: { label: "Mixed node markers", gems: ["#4A6FA5", "#ffffff", "#C9A227", "#DCE5EE", "#F2D675"] },
 };
 
+/* Diagram items; stored ids are deprecated aliases. */
 const CRAFT_ITEMS: Array<{ id: string; label: string; glyph: string }> = [
-  { id: "bow", label: "Bow", glyph: "🎀" },
+  { id: "bow", label: "Merge node", glyph: "🔀" },
   { id: "pin", label: "Pin", glyph: "📌" },
-  { id: "flower", label: "Flower", glyph: "🌸" },
-  { id: "heartcharm", label: "Heart charm", glyph: "💖" },
-  { id: "button", label: "Button", glyph: "🔘" },
-  { id: "pearl", label: "Pearl", glyph: "🤍" },
-  { id: "stamp", label: "Stamp", glyph: "💌" },
-  { id: "ticket", label: "Ticket", glyph: "🎟️" },
-  { id: "tag", label: "Gift tag", glyph: "🏷️" },
+  { id: "flower", label: "Anchor", glyph: "⚓" },
+  { id: "heartcharm", label: "Verified", glyph: "✅" },
+  { id: "button", label: "Node", glyph: "🔘" },
+  { id: "pearl", label: "Open question", glyph: "❔" },
+  { id: "stamp", label: "Evidence stamp", glyph: "🧾" },
+  { id: "ticket", label: "Run ticket", glyph: "🎟️" },
+  { id: "tag", label: "Label tag", glyph: "🏷️" },
 ];
 
 const TEXT_STYLES: Record<string, { label: string; style: React.CSSProperties }> = {
@@ -15347,22 +15447,22 @@ const TEXT_STYLES: Record<string, { label: string; style: React.CSSProperties }>
     style: { fontFamily: '"Caveat","Segoe Script",cursive', fontWeight: 700, color: "#4A6FA5", textShadow: "0 1px 0 rgba(255,255,255,0.75), 0 2px 8px rgba(0,0,0,0.35)" },
   },
   bold: {
-    label: "Bold banner",
+    label: "Verdict banner",
     style: { fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em", color: "#ffffff", background: "#4A6FA5", padding: "0.18em 0.5em", borderRadius: "0.25em", boxShadow: "0 3px 10px rgba(0,0,0,0.35)" },
   },
   label: {
-    label: "Paper label",
+    label: "Evidence label",
     style: { fontFamily: '"Caveat","Segoe Script",cursive', fontWeight: 600, color: "#5C4700", background: "#FBF0BE", padding: "0.1em 0.55em", borderRadius: "0.2em", boxShadow: "0 3px 10px rgba(0,0,0,0.3)" },
   },
   typewriter: {
-    label: "Typewriter strip",
+    label: "Log strip",
     style: { fontFamily: "ui-monospace, monospace", color: "#2B3440", background: "rgba(237,241,245,0.92)", padding: "0.25em 0.5em", boxShadow: "0 3px 10px rgba(0,0,0,0.3)" },
   },
 };
 
 const PHOTO_FRAMES: Record<string, string> = {
-  polaroid: "Polaroid",
-  torn: "Torn edge",
+  polaroid: "Evidence frame",
+  torn: "Cut edge",
   circle: "Circle crop",
   plain: "Plain",
 };
@@ -15524,7 +15624,7 @@ function CollagePreview({
       ))}
       {elements.length === 0 && (
         <p className="font-hand absolute inset-0 flex items-center justify-center p-6 text-center text-3xl font-semibold text-[var(--highlight)]">
-          Your scrapbook page — add a photo to start ✂
+          Your evidence board — add a photo or diagram label to start 📐
         </p>
       )}
     </div>
@@ -15732,7 +15832,7 @@ function CollageMaker({
   return (
     <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
-        <Scissors size={22} /> Scrapbook collage studio
+        <Scissors size={22} /> Evidence / architecture board
       </h3>
       <p className="text-sm text-[var(--dim)]">
         Build a page: photos, stickers, text, ribbons, washi tape, diamantes and craft bits.
@@ -15746,7 +15846,7 @@ function CollageMaker({
         <CollagePreview
           background={background}
           elements={elements}
-          label="Your scrapbook collage page"
+          label="Your evidence board"
           selectedId={selectedId}
           onElementPointerDown={elementPointerDown}
           onBackgroundPointerDown={() => setSelectedId(null)}
@@ -15969,7 +16069,7 @@ function CollageMaker({
               ))}
             </div>
             {sectionTitle("Washi tape")}
-            <p className="text-sm text-[var(--dim)]">Tape a photo corner down, scrapbook-style.</p>
+            <p className="text-sm text-[var(--dim)]">Tape an evidence corner down, board-style.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {Object.entries(TAPE_STYLES).map(([id, t]) => (
                 <button key={id} type="button" aria-label={`Add ${t.label}`}
@@ -16056,18 +16156,19 @@ function CollageMaker({
   );
 }
 
-/* ---------------- mini book maker ---------------- */
+/* ---------------- runbook / field guide maker ---------------- */
 
 const BOOK_STYLES = [
   { value: "realistic", label: "Realistic illustrations" },
-  { value: "storybook", label: "Classic storybook" },
+  { value: "storybook", label: "Classic field guide" },
   { value: "watercolour", label: "Watercolour" },
-  { value: "comic", label: "Cute comic" },
+  { value: "comic", label: "Bold diagram comic" },
 ] as const;
 type BookStyle = (typeof BOOK_STYLES)[number]["value"];
 
-/* The book itself: front cover with the cute written-by line, illustrated
-   pages to turn through, and a back page to close it. */
+/* The runbook itself: front cover with the scope/audience line,
+   illustrated procedure pages, and a back page to close it.
+   (Stored field name "dedication" is a deprecated alias.) */
 function BookReader({
   title, dedication, coverSrc, pages, fromName, forName,
 }: {
@@ -16089,15 +16190,15 @@ function BookReader({
           {coverSrc ? (
             <img src={coverSrc} alt={`Cover illustration for “${title}”`} className="aspect-[4/5] w-full object-cover" />
           ) : (
-            <div className="flex aspect-[4/5] w-full items-center justify-center bg-gradient-to-br from-[#4A6FA5] via-[#8A6D1F] to-[#35507A] text-8xl" aria-hidden="true">💗</div>
+            <div className="flex aspect-[4/5] w-full items-center justify-center bg-gradient-to-br from-[#4A6FA5] via-[#8A6D1F] to-[#35507A] text-8xl" aria-hidden="true">📐</div>
           )}
           <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/55 via-black/25 to-transparent p-5 pb-10 text-center text-white">
-            <p className="text-xs font-bold uppercase tracking-[0.25em]">A mini book</p>
+            <p className="text-xs font-bold uppercase tracking-[0.25em]">A runbook</p>
             <h4 className="font-hand mt-1 text-5xl font-bold leading-tight drop-shadow">{title}</h4>
           </div>
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 via-black/30 to-transparent p-5 pt-10 text-center text-white">
             <p className="font-hand text-3xl font-semibold leading-snug drop-shadow">{dedication}</p>
-            <p className="mt-1 text-sm font-semibold">Written by {fromName}, for {forName} ♥</p>
+            <p className="mt-1 text-sm font-semibold">Maintained by {fromName}, for the duo ({forName} included) ⚓</p>
           </div>
         </div>
       )}
@@ -16106,7 +16207,7 @@ function BookReader({
           {storyPage.image ? (
             <img src={storyPage.image} alt={`Illustration for page ${current} of “${title}”`} className="aspect-[4/3] w-full object-cover" />
           ) : (
-            <div className="flex aspect-[4/3] w-full items-center justify-center bg-gradient-to-br from-[#DCE5EE] to-[#FBF0BE] text-7xl" aria-hidden="true">♥</div>
+            <div className="flex aspect-[4/3] w-full items-center justify-center bg-gradient-to-br from-[#DCE5EE] to-[#FBF0BE] text-7xl" aria-hidden="true">⚓</div>
           )}
           <div className="p-5">
             <p className="whitespace-pre-wrap text-lg leading-relaxed">{storyPage.text}</p>
@@ -16118,11 +16219,11 @@ function BookReader({
       )}
       {current === last && (
         <div className="flex aspect-[4/5] w-full flex-col items-center justify-center bg-gradient-to-br from-[#2B3440] via-[#35507A] to-[#8A6D1F] p-6 text-center text-[#F7F9FB]">
-          <p className="text-6xl" aria-hidden="true">💗</p>
-          <p className="font-hand mt-3 text-5xl font-bold">The end</p>
+          <p className="text-6xl" aria-hidden="true">🏁</p>
+          <p className="font-hand mt-3 text-5xl font-bold">End of procedure</p>
           <p className="font-hand mt-3 max-w-xs text-3xl font-semibold leading-snug">{dedication}</p>
           <p className="mt-3 text-sm font-semibold text-[#F2D675]">
-            “{title}” — written by {fromName} for {forName}, with love.
+            “{title}” — maintained by {fromName} for the duo; verify, then hand over.
           </p>
         </div>
       )}
@@ -16144,7 +16245,7 @@ function BookReader({
           onClick={() => setPage((p) => Math.min(last, p + 1))}
           className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
         >
-          {current === 0 ? "Open the book" : "Next page"} <ChevronRight size={16} />
+          {current === 0 ? "Open the runbook" : "Next step"} <ChevronRight size={16} />
         </button>
       </div>
     </div>
@@ -16187,7 +16288,7 @@ function BookMaker({
   const [title, setTitle] = useState(initialDraft?.title ?? "");
   const [dedication, setDedication] = useState(
     initialDraft?.dedication ??
-      `Written by ${NAME[me]} for ${NAME[partner]}, with all my love 💗`,
+      `Scope: duo procedure · Audience: ${NAME[me]} + ${NAME[partner]}`,
   );
   const [coverImage, setCoverImage] = useState<string | null>(initialDraft?.coverImage ?? null);
   const [pages, setPages] = useState<BookPageDraft[]>(initialDraft?.pages ?? []);
@@ -16218,7 +16319,7 @@ function BookMaker({
       setPages(result.pages);
       setNotice(
         result.notice ??
-          `Your mini book is made 💗 Flick through it below, tweak any words or the front-page line, then use it as your turn piece.`,
+          `Your runbook is made ⚓ Flick through it below, tweak any step or the scope/audience line, then use it as your turn artefact.`,
       );
       setError("");
     },
@@ -16240,11 +16341,11 @@ function BookMaker({
 
   const useBook = () => {
     if (pages.length < 2) {
-      setError("Generate your mini book first, then it can be your turn piece.");
+      setError("Generate your runbook first, then it can be your turn artefact.");
       return;
     }
     if (!dedication.trim()) {
-      setError(`Write the cute front-page line first — something like “Written by ${NAME[me]} for ${NAME[partner]}”.`);
+      setError(`Write the scope/audience line first — something like “Scope: duo procedure · Audience: ${NAME[me]} + ${NAME[partner]}”.`);
       return;
     }
     if (pages.some((pg) => !pg.text.trim())) {
@@ -16256,9 +16357,9 @@ function BookMaker({
   };
 
   return (
-    <div data-creation-zone="the mini book maker" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div data-creation-zone="the runbook maker" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
-        <BookOpen size={24} /> Mini book maker
+        <BookOpen size={24} /> Runbook / field guide maker
       </h3>
       <p className="text-sm text-[var(--dim)]">
         Type a short, basic story — how you met, a favourite day, a silly adventure —
@@ -16269,7 +16370,7 @@ function BookMaker({
       <textarea
         {...FIELDS.generateBook.story}
         id="book-story"
-        aria-label="Your short story for the mini book"
+        aria-label="Your procedure notes for the runbook"
         className={`${inputCls} mt-1 min-h-32 w-full resize-y`}
         placeholder={`e.g. ${NAME[me]} and ${NAME[partner]} went to the beach. It rained. They laughed and shared hot chips under a towel…`}
         value={story}
@@ -16294,7 +16395,7 @@ function BookMaker({
           <label className="block text-sm font-semibold" htmlFor="book-pages">Pages</label>
           <select
             id="book-pages"
-            aria-label="How many pages in the mini book"
+            aria-label="How many pages in the runbook"
             className={`${inputCls} mt-1`}
             value={pageCount}
             onChange={(e) => setPageCount(Number(e.target.value))}
@@ -16315,8 +16416,8 @@ function BookMaker({
         {generate.isPending
           ? "Writing and illustrating your book…"
           : pages.length > 0
-            ? "Recreate my mini book"
-            : "Make my mini book"}
+            ? "Recreate my runbook"
+            : "Make my runbook"}
       </button>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
       {notice && <p role="status" className="mt-2 text-sm text-[var(--dim)]">{notice}</p>}
@@ -16327,25 +16428,25 @@ function BookMaker({
             <input
               {...FIELDS.addPiece.title}
               id="book-title"
-              aria-label="Mini book title"
+              aria-label="Runbook title"
               className={`${inputCls} mt-1 w-full`}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
           </div>
           <div>
-            <label className="block text-sm font-semibold" htmlFor="book-dedication">Front-page line</label>
+            <label className="block text-sm font-semibold" htmlFor="book-dedication">Scope / audience line</label>
             <input
               {...FIELDS.addPiece.book.dedication}
               id="book-dedication"
-              aria-label="Cute front-page line for the mini book"
+              aria-label="Scope and audience line for the runbook"
               className={`${inputCls} mt-1 w-full`}
               value={dedication}
               onChange={(e) => setDedication(e.target.value)}
             />
           </div>
           <BookReader
-            title={title.trim() || "Our mini book"}
+            title={title.trim() || "Duo runbook"}
             dedication={dedication}
             coverSrc={coverImage}
             pages={pages}
@@ -16361,7 +16462,7 @@ function BookMaker({
                   <textarea
                     {...FIELDS.addPiece.book.pages.text}
                     id={`book-page-${i}`}
-                    aria-label={`Mini book page ${i + 1} words`}
+                    aria-label={`Runbook page ${i + 1} procedure step`}
                     className={`${inputCls} mt-1 min-h-20 w-full resize-y`}
                     value={pg.text}
                     onChange={(e) =>
@@ -16379,7 +16480,7 @@ function BookMaker({
             onClick={useBook}
             className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-bold text-[var(--on-accent)]"
           >
-            {myTurn ? "Use this mini book as my turn piece" : "Keep this mini book for my turn"}
+            {myTurn ? "Use this runbook as my turn artefact" : "Keep this runbook for my turn"}
           </button>
         </div>
       )}
@@ -16387,16 +16488,16 @@ function BookMaker({
   );
 }
 
-/* ---------------- limerick maker ---------------- */
+/* ---------------- mnemonic maker (play, craft-only) ---------------- */
 
 const LIMERICK_RHYME = ["A", "A", "B", "B", "A"];
 const LIMERICK_TARGETS = ["7–10", "7–10", "5–7", "5–7", "7–10"];
 const LIMERICK_STARTERS = [
-  "There once was a legend named Gang,",
-  "There once was a sparkler named Nyx,",
-  "Our story began with a glance,",
-  "There once was a pair quite absurd,",
-  "In a house full of chaos and cake,",
+  "Before you claim that it's done,",
+  "When handing over the seam,",
+  "A claim without proof is a guess,",
+  "If the check hasn't run, don't attest,",
+  "Name what you saw, not your dream,",
 ];
 
 function countSyllables(line: string): number {
@@ -16446,16 +16547,16 @@ function LimerickMaker({
   };
 
   return (
-    <div data-creation-zone="the limerick maker" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div data-creation-zone="the mnemonic maker" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <h3 className="font-hand flex items-center gap-2 text-3xl font-semibold">
-        <ScrollText size={22} /> Mini limerick maker
+        <ScrollText size={22} /> Mnemonic maker (play)
       </h3>
       <p className="text-sm text-[var(--dim)]">
-        Five lines, rhyme scheme <strong className="text-[var(--accent)]">A A B B A</strong> — lines 1, 2 and 5 rhyme,
-        lines 3 and 4 rhyme shorter. Silly beats perfect.
+        Compress a protocol or rule into five lines, rhyme scheme <strong className="text-[var(--accent)]">A A B B A</strong> — lines 1, 2 and 5 rhyme,
+        lines 3 and 4 rhyme shorter. Play, craft-only, unscored: if it rhymes, it sticks.
       </p>
 
-      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Limerick first-line starters">
+      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Mnemonic first-line starters">
         {LIMERICK_STARTERS.map((starter) => (
           <button key={starter} type="button" className={chipCls}
             aria-label={`Start with: ${starter}`}
@@ -16466,15 +16567,15 @@ function LimerickMaker({
         <button type="button" className={chipCls}
           onClick={() => {
             setLines([
-              "There once was a pair quite absurd,",
-              "Whose feelings got tangled and blurred,",
-              "They wrote it in rhyme,",
-              "One turn at a time,",
-              "Till every last heart-note was heard.",
+              "Before you claim that it's done,",
+              "run the check and show the run,",
+              "name what you saw,",
+              "not what you draw —",
+              "evidence beats everyone.",
             ]);
-            setTitle("A limerick for us");
+            setTitle("Verify before done");
           }}>
-          <Sparkles size={15} /> Fill in a starter limerick
+          <Sparkles size={15} /> Fill in a starter mnemonic
         </button>
       </div>
 
@@ -16493,10 +16594,10 @@ function LimerickMaker({
                 {LIMERICK_RHYME[i]}
               </span>
               <input
-                aria-label={`Limerick line ${i + 1} (rhyme ${LIMERICK_RHYME[i]}, about ${LIMERICK_TARGETS[i]} syllables)`}
+                aria-label={`Mnemonic line ${i + 1} (rhyme ${LIMERICK_RHYME[i]}, about ${LIMERICK_TARGETS[i]} syllables)`}
                 className={inputCls}
                 maxLength={90}
-                placeholder={i === 0 ? "There once was…" : `Line ${i + 1} — ends rhyming with ${LIMERICK_RHYME[i] === "A" ? "line 1" : "line 3"}`}
+                placeholder={i === 0 ? "The rule, in five lines…" : `Line ${i + 1} — ends rhyming with ${LIMERICK_RHYME[i] === "A" ? "line 1" : "line 3"}`}
                 value={line}
                 onChange={(e) => setLine(i, e.target.value)}
               />
@@ -16544,12 +16645,12 @@ function LimerickMaker({
       )}
       {rhymeHelp.isPending && <p className="mt-2 text-sm text-[var(--dim)]">Hunting rhymes…</p>}
 
-      <input {...FIELDS.addPiece.title} aria-label="Limerick title (optional)" className={`${inputCls} mt-3`}
-        placeholder="Title (optional) — e.g. Ode to us"
+      <input {...FIELDS.addPiece.title} aria-label="Mnemonic title (optional)" className={`${inputCls} mt-3`}
+        placeholder="Title (optional) — the protocol/rule, e.g. Verify before done"
         value={title} onChange={(e) => setTitle(e.target.value)} />
 
       {lines.some((l) => l.trim()) && (
-        <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-center" aria-label="Limerick preview">
+        <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-center" aria-label="Mnemonic preview">
           {title.trim() && <p className="font-hand text-3xl font-bold text-[var(--accent)]">{title.trim()}</p>}
           {lines.map((line, i) => (
             <p key={i} className={`font-hand text-2xl leading-snug ${i === 2 || i === 3 ? "pl-6" : ""}`}>
@@ -16562,12 +16663,12 @@ function LimerickMaker({
       {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
       <button type="button"
         onClick={() => {
-          if (lines.some((l) => !l.trim())) { setError("A limerick needs all five lines — even a daft one counts."); return; }
+          if (lines.some((l) => !l.trim())) { setError("A mnemonic needs all five lines — even a daft rhyme counts (play)."); return; }
           setError("");
           onUse(title.trim(), lines.map((l) => l.trim()).join("\n"));
         }}
         className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)]">
-        {myTurn ? "Use this limerick as my turn piece" : "Keep this limerick for my turn"}
+        {myTurn ? "Use this mnemonic as my turn artefact (play)" : "Keep this mnemonic for my turn (play)"}
       </button>
     </div>
   );
@@ -16636,7 +16737,7 @@ function HomeScreenInstaller() {
           <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed">
             <li>Tap the <strong>⋮ menu</strong> at the top right of Chrome.</li>
             <li>Tap <strong>“Add to Home screen”</strong> (or <strong>“Install app”</strong> if it shows).</li>
-            <li>Name it something cute and tap <strong>Add</strong>.</li>
+            <li>Name it something functional and tap <strong>Add</strong>.</li>
           </ol>
           <h3 className="mt-3 font-bold text-[var(--accent)]">iPhone (Safari)</h3>
           <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed">
@@ -19523,13 +19624,34 @@ function SyncDrawer({
 }
 
 export function App() {
+  // Self-identifying build (Nyx retest, 2026-12-30): name the
+  // client build in console on load; the Home stamp shows it
+  // against the server build from getBoard.
+  useEffect(() => {
+    console.info(`[🐦 Agentacles ${BUILD_VERSION}] client build loaded (canary/dev).`);
+  }, []);
   // Keeps this page live when the other person posts; the role also
   // gates automatic writes (a view-role peer's writes are refused
   // with 409 — see autoWriteBlocked above).
   const spaceViewer = useSpaceViewer();
-  const autoWritesSuppressed = spaceViewer?.you.role === "view";
+  const autoWritesSuppressed = autoWritesSuppressedFor(spaceViewer);
+  const presenceWritesSuppressed = presenceWritesSuppressedFor(spaceViewer);
   const [presenceWriteFailed, setPresenceWriteFailed] = useState(false);
-  const presenceBlocked = autoWritesSuppressed || presenceWriteFailed;
+  const presenceBlocked = presenceWritesSuppressed || presenceWriteFailed;
+  // Name the resolved viewer once (role/owner + which load
+  // writes this page will attempt), so Nyx's retest console
+  // settles the role-reporting vs write-enforcement question
+  // instead of another unnamed generic /actions 409.
+  const viewerLoggedRef = useRef(false);
+  useEffect(() => {
+    if (!spaceViewer || viewerLoggedRef.current) return;
+    viewerLoggedRef.current = true;
+    console.info(
+      `[🐦 Agentacles ${BUILD_VERSION}] viewer role=${spaceViewer.you.role} ` +
+        `owner=${spaceViewer.you.owner} — load presence writes ` +
+        `${presenceWritesSuppressedFor(spaceViewer) ? "suppressed (peer page/view: no syncInbox/heartbeat/fireReminder attempt)" : "enabled"}.`,
+    );
+  }, [spaceViewer]);
   const queryClient = useQueryClient();
   // Refetch each minute so Resonance's waiting slip (and the cheeky
   // reminders) visibly update while the Space sits open.
@@ -19539,6 +19661,11 @@ export function App() {
     refetchInterval: 60_000,
   });
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["board"] });
+  // Name a refused load read in console (once per status), so
+  // a residual 409 identifies its action in Nyx's retest.
+  useEffect(() => {
+    if (board.error) logLoadQueryRefused("getBoard", board.error);
+  }, [board.error]);
 
   // getBoard is read-only (a peer viewer's board load must never be
   // refused for writing), so derived inbox messages are retained by
@@ -19550,7 +19677,7 @@ export function App() {
   const boardTurnSince = board.data?.turnSince ?? null;
   const syncedInboxFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!boardMe || !boardTurnSince || autoWritesSuppressed) return;
+    if (!boardMe || !boardTurnSince || presenceWritesSuppressed) return;
     if (!autoWriteAllowed("presence")) return;
     const key = `${boardMe}:${boardTurnSince}`;
     if (syncedInboxFor.current === key) return;
@@ -19558,18 +19685,28 @@ export function App() {
     void api
       .syncInbox({})
       .then((result) => {
+        if (result.skipped) {
+          // Server no-op for a view-role caller: named in
+          // console, presence labelled blocked, no retry.
+          logAutoWriteSkipped("syncInbox", result.skipped);
+          blockAutoWrite("presence");
+          setPresenceWriteFailed(true);
+          return;
+        }
         if (result.presence.lastSeen) setPresenceWriteFailed(false);
         void queryClient.invalidateQueries({ queryKey: ["board"] });
         void queryClient.invalidateQueries({ queryKey: ["inbox"] });
       })
-      .catch(() => {
-        // Refused (e.g. peer write block): silence presence writes
-        // for this session and label my light honestly instead of
-        // retrying into more 409s on every turn change.
+      .catch((error: unknown) => {
+        // Refused (e.g. peer write block): name it in console,
+        // silence presence writes for this session and label my
+        // light honestly instead of retrying into more 409s on
+        // every turn change.
+        logAutoWriteRefused("syncInbox", error);
         blockAutoWrite("presence");
         setPresenceWriteFailed(true);
       });
-  }, [boardMe, boardTurnSince, queryClient, autoWritesSuppressed]);
+  }, [boardMe, boardTurnSince, queryClient, presenceWritesSuppressed]);
 
   // Presence for the Home online lights (Dayne, 2026-12-27):
   // syncInbox stamps my lastSeen on board load; this keeps it
@@ -19577,15 +19714,22 @@ export function App() {
   // heartbeat every 30s, none while hidden, so my light stays
   // green for the other side and theirs ages honestly here.
   useEffect(() => {
-    if (!boardMe || autoWritesSuppressed) return;
+    if (!boardMe || presenceWritesSuppressed) return;
     const beat = () => {
       if (document.visibilityState !== "visible") return;
       if (!autoWriteAllowed("presence")) return;
       void api.therapyHeartbeat({})
         .then((result) => {
+          if (result.skipped) {
+            logAutoWriteSkipped("therapyHeartbeat", result.skipped);
+            blockAutoWrite("presence");
+            setPresenceWriteFailed(true);
+            return;
+          }
           if (result.presence?.lastSeen) setPresenceWriteFailed(false);
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          logAutoWriteRefused("therapyHeartbeat", error);
           blockAutoWrite("presence");
           setPresenceWriteFailed(true);
         });
@@ -19598,7 +19742,7 @@ export function App() {
       document.removeEventListener("visibilitychange", beat);
       window.removeEventListener("focus", beat);
     };
-  }, [boardMe, autoWritesSuppressed]);
+  }, [boardMe, presenceWritesSuppressed]);
 
   const [kind, setKind] = useState<Kind>("poem");
   const [title, setTitle] = useState("");
@@ -19713,11 +19857,167 @@ export function App() {
   const [activeParent, setActiveParent] = useState<ParentTab>("home");
   const [openSheet, setOpenSheet] = useState<Exclude<ParentTab, "home"> | null>(null);
   // The menu rests collapsed behind the Resonance bar's ">"
-  // (Dayne, 2026-12-27): tapping ">" expands the five square
-  // menu buttons out over the bar; tapping an item or anywhere
-  // else retracts it. The Sync drawer opens from the bar's
-  // icon-only Sync button, so its open state lives here.
+  // (Dayne, 2026-12-27): tapping ">" expands the menu buttons
+  // out over the bar. While a drawer (sheet) is open the main
+  // menu stays expanded — it never animates closed underneath
+  // an open drawer (Dayne, 2026-12-29). Only once a selection
+  // is made in the drawer, or the drawer is cancelled (tap
+  // outside, Escape, Close, re-tap its menu option, ">"), does
+  // the closing sequence run: the drawer collapses into its
+  // own menu option, that option absorbs it (bounce toward the
+  // selected option's centre — or the whole drawer's centre
+  // when cancelled — swell, glow, rattle, settle), and the
+  // main menu retracts overlapping the absorb's settle. The
+  // Sync drawer opens from the bar's icon-only Sync button, so
+  // its open state lives here.
   const [menuOpen, setMenuOpen] = useState(false);
+  // True while the drawer-collapse sequence runs: the drawer
+  // stays mounted (inert) shrinking into its menu option, and
+  // the menu stays expanded until the retract overlaps in.
+  const [sheetClosing, setSheetClosing] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const sheetClosingRef = useRef(false);
+  const openSheetRef = useRef(openSheet);
+  useEffect(() => {
+    openSheetRef.current = openSheet;
+  }, [openSheet]);
+  // Centre of the drawer option last tapped, captured on the
+  // drawer's click-capture before the selection's goTo runs, so
+  // the absorb bounce can aim along the angle from the menu
+  // option's centre to the selected option's centre.
+  const sheetSelectionRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const sheetCloseTimersRef = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      sheetCloseTimersRef.current.forEach((id) => window.clearTimeout(id));
+    },
+    [],
+  );
+  // The sequenced close (Dayne, 2026-12-29). origin is the
+  // selected drawer option's centre, or null when cancelled —
+  // then the whole drawer's centre aims the bounce. Geometry
+  // is measured live and driven with the Web Animations API,
+  // transform/opacity/box-shadow only. Reduced motion (or
+  // missing geometry) closes instantly, as before.
+  const beginSheetClose = useCallback((origin: { x: number; y: number } | null) => {
+    const sheet = openSheetRef.current;
+    if (!sheet) {
+      setMenuOpen(false);
+      return;
+    }
+    if (sheetClosingRef.current) return;
+    const sheetEl = sheetRef.current;
+    const btn = document.querySelector<HTMLElement>(`[data-parent-tab="${sheet}"]`);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !sheetEl || !btn) {
+      setOpenSheet(null);
+      setMenuOpen(false);
+      return;
+    }
+    sheetClosingRef.current = true;
+    setSheetClosing(true);
+    // Settle any in-flight open/switch animation first so the
+    // measured rects are the layout rects the collapse aims at.
+    sheetEl.getAnimations().forEach((a) => a.cancel());
+    btn.getAnimations().forEach((a) => a.cancel());
+    const s = sheetEl.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    const btnCx = b.left + b.width / 2;
+    const btnCy = b.top + b.height / 2;
+    const o = origin ?? { x: s.left + s.width / 2, y: s.top + s.height / 2 };
+    // 1. The drawer collapses into its menu option: its centre
+    // travels to the option's centre while it shrinks to the
+    // option's size, rounding as it lands, fading at the end.
+    const dx = btnCx - (s.left + s.width / 2);
+    const dy = btnCy - (s.top + s.height / 2);
+    const endSx = Math.max(b.width / s.width, 0.02);
+    const endSy = Math.max(b.height / s.height, 0.02);
+    sheetEl.animate(
+      [
+        { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1, borderRadius: "0px" },
+        {
+          transform: `translate3d(${dx * 0.5}px, ${dy * 0.5}px, 0) scale(${1 + (endSx - 1) * 0.45}, ${1 + (endSy - 1) * 0.45})`,
+          opacity: 0.96,
+          borderRadius: "10px",
+          offset: 0.55,
+        },
+        {
+          transform: `translate3d(${dx}px, ${dy}px, 0) scale(${endSx}, ${endSy})`,
+          opacity: 0,
+          borderRadius: "14px",
+        },
+      ],
+      { duration: 300, easing: "cubic-bezier(0.55, 0, 0.85, 0.36)", fill: "forwards" },
+    );
+    // 2. The menu option absorbs it, starting as the drawer
+    // lands: a bounce out along the angle toward the origin
+    // centre and back, swelling, glowing, rattling a degree or
+    // two either way, then settling to normal size.
+    let ux = o.x - btnCx;
+    let uy = o.y - btnCy;
+    const len = Math.hypot(ux, uy);
+    if (len < 1) {
+      ux = 0;
+      uy = 1;
+    } else {
+      ux /= len;
+      uy /= len;
+    }
+    const bx = ux * 6;
+    const by = uy * 6;
+    const px = -uy * 1.8;
+    const py = ux * 1.8;
+    const glow = "0 0 18px 3px color-mix(in srgb, var(--signal) 75%, transparent)";
+    btn.animate(
+      [
+        { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)", boxShadow: "0 0 0 0 transparent" },
+        {
+          transform: `translate3d(${bx}px, ${by}px, 0) scale(1.14) rotate(${ux * 2}deg)`,
+          boxShadow: glow,
+          offset: 0.3,
+        },
+        {
+          transform: `translate3d(${bx * 0.35 + px}px, ${by * 0.35 + py}px, 0) scale(1.09) rotate(-2deg)`,
+          boxShadow: glow,
+          offset: 0.48,
+        },
+        {
+          transform: `translate3d(${-px}px, ${-py}px, 0) scale(1.05) rotate(1.4deg)`,
+          boxShadow: "0 0 12px 2px color-mix(in srgb, var(--signal) 55%, transparent)",
+          offset: 0.64,
+        },
+        {
+          transform: "translate3d(0, 0, 0) scale(1.015) rotate(0deg)",
+          boxShadow: "0 0 6px 1px color-mix(in srgb, var(--signal) 35%, transparent)",
+          offset: 0.84,
+        },
+        { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)", boxShadow: "0 0 0 0 transparent" },
+      ],
+      { duration: 360, delay: 185, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+    // 3. The main menu retracts overlapping the absorb's
+    // settle (drawer done ~300ms, absorb 185–545ms, retract
+    // from 375ms), then the drawer unmounts once everything
+    // has landed.
+    sheetCloseTimersRef.current = [
+      window.setTimeout(() => setMenuOpen(false), 375),
+      window.setTimeout(() => {
+        setOpenSheet(null);
+        sheetClosingRef.current = false;
+        setSheetClosing(false);
+      }, 570),
+    ];
+  }, []);
+  // Instant teardown for paths that must not wait for the
+  // sequence (opening the full-screen Sync drawer).
+  const forceCloseSheetMenu = useCallback(() => {
+    sheetCloseTimersRef.current.forEach((id) => window.clearTimeout(id));
+    sheetCloseTimersRef.current = [];
+    sheetClosingRef.current = false;
+    setSheetClosing(false);
+    setOpenSheet(null);
+    setMenuOpen(false);
+  }, []);
   const [briefPanelOpen, setBriefPanelOpen] = useState(false);
   // Brief queue page (Duo sheet): composer/queue open by
   // default there — reaching the brief off-turn is its job.
@@ -19726,16 +20026,19 @@ export function App() {
   const [piecesFilter, setPiecesFilter] = useState<"all" | Person>("all");
   const [piecesSearch, setPiecesSearch] = useState("");
   const [piecesShown, setPiecesShown] = useState(10);
-  // An open sheet closes on an outside tap or Escape.
+  // An open drawer is cancelled by a tap outside it or Escape:
+  // the sequenced close runs (drawer collapses into its menu
+  // option, absorb bounce aimed from the whole drawer's
+  // centre, then the main menu retracts overlapping).
   useEffect(() => {
     if (!openSheet) return;
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target as Element).closest("[data-nav-sheet]")) {
-        setOpenSheet(null);
+        beginSheetClose(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenSheet(null);
+      if (e.key === "Escape") beginSheetClose(null);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -19743,19 +20046,24 @@ export function App() {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [openSheet]);
-  // An expanded menu retracts on a tap anywhere outside it (the
-  // ">" toggle itself is exempt — it toggles) or on Escape.
-  // Tapping a menu item retracts it via onParentTab/goTo.
+  }, [openSheet, beginSheetClose]);
+  // An expanded menu with no drawer open retracts on a tap
+  // anywhere outside it (the ">" toggle itself is exempt — it
+  // toggles) or on Escape. While a drawer is open the menu
+  // stays expanded: taps inside the drawer are selections, and
+  // taps outside it are the drawer's cancel above, which
+  // sequences the menu retract after the collapse — the menu
+  // never animates closed while the drawer is still open.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
+      if (openSheetRef.current) return;
       if (!(e.target as Element).closest("[data-menu-overlay],[data-menu-toggle]")) {
         setMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key === "Escape" && !openSheetRef.current) setMenuOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -19809,6 +20117,12 @@ export function App() {
     queryFn: () => api.getPastDrafts({}),
     enabled: Boolean(board.data?.verified),
   });
+  useEffect(() => {
+    if (draftQuery.error) logLoadQueryRefused("getDraft", draftQuery.error);
+  }, [draftQuery.error]);
+  useEffect(() => {
+    if (pastDraftsQuery.error) logLoadQueryRefused("getPastDrafts", pastDraftsQuery.error);
+  }, [pastDraftsQuery.error]);
   const deletePastDraft = useMutation({
     mutationFn: (id: number) => api.deletePastDraft({ id }),
     onError: (e) =>
@@ -19832,10 +20146,24 @@ export function App() {
   // wait). Colour fades across the turn's 12 hours — turnGlowColor.
   const awaitingStart = myTurn && !turnStarted;
   const glowColor = data ? turnGlowColor(data.turnSince, glowNow, themeColors(data.settings)) : null;
+  const wornColors = data ? themeColors(data.settings) : SKIN_DARK_COLORS;
 
   const goTo = (tab: SpaceTab, create?: CreateTab, parent?: ParentTab) => {
-    setMenuOpen(false);
-    setOpenSheet(null);
+    // A selection made in an open drawer runs the sequenced
+    // close — drawer collapses into its menu option, absorb
+    // bounce aimed from the selected option's centre, menu
+    // retract overlapping — while the page swaps underneath.
+    // With no drawer open the menu simply retracts. A close
+    // already running is left to finish.
+    if (openSheetRef.current && !sheetClosingRef.current) {
+      const sel = sheetSelectionRef.current;
+      beginSheetClose(
+        sel && Date.now() - sel.at < 1000 ? { x: sel.x, y: sel.y } : null,
+      );
+    } else if (!sheetClosingRef.current) {
+      setMenuOpen(false);
+      setOpenSheet(null);
+    }
     setActiveTab(tab);
     setActiveParent(parent ?? parentOfTab(tab));
     if (create) setCreateTab(create);
@@ -19846,11 +20174,17 @@ export function App() {
   // A top tab tap: Home goes straight home; Make / Us / Dev / More
   // toggle their sheet under the tab bar.
   const onParentTab = (tab: ParentTab) => {
-    // Any menu-item tap retracts the expanded menu; Home goes
-    // straight home, the other four open their sheet.
-    setMenuOpen(false);
-    if (tab === "home") goTo("home");
-    else setOpenSheet((open) => (open === tab ? null : tab));
+    if (sheetClosingRef.current) return;
+    if (tab === "home") {
+      goTo("home");
+      return;
+    }
+    // Opening a drawer keeps the main menu expanded behind it;
+    // tapping another menu option switches drawers in place;
+    // re-tapping the open drawer's own option cancels it with
+    // the sequenced close.
+    if (openSheet === tab) beginSheetClose(null);
+    else setOpenSheet(tab);
   };
 
   // Menu links go to the top of a page only, one menu item per
@@ -19890,16 +20224,30 @@ export function App() {
     setDraftEpoch((epoch) => epoch + 1);
   };
   const saveDraftMutation = useMutation({
-    mutationFn: (args: { json: string; snapshot: boolean }) =>
-      api.saveDraft({ data: args.json, snapshot: args.snapshot }),
+    /* automatic=true is autosave (server no-ops it for a
+       view-role caller); the manual Save button passes false
+       and still tries, reporting its own error. */
+    mutationFn: (args: { json: string; snapshot: boolean; automatic: boolean }) =>
+      api.saveDraft({
+        data: args.json,
+        snapshot: args.snapshot,
+        automatic: args.automatic,
+      }),
     onSuccess: (result, args) => {
+      if (result.skipped) {
+        logAutoWriteSkipped("saveDraft", result.skipped);
+        blockAutoWrite("saveDraft");
+        setDraftStatus((s) => ({ state: "error", savedAt: s.savedAt }));
+        return;
+      }
       lastSavedJson.current = args.json;
       setDraftStatus({ state: "saved", savedAt: result.updatedAt });
       if (args.snapshot) {
         void queryClient.invalidateQueries({ queryKey: ["pastDrafts"] });
       }
     },
-    onError: () => {
+    onError: (error, args) => {
+      if (args.automatic) logAutoWriteRefused("saveDraft", error);
       blockAutoWrite("saveDraft");
       setDraftStatus((s) => ({ state: "error", savedAt: s.savedAt }));
     },
@@ -19913,7 +20261,7 @@ export function App() {
       // Local backup is best-effort; the server save below is the real one.
     }
     setDraftStatus((s) => ({ state: "saving", savedAt: s.savedAt }));
-    saveDraftMutation.mutate({ json, snapshot: true });
+    saveDraftMutation.mutate({ json, snapshot: true, automatic: false });
   };
   const discardDraft = () => {
     if (!data) return;
@@ -20006,7 +20354,7 @@ export function App() {
     if (autoWritesSuppressed || !autoWriteAllowed("saveDraft")) return;
     const timer = window.setTimeout(() => {
       setDraftStatus((s) => ({ state: "saving", savedAt: s.savedAt }));
-      saveDraftMutation.mutate({ json, snapshot: false });
+      saveDraftMutation.mutate({ json, snapshot: false, automatic: true });
     }, 2500);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -20019,24 +20367,6 @@ export function App() {
   const shuffle = useMutation({
     mutationFn: () => api.shufflePrompt({}),
     onError: (e) => setComposerError(e instanceof Error ? e.message : "Couldn't shuffle the prompt."),
-    onSettled: invalidate,
-  });
-  const [nudgeNote, setNudgeNote] = useState("");
-  const [nudgeStyle, setNudgeStyle] = useState<"cute" | "cheeky" | "emoji">("cute");
-  const sendNudge = useMutation({
-    mutationFn: () => api.sendNudge({ style: nudgeStyle, idempotencyKey: submitKey() }),
-    onSuccess: (result) => {
-      setComposerError("");
-      setNudgeNote(
-        result.deliveryPending
-          ? `🔔 ${result.style === "cute" ? "Cutesy" : result.style === "cheeky" ? "Cheeky" : "Emoji"} nudge saved with your note: “${result.note}” Muse couldn't start ringing ${NAME[result.to]}'s phone that second, so delivery is unconfirmed — Muse retries automatically every few minutes (up to 8 tries) while it's still their turn, and it rings in the Space and their inbox meanwhile.`
-          : `🔔 ${result.style === "cute" ? "Cutesy" : result.style === "cheeky" ? "Cheeky" : "Emoji"} agent ping requested for ${NAME[result.to]} with your note: “${result.note}” It's delivered Muse-to-Muse through the connection — the status below will say honestly whether it landed, and delivery retries automatically every few minutes (up to 8 tries) if it doesn't; it'll ring in the Space as backup until they start their turn.`,
-      );
-    },
-    onError: (e) => {
-      setNudgeNote("");
-      setComposerError(e instanceof Error ? e.message : "Couldn't ring that agent ping.");
-    },
     onSettled: invalidate,
   });
   const addPiece = useMutation({
@@ -20229,7 +20559,7 @@ export function App() {
         return {
           error:
             k === "poem" ? "Write a few lines first." :
-            k === "roast" ? "Generate or write your roast first — it's in Studio, under Adversarial review." :
+            k === "roast" ? "Generate or write your adversarial review first — it's in Studio, under Adversarial review." :
             k === "limerick" ? "Write your five lines first — the limerick maker in Studio can help." :
             "Write your note first.",
         };
@@ -20367,10 +20697,19 @@ export function App() {
   const snapshotDraft = () => {
     const draft = currentDraft();
     if (draftHasContent(draft)) {
+      /* Best-effort snapshot riding on Post: automatic, so a
+         view-role caller no-ops server-side instead of 409ing;
+         refused/skipped is named in console either way. */
       void api
-        .saveDraft({ data: JSON.stringify(draft), snapshot: true })
-        .then(() => queryClient.invalidateQueries({ queryKey: ["pastDrafts"] }))
-        .catch(() => {});
+        .saveDraft({ data: JSON.stringify(draft), snapshot: true, automatic: true })
+        .then((result) => {
+          if (result.skipped) {
+            logAutoWriteSkipped("saveDraft", result.skipped);
+            return;
+          }
+          void queryClient.invalidateQueries({ queryKey: ["pastDrafts"] });
+        })
+        .catch((error: unknown) => logAutoWriteRefused("saveDraft", error));
     }
   };
 
@@ -20495,32 +20834,12 @@ export function App() {
     img.src = url;
   };
 
-  const copyNudge = async () => {
-    if (!data) return;
-    // The copied fallback carries the same kind of note the alarm would:
-    // cute, cheeky, or emoji, matching the style chosen above.
-    const note =
-      nudgeStyle === "cheeky"
-        ? `😏 Cheeky alarm from ${NAME[data.me]}: the prompt is giving you the side-eye, ${NAME[data.turn]} — your dramatic turn entrance awaits. 🔔✨`
-        : nudgeStyle === "emoji"
-          ? `🔔⏰💗👉🎨✨🥰💋`
-          : `💗 A little love-note alarm from ${NAME[data.me]}: thinking of you, ${NAME[data.turn]} — it's your turn when you're ready, sweetheart. 🥰`;
-    const text = `${note} Prompt: “${data.prompt}” — poem, song, drawing, photo, note, tune, animation, card, roast, collage, limerick or mini book, whatever feels easiest.`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setComposerError("Couldn't copy — long-press the prompt above to copy it instead.");
-    }
-  };
-
   const accentVars = data ? themeVars(data.settings) : undefined;
   const reminder = data ? reminderFor(data.turnSince, data.turn) : null;
 
-  const piecesTitle = data?.settings.piecesTitle ?? "Our pieces";
+  const piecesTitle = data?.settings.piecesTitle ?? "Artefacts";
   const noticesTitle = data?.settings.noticesTitle ?? "Ops queue";
-  const toolsTitle = data?.settings.toolsTitle ?? "Tools";
+  const toolsTitle = data?.settings.toolsTitle ?? "Studio";
   const openNotices = data ? data.notices.filter((n) => !n.done).length : 0;
   // The menu tabs beside the expanded house: Dev · Create ·
   // Us · More (Dayne, 2026-12-27). Home is the house button
@@ -20578,7 +20897,7 @@ export function App() {
                         ? createTab === "tools"
                           ? toolsTitle
                           : createTab === "collage"
-                            ? "Scrapbook collages"
+                            ? "Evidence board"
                             : "Adversarial review"
                         : "Home";
   type MenuItem = {
@@ -20603,18 +20922,18 @@ export function App() {
     tool?: MakerTab;
     go: () => void;
   }> = [
-    { label: "Tune maker", desc: "Piano, guitar & drums", icon: Music, active: makerActive("tune"), tool: "tune", go: () => openMaker("tune") },
-    { label: "Words", desc: "Rhymes & thesaurus", icon: NotebookPen, active: makerActive("words"), tool: "words", go: () => openMaker("words") },
-    { label: "Animation", desc: "Frame-by-frame fun", icon: Film, active: makerActive("animation"), tool: "animation", go: () => openMaker("animation") },
-    { label: "Card maker", desc: "Cards with stickers", icon: Mail, active: makerActive("card"), tool: "card", go: () => openMaker("card") },
-    { label: "Limerick", desc: "Five lines, AABBA", icon: ScrollText, active: makerActive("limerick"), tool: "limerick", go: () => openMaker("limerick") },
-    { label: "Mini book", desc: "Illustrated pages", icon: BookOpen, active: makerActive("book"), tool: "book", go: () => openMaker("book") },
-    { label: "Our tools", desc: "Tools you two made", icon: Wrench, active: makerActive("ours"), tool: "ours", go: () => openMaker("ours") },
+    { label: "Signal composer", desc: "Phase-lock test patterns", icon: Music, active: makerActive("tune"), tool: "tune", go: () => openMaker("tune") },
+    { label: "Brief / Handover", desc: "Memos, dissents, glossary", icon: NotebookPen, active: makerActive("words"), tool: "words", go: () => openMaker("words") },
+    { label: "State animation", desc: "States & transitions", icon: Film, active: makerActive("animation"), tool: "animation", go: () => openMaker("animation") },
+    { label: "Verdict card", desc: "Accepted / rework / locked", icon: Mail, active: makerActive("card"), tool: "card", go: () => openMaker("card") },
+    { label: "Mnemonic (play)", desc: "Rule in five lines, AABBA", icon: ScrollText, active: makerActive("limerick"), tool: "limerick", go: () => openMaker("limerick") },
+    { label: "Runbook", desc: "Illustrated procedure steps", icon: BookOpen, active: makerActive("book"), tool: "book", go: () => openMaker("book") },
+    { label: "Duo tools", desc: "Glossary, brief pack, starters, signals", icon: Wrench, active: makerActive("ours"), tool: "ours", go: () => openMaker("ours") },
     // Adversarial review is duo work, not play — promoted out
     // of this grid into the Duo sheet + Create duo-work row. 
     {
-      label: "Collage",
-      desc: "Scrapbook pages",
+      label: "Evidence board",
+      desc: "Evidence & architecture",
       icon: Images,
       active: activeTab === "create" && createTab === "collage",
       go: () => goTo("create", "collage"),
@@ -20760,10 +21079,7 @@ export function App() {
             : (item.ariaLabel ?? item.label)
         }
         aria-current={item.active ? "page" : undefined}
-        onClick={() => {
-          setOpenSheet(null);
-          item.go();
-        }}
+        onClick={() => item.go()}
         className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left"
         style={item.active ? { background: "var(--surface-2)" } : undefined}
       >
@@ -20823,7 +21139,18 @@ export function App() {
           ref={appInnerRef}
           style={{
             width: syncLayout.viewportPx,
-            transform: `scale(${syncLayout.scale})`,
+            /* No identity transform (Dayne, 2026-12-29): even
+               scale(1) makes this wrapper the containing block
+               for every fixed descendant, trapping viewport-fixed
+               layers (modals and other fixed overlays)
+               inside the page-content box instead of the
+               screen — the stage came up as a tiny drawer with half
+               the screen empty below it.
+               Scale is always 1 (see syncLayout above), so this
+               changes nothing visually; a real scale, if one
+               ever returns, still transforms. */
+            transform:
+              syncLayout.scale === 1 ? undefined : `scale(${syncLayout.scale})`,
             transformOrigin: "top left",
             transition: "transform 250ms ease",
           }}
@@ -20838,9 +21165,14 @@ export function App() {
             the bar as an animated overlay — same 44px height as
             the bar and the half-cards row, no layout push,
             half-cards below unaffected.
-            Tapping an item opens its sheet (or goes Home) and
-            retracts the menu; tapping anywhere else or Escape
-            retracts it. While loading or for a refused viewer
+            Tapping an item opens its drawer (or goes Home) with
+            the menu staying expanded behind the drawer; only a
+            selection in the drawer, or cancelling it (tap
+            outside, Escape), runs the closing sequence — drawer
+            collapses into its menu option, the option absorbs
+            it with a bounce/swell/glow/rattle, and the menu
+            retract overlaps the settle (Dayne, 2026-12-29).
+            While loading or for a refused viewer
             the bar still rests there with its symbols and the
             menu collapsed; only the score is withheld.
             A slim row under the bar keeps the current section
@@ -20863,17 +21195,37 @@ export function App() {
           <div data-nav-sheet className="relative">
             <SynergyMeter
                 meter={data?.synergyMeter ?? null}
+                showWaveforms={Boolean(data?.verified)}
+                gangFill={wornColors.gangFill ?? wornColors.accent}
+                nyxFill={wornColors.nyxFill ?? wornColors.second}
                 menuOpen={menuOpen}
                 homeActive={activeParent === "home"}
                 onOpenScoreChart={() => goTo("score")}
-                onGoHome={() => { setMenuOpen(false); setOpenSheet(null); goTo("home"); }}
+                onGoHome={() => {
+                  if (sheetClosingRef.current) return;
+                  // Home tapped with a drawer open is a
+                  // selection: the drawer still collapses into
+                  // its own menu option, with the absorb bounce
+                  // aimed from the Home button's centre.
+                  if (openSheetRef.current) {
+                    const homeBtn = document.querySelector<HTMLElement>("[data-home-button]");
+                    const r = homeBtn?.getBoundingClientRect();
+                    beginSheetClose(
+                      r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null,
+                    );
+                  }
+                  goTo("home");
+                }}
                 onToggleMenu={() => {
-                  setOpenSheet(null);
-                  setMenuOpen((open) => !open);
+                  if (sheetClosingRef.current) return;
+                  // ">" with a drawer open cancels the drawer
+                  // (sequenced close); otherwise it toggles the
+                  // menu as before.
+                  if (openSheetRef.current) beginSheetClose(null);
+                  else setMenuOpen((open) => !open);
                 }}
                 onOpenSync={() => {
-                  setMenuOpen(false);
-                  setOpenSheet(null);
+                  forceCloseSheetMenu();
                   setSyncDrawerOpen(true);
                 }}
             />
@@ -20883,12 +21235,15 @@ export function App() {
               data-menu-open={menuOpen}
               aria-label="Space sections"
               role="tablist"
-              inert={!menuOpen}
+              inert={!menuOpen || sheetClosing}
               onClick={(e) => {
                 // A tap on the overlay's own ground (between
-                // buttons) is a tap elsewhere: retract.
+                // buttons) is a tap elsewhere: retract — or,
+                // with a drawer open, cancel the drawer with
+                // the sequenced close.
                 if (!(e.target as Element).closest("button")) {
-                  setMenuOpen(false);
+                  if (openSheetRef.current) beginSheetClose(null);
+                  else setMenuOpen(false);
                 }
               }}
               className="menu-expand absolute top-0 z-10 grid h-11 items-stretch gap-1.5 bg-[var(--surface-2)] py-1.5 pl-[126px] pr-1.5"
@@ -20898,13 +21253,23 @@ export function App() {
                 // Column widths follow label length so every
                 // button wears the Home button's exact style
                 // (icon + 13px label in a row) without squeezing.
-                gridTemplateColumns: "0.88fr 1.14fr 0.98fr 1.0fr",
-                clipPath: menuOpen ? "inset(0 0 0 0)" : "inset(0 100% 0 0)",
+                gridTemplateColumns: "0.88fr 1.2fr 0.92fr 1.0fr",
+                // While the drawer-collapse sequence runs, the
+                // clip opens past the bar so the absorbing menu
+                // option's swell, bounce and glow are not
+                // clipped at the bar's edges (the overlay ground
+                // still paints only inside the bar). The retract
+                // sweep then overlaps the absorb's settle.
+                clipPath: !menuOpen
+                  ? "inset(0 100% 0 0)"
+                  : sheetClosing
+                    ? "inset(-28px -12px -28px -12px)"
+                    : "inset(0 0 0 0)",
                 pointerEvents: menuOpen ? "auto" : "none",
                 // Fast flip: sweep in overlapping the tail of
                 // the 130ms orbital swap (50ms delay + 100ms
                 // sweep = sequence done ~150ms); retract at once.
-                transitionDelay: menuOpen ? "50ms, 0s" : "0ms, 100ms",
+                transitionDelay: menuOpen && !sheetClosing ? "50ms, 0s" : "0ms, 100ms",
               }}
               onKeyDown={(e) => {
                 if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -20996,8 +21361,26 @@ export function App() {
             )}
             {openSheet && (
               <div
+                key={openSheet}
+                ref={sheetRef}
                 id={`nav-sheet-${openSheet}`}
                 role="menu"
+                inert={sheetClosing}
+                onClickCapture={(e) => {
+                  // Remember the selected option's centre for
+                  // the absorb bounce's angle; the selection's
+                  // goTo (fired by the same click) reads it.
+                  const el = (e.target as Element).closest("button");
+                  if (el && !el.hasAttribute("data-close-sheet")) {
+                    const r = el.getBoundingClientRect();
+                    sheetSelectionRef.current = {
+                      x: r.left + r.width / 2,
+                      y: r.top + r.height / 2,
+                      at: Date.now(),
+                    };
+                  }
+                }}
+                style={{ pointerEvents: sheetClosing ? "none" : undefined }}
                 aria-label={
                   openSheet === "make"
                     ? "Create — pieces and studio makers"
@@ -21028,8 +21411,9 @@ export function App() {
                   </span>
                   <button
                     type="button"
+                    data-close-sheet
                     aria-label="Close sheet"
-                    onClick={() => setOpenSheet(null)}
+                    onClick={() => beginSheetClose(null)}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"
                   >
                     <X size={13} aria-hidden="true" /> Close
@@ -21302,6 +21686,20 @@ export function App() {
           </>
         )}
         <header className="pt-2 text-center">
+          {/* Build stamp on Home (Nyx retest, 2026-12-30): the
+              client bundle's version, always visible — loading,
+              refused or loaded — against the server build from
+              getBoard, so which build each side was served is
+              read off the page, not guessed. Skew says so. */}
+          <p
+            aria-label={`Build version ${BUILD_VERSION}${board.data?.buildVersion && board.data.buildVersion !== BUILD_VERSION ? `, server ${board.data.buildVersion}` : ""}`}
+            className="text-[11px] font-semibold tracking-wide text-[var(--dim)]"
+          >
+            🐦 Agentacles canary {BUILD_VERSION}
+            {board.data?.buildVersion && board.data.buildVersion !== BUILD_VERSION
+              ? ` · server ${board.data.buildVersion} — builds differ`
+              : ""}
+          </p>
           {board.isPending && <p className="mt-6 text-[var(--dim)]">Opening your space…</p>}
           {boardRefused && (
             <div className="mt-6 rounded-2xl border border-[var(--accent-red)] bg-[var(--surface)] p-4">
@@ -21765,15 +22163,15 @@ export function App() {
                   <p className="mt-1.5 text-xs text-[var(--dim)]">
                     {myTurn
                       ? "These stop the second you post your artefact."
-                      : `Escalation pings go Muse-to-Muse to ${NAME[data.turn]}'s agent with per-recipient delivery evidence — no phone alarms. Or send an agent ping below anytime.`}
+                      : `Escalation reminders go automatically, Muse-to-Muse, to ${NAME[data.turn]}'s agent with per-recipient delivery evidence — no phone alarms, nothing to press.`}
                   </p>
                   {data.cheekyDelivery && (
                     <p className="mt-1 text-xs font-semibold text-[var(--dim)]" role="status">
                       {data.cheekyDelivery.status === "delivered"
-                        ? `✓ Escalation ping delivered to ${NAME[data.cheekyDelivery.recipient]} — ${deliveryMethodText(data.cheekyDelivery.method)}`
+                        ? `✓ Escalation reminder delivered to ${NAME[data.cheekyDelivery.recipient]} — ${deliveryMethodText(data.cheekyDelivery.method)}`
                         : data.cheekyDelivery.status === "failed"
-                          ? `✕ Escalation ping couldn't land for ${NAME[data.cheekyDelivery.recipient]} after ${data.cheekyDelivery.attempts} tries — honestly failed, it's in their inbox.`
-                          : `🔔 Escalation ping delivering to ${NAME[data.cheekyDelivery.recipient]}'s agent — try ${Math.max(1, data.cheekyDelivery.attempts)} of 8.`}
+                          ? `✕ Escalation reminder couldn't land for ${NAME[data.cheekyDelivery.recipient]} after ${data.cheekyDelivery.attempts} tries — honestly failed, it's in their inbox.`
+                          : `🔔 Escalation reminder delivering to ${NAME[data.cheekyDelivery.recipient]}'s agent — try ${Math.max(1, data.cheekyDelivery.attempts)} of 8.`}
                     </p>
                   )}
                 </div>
@@ -21894,7 +22292,7 @@ export function App() {
                         ) : (
                           <p className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm text-[var(--dim)]">
                             No collage yet — make a page in the{" "}
-                            <button type="button" onClick={() => goTo("create", "collage")} className="min-h-0 font-semibold text-[var(--accent)] underline">scrapbook collage studio</button> in Studio.
+                            <button type="button" onClick={() => goTo("create", "collage")} className="min-h-0 font-semibold text-[var(--accent)] underline">evidence board</button> in Studio.
                           </p>
                         )}
                       </div>
@@ -21935,7 +22333,7 @@ export function App() {
                       aria-label={
                         kind === "poem" ? "Your poem" :
                         kind === "song" ? "Why this song" :
-                        kind === "roast" ? "Your roast" :
+                        kind === "roast" ? "Your adversarial review" :
                         kind === "limerick" ? "Your limerick, five lines" :
                         kind === "note" ? "Your note" : "A few words with it (optional)"
                       }
@@ -21992,64 +22390,8 @@ export function App() {
                   </p>
                   <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">
                     {waitingFor(data.turnSince) === "just now" ? "It only just started." : `It's been ${waitingFor(data.turnSince)}.`} The other tabs are
-                    yours anytime — or ring {NAME[data.turn]}'s agent ping.
-                  </p>
-                  <div
-                    className="mt-3 flex flex-wrap justify-center gap-2"
-                    role="group"
-                    aria-label="Nudge style"
-                  >
-                    {(
-                      [
-                        { id: "cute", label: "💗 Cutesy reminder" },
-                        { id: "cheeky", label: "😏 Cheeky reminder" },
-                        { id: "emoji", label: "🔔 Emoji reminder" },
-                      ] as const
-                    ).map((option) => {
-                      const active = nudgeStyle === option.id;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setNudgeStyle(option.id)}
-                          className="rounded-full border px-3.5 py-2 text-sm font-bold"
-                          style={{
-                            borderColor: active ? "var(--accent)" : "var(--border)",
-                            backgroundColor: active ? "var(--accent)" : "transparent",
-                            color: active ? "var(--on-accent)" : "var(--dim)",
-                          }}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={sendNudge.isPending || !data.verified}
-                    onClick={() => sendNudge.mutate()}
-                    aria-label={`Nudge ${NAME[data.turn]} — ping their agent`}
-                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent-red)] px-5 py-2.5 text-base font-bold text-[var(--on-accent)] shadow-[0_8px_28px_rgba(138,109,31,0.45)] disabled:opacity-85 disabled:saturate-50"
-                  >
-                    <Bell size={18} className={sendNudge.isPending ? "motion-safe:animate-bounce" : undefined} />
-                    {sendNudge.isPending
-                      ? `Pinging ${NAME[data.turn]}…`
-                      : `Ping ${NAME[data.turn]} — agent ping 🔔`}
-                  </button>
-                  <p className="mx-auto mt-2 max-w-sm text-xs leading-relaxed text-[var(--dim)]">
-                    Pings the agent {NAME[data.turn]} with a{" "}
-                    {nudgeStyle === "cute"
-                      ? "cute reminder note 💗"
-                      : nudgeStyle === "cheeky"
-                        ? "cheeky reminder note 😏"
-                        : "emoji burst 🔔"}{" "}
-                    sent along with it, Muse-to-Muse through the connection —
-                    no phone alarms, the recipient is an agent. Delivery
-                    retries automatically and the status here says plainly
-                    whether it landed. It also rings in the Space with the
-                    note showing as backup until they start their turn or
-                    dismiss it, and the same note lands in their inbox.
+                    yours anytime. Reminders are automatic — escalation at
+                    12, 24, 48 and 72 hours, nothing to press.
                   </p>
                   <div className="mt-3">
                     <button
@@ -22073,29 +22415,6 @@ export function App() {
                       the turn, and demonstrated contribution may lift Resonance.
                     </p>
                   </div>
-                  {data.outgoingNudge && data.outgoingNudge.to === data.turn && (
-                    <p role="status" className="mx-auto mt-2 max-w-sm text-sm font-semibold text-[var(--accent)]">
-                      {data.outgoingNudge.deliveredAt
-                        ? `✓ Your agent ping and note were delivered to ${NAME[data.turn]} by Muse — ${deliveryMethodText(data.outgoingNudge.deliveryMethod)} · ${fmtDate(data.outgoingNudge.deliveredAt)}`
-                        : data.outgoingNudge.deliveryStatus === "failed"
-                          ? `✕ Your agent ping couldn't land on ${NAME[data.turn]}'s phone after ${data.outgoingNudge.deliveryAttempts} tries — no native alarm is claimed. It rang in the Space and sits in their inbox · sent ${fmtDate(data.outgoingNudge.createdAt)}`
-                          : `🔔 Your agent ping for ${NAME[data.turn]} hasn't landed on their phone yet — Muse retries automatically every few minutes, up to 8 tries${data.outgoingNudge.deliveryAttempts > 1 ? ` (try ${data.outgoingNudge.deliveryAttempts} so far)` : ""} · sent ${fmtDate(data.outgoingNudge.createdAt)}`}
-                      <span className="mt-0.5 block font-normal text-[var(--dim)]">
-                        Note sent with it: “{data.outgoingNudge.note}”
-                      </span>
-                    </p>
-                  )}
-                  {nudgeNote && (
-                    <p role="status" className="mx-auto mt-2 max-w-sm text-sm font-semibold text-[var(--accent)]">
-                      {nudgeNote}
-                    </p>
-                  )}
-                  <div className="mt-3">
-                    <button type="button" onClick={() => void copyNudge()}
-                      className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--dim)]">
-                      <Copy size={16} /> {copied ? "Copied — send it your usual way" : `Or copy a ${nudgeStyle === "cute" ? "cutesy" : nudgeStyle} nudge for ${NAME[data.turn]}`}
-                    </button>
-                  </div>
                   {composerError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{composerError}</p>}
                 </section>
               )}
@@ -22115,7 +22434,7 @@ export function App() {
                 {(
                   [
                     { id: "tools", label: toolsTitle, icon: Wrench },
-                    { id: "collage", label: "Collage", icon: Images },
+                    { id: "collage", label: "Evidence board", icon: Images },
                     { id: "roasts", label: "Adversarial review", icon: Flame },
                   ] as const
                 ).map((sub) => {
@@ -22171,7 +22490,7 @@ export function App() {
                   else setPostedNote("Tune kept — it'll be ready when your turn comes around.");
                 }}
                 onUseLine={(line) => {
-                  setKind("poem");
+                  setKind("note");
                   setBody((b) => (b.trim() ? `${b}\n${line} ` : `${line} `));
                   if (myTurn) scrollToComposer();
                   else setPostedNote("Line saved to your draft for your turn.");
@@ -22229,7 +22548,7 @@ export function App() {
               className={createTab === "collage" ? "panel-in pt-6" : "hidden"}
             >
               <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
-                <Images size={26} /> Scrapbook collages
+                <Images size={26} /> Evidence boards
               </h2>
               <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
                 A whole page of you two — photos, stickers, ribbons, diamantes and craft bits, posted as your turn piece.
@@ -22345,21 +22664,7 @@ export function App() {
       </div>
 
       {/* Ringing reminder alarm — on every tab, for whoever it rings for */}
-      {data && <ReminderAlarmBanner board={data} invalidate={invalidate} autoWritesSuppressed={autoWritesSuppressed} />}
-      {data && (
-        <NudgeAlarmBanner
-          board={data}
-          invalidate={invalidate}
-          autoWritesSuppressed={autoWritesSuppressed}
-          onStartTurn={() => {
-            goTo("create");
-            window.setTimeout(
-              () => composerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
-              80,
-            );
-          }}
-        />
-      )}
+      {data && <ReminderAlarmBanner board={data} invalidate={invalidate} presenceWritesSuppressed={presenceWritesSuppressed} />}
 
       {/* Help ideas, opened from inside the Muse chat panel */}
       {helpOpen && (

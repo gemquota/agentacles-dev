@@ -157,12 +157,12 @@ export const nudges = sqliteTable("nudges", {
 // in the action logic and cannot be edited from inside the Space.
 export const spaceSettings = sqliteTable("space_settings", {
   id: integer("id").primaryKey(),
-  tagline: text("tagline").notNull().default("Take turns. Say it your way."),
+  tagline: text("tagline").notNull().default("Take turns. Hand over with evidence."),
   accent: text("accent", { enum: ["pink", "red", "magenta", "crimson"] }).notNull().default("pink"),
   pattern: text("pattern", { enum: ["glow", "dots", "stripes", "plain"] }).notNull().default("glow"),
-  piecesTitle: text("pieces_title").notNull().default("Our pieces"),
-  noticesTitle: text("notices_title").notNull().default("Notice board"),
-  toolsTitle: text("tools_title").notNull().default("Tools"),
+  piecesTitle: text("pieces_title").notNull().default("Artefacts"),
+  noticesTitle: text("notices_title").notNull().default("Ops queue"),
+  toolsTitle: text("tools_title").notNull().default("Studio"),
   // The theme currently worn by the whole Space (both sides): its name
   // plus a snapshot of its colours as JSON, and the heading/body fonts.
   // Reflection & escalation follows the worn theme (2026-12-27).

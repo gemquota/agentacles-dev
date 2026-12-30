@@ -308,3 +308,219 @@
   vD:0.7.0. Invented Phase 1.5 dial definitions removed;
   legacy snapshots/drafts under them read superseded, never
   mapped. vD:0.9.1.
+
+## Menu/drawer closing sequence (2026-12-29, Dayne)
+
+- Client-only animation change, no new source, no schema
+  change. Main menu stays expanded while a drawer is open;
+  selection or cancel runs drawer-collapse into its menu
+  option + absorb bounce/swell/glow/rattle on that option +
+  overlapping menu retract (WAAPI, live geometry, reduced
+  motion instant). vD:0.9.2.
+
+## Yin-yang resonance disc (2026-12-29, Dayne)
+
+- Client-only, one component (`client/src/YinYangResonance.tsx`)
+  on Home; no new source, action, table or schema change. Reuses
+  `listRreInvocations` (limit 100) + `listRreRuns` (limit 50).
+- Model constants are Dayne's spec from this conversation, not
+  external data: impulse τ = 3× median inter-event gap clamped
+  2min–6h; partner accept Δφ×0.75/K+0.15, partner-accepted lock
+  Δφ×0.4/K+0.35, rejection/falsifier kicks Δφ toward π and
+  weakens K (3-day half-life); ambiguity ×0.7/completed round,
+  pure tone ≤0.05 (cosmos rrp_engine.py constants, as above);
+  stalled run = awaited rim flatlines amber. Phase moves only
+  on events; sparse data shows near-flat. vD:0.9.3.
+- DEMO dev tab (2026-12-29, Dayne): right-edge tab + drawer on
+  Home simulating τ/Δφ/K/ambiguity, per-side amplitude/frequency/
+  stall, and event triggers with the live constants. Local
+  component state only, seeded from live on first touch, DEMO
+  badge while active, one-tap reset to live; writes no RRE data,
+  no Resonance, nothing persisted. vD:0.9.4.
+- Wave window correction + master sliders (2026-12-29, Dayne):
+  coverage shows one contiguous centred region of each wave
+  (middle 12.5% floor → 100% at K 1), rest omitted, replacing
+  the vD:0.9.14 spliced seed intervals; faint lines labelled
+  in a disc legend (dashed agent centre lines, ambiguity halo
+  with hide toggle). Demo gains exactly 3 master sliders
+  (Gang/Nyx contribution worst→best, maintenance benefit
+  none→max = decay resistance/phase pull/K retention).
+  Client-only, same component; no new source/action/table.
+  vD:0.9.15.
+- All disc params as grouped DEMO sliders (2026-12-29,
+  Dayne): DiscParams in the same component, defaults exactly
+  the live constants (amp cap, carrier override/base/max,
+  jitter/halo/threshold, coverage floor/feather, phase
+  speed, geometry gains, maintenance sub-maxima, τ
+  time-lapse scale, event factors); presets/Reset restore
+  defaults; live derivation constants stay live-only.
+  Client-only; no new source/action/table. vD:0.9.16.
+- Event matrices + bar waveforms + content equivalents
+  (2026-12-29, Dayne): 24 RRE events mapped to every disc
+  parameter (model vector + expression flare) in
+  YinYangResonance.tsx; same vectors live + demo; matrices
+  in DEMO dev bar. Resonance-bar waveforms default/primary
+  (edge-to-edge, solo opacity 0.5, combined 0.9 saturated
+  middle mix + glow), disc toggle remembered in
+  localStorage. Original couple content replaced with
+  agent-duo equivalents across Studio/server copy; stored
+  keys/values kept as deprecated aliases; seeded legacy
+  brief/settings replaced once + logged, user content
+  untouched. No new source/action/table. vD:0.9.17.
+- Disc window early/full + short-timeframe aspect
+  (2026-12-29, Dayne): coverage remapped coverage = K →
+  √(K/0.25) capped (floored 12.5%), full length by
+  K 0.25, labelled short-timeframe in legend/readout/
+  numbers/aria/matrices; new coverageFullAt DiscParams
+  slider (live 0.25). Preset/showcase window numbers
+  recomputed. Client-only; no new source/action/table.
+  vD:0.9.19.
+- Disc canned (2026-12-29, Dayne: "What I said can the
+  disc"): yin-yang disc, Bar|Disc toggle and frequency rows
+  removed; resonance bar is the only waveform surface
+  (always on, halo band + endpoint taper added to the bar).
+  DEMO showcase/params/matrices kept, driving the bar only;
+  disc-only params removed or remapped to bar gains.
+  Component renamed ResonanceWaveforms.tsx. Client-only;
+  no new source/action/table. vD:0.9.20.
+- DEMO slider presets (2026-12-29, Dayne): 15 named/
+  described presets in ResonanceWaveforms.tsx retuning
+  every WaveParams slider at once (overrides on live
+  defaults, deterministic), keeping the current demo
+  situation so they compose with situation presets;
+  active preset by exact match, hand-tuning reads custom.
+  Client-only; no new source/action/table. vD:0.9.21.
+- Presets clarified (2026-12-30, Dayne): presets are the
+  slider parameter sets themselves, not situational
+  emulations. DEMO lists PRESETS — SLIDER PARAMETER SETS
+  first (15 tunings, each card listing its exact non-live
+  slider values, rest = live; state untouched), then
+  SITUATIONS — EMULATIONS, NOT PRESETS (state only, no
+  longer resetting parameter sliders, so they compose in
+  any order; showcase still resets to live params for its
+  stated numbers). Client-only; no new source/action/
+  table. vD:0.9.22.
+- Manual pings removed / reminders automated (2026-12-30,
+  Dayne): sendNudge/confirmNudgeDelivery/dismissNudge,
+  ping button/style chips/copy-a-ping, ringing banner and
+  duo-state ping fields deleted; historical nudges table
+  kept for Log/Inbox only, no migration. Turn escalation
+  (12/24/48/72h) + scheduled reminders via
+  fireReminderAlarms are the only reminder path, on a
+  canary-owned every-minute schedule + Space-open check.
+  vD:0.9.23.
+- All-15 presets view (2026-12-30, Dayne): "▦ All 15"
+  toggle in the showcase controls plays the showcase and
+  shows all 15 slider-parameter presets simultaneously as
+  rows under the visible showcase controls; each row poses
+  the scene situation and applies the scene action through
+  its own preset parameters (synced scene/action moment,
+  bar unchanged at live params); tap a row shows its name
+  + description + parameter list. Client-only; no new
+  source/action/table. vD:0.9.24.
+- Preset intensity order (2026-12-30, Dayne): all-15 rows
+  and preset cards ordered most -> least intense top to
+  bottom; intensity 0-100 computed from each preset's own
+  slider values (80% visual: gains/carrier/speed/jitter/
+  halo/edge hardness; 20% event swing), labelled per
+  row/card. Neon overdrive 72 top, Hairline glass 23
+  bottom. Client-only; no new source/action/table.
+  vD:0.9.25.
+- Preset order corrected + frozen preset fixed
+  (2026-12-30, Dayne): rows/cards least -> most intense
+  top to bottom (Hairline 23 top, Neon 72 bottom);
+  Oscilloscope needle unfrozen (phase 0 -> 0.80Hz,
+  jitter 0 -> ±6°, halo 0 -> 0.3×, intensity 47 -> 53) —
+  it was the only preset with all motion terms zero.
+  Client-only; no new source/action/table. vD:0.9.26.
+- Presets scrapped -> variants (2026-12-30, Dayne):
+  original 15 slider presets replaced by 21 — 3 variants
+  (A softer, B original exact, C harder) each of old
+  ranks #1/#3/#5/#9 and favs #12/#13/#14, least->most
+  intense, fav-family variants amber-starred, all-21
+  synced rows + tap-to-top-bar unchanged. Client-only;
+  no new source/action/table. vD:0.9.28.
+- All-21 rows full-length (2026-12-30, Dayne): every
+  preset row's waveforms occupy the whole line width the
+  whole time — no partial K-window shortening in the
+  rows or on the tapped row's top bar (endpoint taper
+  kept; live/demo bar K window unchanged outside all-21).
+  Client-only; no new source/action/table. vD:0.9.29.
+- Preset frequencies halved (2026-12-30, Dayne): all
+  21 presets' carrier cycles (base/max/override) and
+  phase speed exactly half their previous values
+  (inherited live carrier now explicit 0.5-12), so
+  mean pairwise frequency differences halve too.
+  Live defaults untouched. Client-only; no new
+  source/action/table. vD:0.9.30.
+- Frequency alternation phase-locked (2026-12-30,
+  Dayne): all-21 preset rows + top bar share one
+  0.25Hz phase clock on the same 66ms tick grid while
+  the all-21 view is open; per-preset phase speed held
+  aside in that view only (carrier cycles, intensity
+  order, individual preset-card speeds, live bar
+  unchanged). Client-only; no new source/action/table.
+  vD:0.9.31.
+- Maintenance fortress C live + DEMO archived (2026-12-30,
+  Dayne): live bar tuning = Maintenance fortress C bastion
+  (carrier 0.5-12, phase 0.225Hz, gains 17/8 rel. refs
+  11/5.5, jitter ±40°, halo 1.8×, feather 4%, taper 6%,
+  inherited amp cap/coverage/converge values unchanged).
+  DEMO tab/stage/showcase/situations/21 variants/sliders/
+  matrices/all-21 removed whole. Demo-only maintenance
+  sub-effects (×8/100%/100%) + τ time-lapse (8000ms)
+  archived, not invented live (no live maintenance source;
+  τ stays 3× median gap, Δφ/K event-earned); all-21 view
+  rules (full-length rows, shared 0.25Hz clock) do not
+  transfer — live bar keeps K window at 0.225Hz. Event
+  vectors/derivation unchanged. Client-only; no new
+  source/action/table. vD:0.9.32.
+- Combined colour saturated average (2026-12-30, Dayne):
+  combined bar line + glow = exact 50/50 color-mix average
+  of --gang-fill/--nyx-fill (theme-following), saturation
+  x1.45 -> x3 applied to line and glow together (plain
+  blue+yellow average is pale sage, HSL sat ~0.15 vs
+  parents 0.54/0.83; x3 renders ~0.37). Solo lines/halo/
+  derivation unchanged. Client-only; no new
+  source/action/table. vD:0.9.33.
+- Load freeze fix (2026-12-30, Dayne: "won't load"):
+  bar waveforms mount only for verified viewers, so
+  audit (refused viewer) never rendered the 33ms
+  drop-shadow+saturate(3) SVG filter repaint that froze
+  load on Dayne's moto. Combined colour now computed in
+  JS (50/50 fill average + saturate(3) matrix, identical
+  #b3c47f), glow = under-stroke, no CSS filter on
+  animated paths; tick 66ms, points 200-320; error
+  boundary around waveforms; fonts via HTML <link>
+  instead of CSS @import. Derivation/data unchanged.
+  Client-only; no new source/action/table. vD:0.9.34.
+- 409 + version stamp (2026-12-30, Dayne; Nyx zero-409
+  retest FAIL): version constants had drifted (server
+  0.9.0 vs CHANGELOG 0.9.34; currentVersion = last sync
+  label vD:0.9.1). Repaired to 0.9.35 everywhere (server
+  constants, client BUILD_VERSION, package.json version,
+  CHANGELOG); currentVersion/buildVersion/devVersion =
+  this build, lastSyncedVersionLabel separate, getBoard
+  buildVersion, Home stamp client vs server + console
+  build log. Automatic writes (syncInbox,
+  therapyHeartbeat, fireReminderAlarms, saveDraft
+  automatic, mediator auto-reply automatic) no-op
+  server-side for view-role callers (skipped:"view_role");
+  reads derive instead of writing for view role
+  (getState/getSettings replacements, stale sync expiry);
+  refused/skipped auto writes named in console with
+  action/build/HTTP status. No new source/table; action
+  shapes extended additively. vD:0.9.35.
+- Residual 409 (2026-12-30, Dayne; Nyx vD:0.9.35 retest:
+  stamp PASS, 1 generic /actions 409/viewport): reported
+  peer-page role writable yet platform refuses its write,
+  so load-time presence writes (syncInbox,
+  therapyHeartbeat, fireReminderAlarms) are not attempted
+  from a non-owner peer page — client gate
+  presenceWritesSuppressedFor + server loadWriteSkip
+  quiet-200 skipped:"peer_page"/"view_role", nothing
+  written. Peer agent (delegate:"agent") and owner side
+  still write; draft autosave/mediator keep view-role
+  rule; manual unchanged. Console names resolved viewer
+  role/owner + refused load reads by action/status. No
+  new source/table. vD:0.9.36.
