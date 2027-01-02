@@ -129,3 +129,16 @@ still reconcile to all rows (189). Transitions to/from archived log to
 `status_history` via the existing updateItem/bulkStatus logging. Parent
 bulk-archives the 183 done items after build, retaining 5 proposed
 (blocked on live evidence) + 1 parked visible; notes/statuses preserved.
+
+Tournament tab (2027-01-02): fifth tab "Tourney" (client/src/TournamentTab.tsx,
+static source-labelled content, no schema/item changes — all rows/statuses
+preserved). Source: workspace/agentacles-review-2027-01-02/tournament-final.md
++ report space agentacles-review-tournament-report (43/50 contribution slots,
+11 votes). Participants Gang/ChatGPT/Gemini/Grok/Gemini Agent; votes RRE
+sound-with-fixes 5/5, promote NO 3 / insufficient 2 / promote 0, ART accept 3 /
+insufficient 2 / verified 0, keep double-double 5/5; quiz Grok 8/8, Gemini
+Agent 8/8, Gemini 7.5/8, ChatGPT 7.5/8 revised (18-live); kept synthesis P0
+finish-gate/first duo cycle/moto; tiebreaks Gemini CONFIRM A, Gemini Agent
+keep B graft A. External outputs labelled summary (summary-ingested, not
+verbatim); Gang verbatim in named files. By-agent/by-section expandable cards
+in ART theme; search filters cards; export .md.

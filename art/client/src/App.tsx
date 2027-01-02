@@ -6,6 +6,7 @@ import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import { PlanTab, planMd } from "./PlanTab";
 import { AnalyzeTab } from "./AnalyzeTab";
+import { TournamentTab, tournamentMd } from "./TournamentTab";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -33,7 +34,7 @@ export function App() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["items"], queryFn: () => api.listItems({}) });
   const qReviews = useQuery({ queryKey: ["reviews"], queryFn: () => api.listReviews({}) });
-  const [tab, setTab] = useState<"reviews" | "tracker" | "plan" | "analyze">("reviews");
+  const [tab, setTab] = useState<"reviews" | "tracker" | "plan" | "analyze" | "tournament">("reviews");
   const [helpOpen, setHelpOpen] = useState(false);
   const [countOpen, setCountOpen] = useState(false);
   const [popout, setPopout] = useState<null | "type" | "status" | "page" | "search" | "export">(null);
@@ -41,6 +42,7 @@ export function App() {
   const qPlan = useQuery({ queryKey: ["plan"], queryFn: () => api.listPlan({}), enabled: countOpen || (popout === "export" && tab === "plan") });
   const [reviewSearch, setReviewSearch] = useState("");
   const [analyzeSearch, setAnalyzeSearch] = useState("");
+  const [tournamentSearch, setTournamentSearch] = useState("");
   const [openReviews, setOpenReviews] = useState<Set<string>>(new Set());
   const [openFindings, setOpenFindings] = useState<Set<string>>(new Set());
   const invalidate = () => qc.invalidateQueries({ queryKey: ["items"] });
@@ -195,9 +197,9 @@ export function App() {
           </div>
 
           <nav aria-label="Sections" role="tablist"
-            className="relative z-30 mt-1.5 grid grid-cols-4 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
-            {([["reviews", "Input"], ["tracker", "Items"], ["plan", "Plan"], ["analyze", "Data"]] as const).map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} aria-label={`${label} tab`}
+            className="relative z-30 mt-1.5 grid grid-cols-5 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+            {([["reviews", "Input"], ["tracker", "Items"], ["plan", "Plan"], ["analyze", "Data"], ["tournament", "Tourney"]] as const).map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} aria-label={`${key === "tournament" ? "Tournament" : label} tab`}
                 onClick={() => setTab(key)}
                 className={`mono min-w-0 whitespace-nowrap rounded-lg border px-1 py-2 text-[14px] tracking-tight transition-colors ${tab === key ? "border-[var(--tab-active-border)] bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)] shadow-sm" : "border-transparent text-[var(--dim)] hover:text-[var(--text)]"}`}>
                 {label}
@@ -239,7 +241,7 @@ export function App() {
             ) : (
               <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs text-[var(--dim)]">
                 <span className="mono truncate">
-                  {tab === "reviews" ? `${reviews.length} reviews · latest ${latestReview ? latestReview.title.split(" — ")[0] : ""} ${latestReview?.date ?? ""}` : tab === "plan" ? `8 updates · ${statusSel.size ? `${statusSel.size} status filter` : "all statuses"}` : `${items.length} items · live`}
+                  {tab === "reviews" ? `${reviews.length} reviews · latest ${latestReview ? latestReview.title.split(" — ")[0] : ""} ${latestReview?.date ?? ""}` : tab === "plan" ? `8 updates · ${statusSel.size ? `${statusSel.size} status filter` : "all statuses"}` : tab === "tournament" ? "2027-01-02 · 43/50 slots · 11 votes" : `${items.length} items · live`}
                 </span>
               </div>
             )}
@@ -247,7 +249,7 @@ export function App() {
               onClick={() => setPopout(popout === "search" ? null : "search")}
               className={`relative flex w-11 shrink-0 items-center justify-center rounded-lg border text-lg ${popout === "search" ? "border-[var(--tab-active-border)] bg-[var(--tab-active-bg)] font-bold text-[var(--tab-active-text)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
               <span aria-hidden>⌕</span>
-              {(tab === "tracker" ? search : tab === "plan" ? planSearch : tab === "analyze" ? analyzeSearch : reviewSearch) && (
+              {(tab === "tracker" ? search : tab === "plan" ? planSearch : tab === "analyze" ? analyzeSearch : tab === "tournament" ? tournamentSearch : reviewSearch) && (
                 <span aria-hidden className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[var(--cut)]" />
               )}
             </button>
@@ -322,15 +324,16 @@ export function App() {
                 {popout === "search" && (
                   <div className="flex gap-2">
                     <input autoFocus
-                      aria-label={tab === "reviews" ? "Search reviews" : tab === "plan" ? "Search plan items" : tab === "analyze" ? "Search node map" : "Search items"}
-                      placeholder={tab === "reviews" ? `Search all ${reviews.length} reviews…` : tab === "plan" ? "Search code, item, category, why…" : tab === "analyze" ? "Highlight nodes: code, component, verdict…" : "Search component, why, code…"}
-                      value={tab === "reviews" ? reviewSearch : tab === "plan" ? planSearch : tab === "analyze" ? analyzeSearch : search}
+                      aria-label={tab === "reviews" ? "Search reviews" : tab === "plan" ? "Search plan items" : tab === "analyze" ? "Search node map" : tab === "tournament" ? "Search tournament" : "Search items"}
+                      placeholder={tab === "reviews" ? `Search all ${reviews.length} reviews…` : tab === "plan" ? "Search code, item, category, why…" : tab === "analyze" ? "Highlight nodes: code, component, verdict…" : tab === "tournament" ? "Search participant, section, vote…" : "Search component, why, code…"}
+                      value={tab === "reviews" ? reviewSearch : tab === "plan" ? planSearch : tab === "analyze" ? analyzeSearch : tab === "tournament" ? tournamentSearch : search}
                       onChange={(e) => (tab === "reviews" ? setReviewSearch(e.target.value)
                         : tab === "plan" ? setPlanSearch(e.target.value)
-                        : tab === "analyze" ? setAnalyzeSearch(e.target.value) : setSearch(e.target.value))}
+                        : tab === "analyze" ? setAnalyzeSearch(e.target.value)
+                        : tab === "tournament" ? setTournamentSearch(e.target.value) : setSearch(e.target.value))}
                       className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm" />
                     <button type="button" className={chip(false)} aria-label="Clear search"
-                      onClick={() => { setSearch(""); setPlanSearch(""); setReviewSearch(""); setAnalyzeSearch(""); }}>Clear</button>
+                      onClick={() => { setSearch(""); setPlanSearch(""); setReviewSearch(""); setAnalyzeSearch(""); setTournamentSearch(""); }}>Clear</button>
                     <button type="button" className={chip(true)} aria-label="Done searching"
                       onClick={() => setPopout(null)}>Done</button>
                   </div>
@@ -359,6 +362,9 @@ export function App() {
                           ].join("\n"), "text/markdown");
                           setPopout(null);
                         }}>Export summary .md</button>
+                    )}
+                    {tab === "tournament" && (
+                      <button type="button" className={chip(false)} onClick={() => { download("agentacles-tournament-2027-01-02.md", tournamentMd(), "text/markdown"); setPopout(null); }}>Export tournament .md</button>
                     )}
                     {tab === "plan" && (
                       <button type="button" className={chip(false)} disabled={!qPlan.data}
@@ -448,18 +454,19 @@ export function App() {
                 through a status lifecycle as decisions are made and work lands.
               </p>
 
-              <h3 className="mt-5 text-base font-bold">The four tabs</h3>
+              <h3 className="mt-5 text-base font-bold">The five tabs</h3>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li><strong>Input</strong> — full text of all {reviews.length} reviews, each with a header (approach, overall outcome, most significant findings, paraphrased all-findings list) before the untruncated text.</li>
                 <li><strong>Items</strong> — all {items.length} items grouped by page. Tap an item to expand why/benefit/notes; set status per item, or tap Select, tick checkboxes and use the selection bar that appears at the bottom.</li>
                 <li><strong>Plan</strong> — the same items grouped into 8 roughly even updates, each sized as one large inference pass, with atomic steps and ADS (Acceptance Definitions) per item.</li>
+                <li><strong>Tourney</strong> — the 2027-01-02 five-reviewer tournament (Gang, ChatGPT, Gemini, Grok, Gemini Agent): vote tally, RRE quiz, kept double-double synthesis, tiebreaks, and contributions by agent/section (43/50 slots). External outputs are summary-ingested and labelled summary, not verbatim; full report lives in the agentacles-review-tournament-report space.</li>
                 <li><strong>Data</strong> — node map of all items (group by update/page/verdict/status, tap hubs/nodes, zoom/pan), graphs and percentages for every tab, historical status tracking from an initial snapshot, and plan outcome records (success/failure/blocked/stalled) with follow-up benefits and issues.</li>
               </ul>
 
               <h3 className="mt-5 text-base font-bold">Count card &amp; filters</h3>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
                 <li>Tap the summary strip (top) for the detailed breakdown by type, status, page and plan update; ? opens this help.</li>
-                <li>Under the Input/Items/Plan/Data tabs is a context toolbar: on Items it holds Type, Stat (status) and Page filters plus Select; on other tabs a slim context label. Search ⌕ and export ⤓ sit at its right on every tab.</li>
+                <li>Under the Input/Items/Plan/Data/Tourney tabs is a context toolbar: on Items it holds Type, Stat (status) and Page filters plus Select; on other tabs a slim context label. Search ⌕ and export ⤓ sit at its right on every tab.</li>
                 <li>Type and status filters are multi-select — tick several; nothing ticked means “all”. Red badges show how many are active. Page is multi-select too.</li>
                 <li>Search and export open popouts for the current tab. Tap anywhere outside a popout (or press Escape) to close it.</li>
               </ul>
@@ -519,6 +526,7 @@ export function App() {
 
         {tab === "plan" && <PlanTab search={planSearch} statusSel={statusSel} setStatusSel={setStatusSel} />}
         {tab === "analyze" && <AnalyzeTab search={analyzeSearch} />}
+        {tab === "tournament" && <TournamentTab search={tournamentSearch} />}
 
         {tab === "reviews" && (
           <section aria-label="Full-text reviews" className="grid gap-2">
