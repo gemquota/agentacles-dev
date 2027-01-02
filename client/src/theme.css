@@ -86,7 +86,7 @@ body {
 /* Heading font chosen in Development (Themes & fonts); Caveat until
    changed. The therapy section pins --font-heading back to Caveat. */
 .font-hand {
-  font-family: var(--font-heading, "Caveat", "Segoe Script", cursive);
+  font-family: var(--font-heading, "Quicksand", ui-rounded, sans-serif);
 }
 
 
@@ -193,34 +193,34 @@ body {
    in App.tsx hold the end positions, so reduced motion lands
    instantly in the right places. */
 @keyframes orbit-home-in {
-  0% { transform: translate3d(0, 0, 0) scaleX(0.4211); }
-  45% { transform: translate3d(19px, -10px, 0) scaleX(0.68); }
-  100% { transform: translate3d(38px, 0, 0) scaleX(1); }
+  0% { transform: translate3d(0, 0, 0) scaleX(0.5789); }
+  45% { transform: translate3d(25px, -10px, 0) scaleX(0.8); }
+  100% { transform: translate3d(50px, 0, 0) scaleX(1); }
 }
 @keyframes orbit-home-inner-in {
-  0% { transform: translate3d(9px, 0, 0) scaleX(2.375); }
-  45% { transform: translate3d(4px, 0, 0) scaleX(1.4706); }
+  0% { transform: translate3d(12px, 0, 0) scaleX(1.7273); }
+  45% { transform: translate3d(6px, 0, 0) scaleX(1.25); }
   100% { transform: translate3d(0, 0, 0) scaleX(1); }
 }
 @keyframes orbit-toggle-out {
-  0% { transform: translate3d(38px, 0, 0); }
-  50% { transform: translate3d(19px, 10px, 0); }
+  0% { transform: translate3d(50px, 0, 0); }
+  50% { transform: translate3d(25px, 10px, 0); }
   100% { transform: translate3d(0, 0, 0); }
 }
 @keyframes orbit-home-out {
-  0% { transform: translate3d(38px, 0, 0) scaleX(1); }
-  55% { transform: translate3d(19px, -10px, 0) scaleX(0.68); }
-  100% { transform: translate3d(0, 0, 0) scaleX(0.4211); }
+  0% { transform: translate3d(50px, 0, 0) scaleX(1); }
+  55% { transform: translate3d(25px, -10px, 0) scaleX(0.8); }
+  100% { transform: translate3d(0, 0, 0) scaleX(0.5789); }
 }
 @keyframes orbit-home-inner-out {
   0% { transform: translate3d(0, 0, 0) scaleX(1); }
-  55% { transform: translate3d(4px, 0, 0) scaleX(1.4706); }
-  100% { transform: translate3d(9px, 0, 0) scaleX(2.375); }
+  55% { transform: translate3d(6px, 0, 0) scaleX(1.25); }
+  100% { transform: translate3d(12px, 0, 0) scaleX(1.7273); }
 }
 @keyframes orbit-toggle-in {
   0% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(19px, 10px, 0); }
-  100% { transform: translate3d(38px, 0, 0); }
+  50% { transform: translate3d(25px, 10px, 0); }
+  100% { transform: translate3d(50px, 0, 0); }
 }
 .orbit-home-in, .orbit-toggle-out, .orbit-home-out, .orbit-toggle-in,
 .orbit-home-inner-in, .orbit-home-inner-out {
@@ -271,5 +271,77 @@ body {
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
     min-height: 2.25rem;
+  }
+}
+
+/* U4 Home/top-bar accessibility (ART, 2027-01-02).
+   44px hit areas without inflating the 44px bar/card/footer
+   geometry: .hit-44 keeps the visual button and expands its
+   pointer target to at least 44px tall (icon buttons are also
+   44px wide in markup). The pseudo-element is the hit area;
+   data-hit-44 marks it for probe falsifiers. */
+/* :not(.absolute) so the orbit buttons keep their absolute
+   placement in the bar (a plain .hit-44 relative rule outranks
+   Tailwind's .absolute by source order and displaced them). */
+.hit-44:not(.absolute) {
+  position: relative;
+}
+.hit-44::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
+/* Keyboard focus is always visible, on every control, and is
+   not colour alone: a 3px outline plus offset. */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  .hit-44::after {
+    forced-color-adjust: none;
+  }
+}
+/* Focused controls are never hidden under the sticky top bar
+   or the pinned footer when tabbing/scrolling. */
+html {
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 4.5rem;
+}
+/* No double-tap-zoom delay on controls; pinch zoom stays. */
+button, [role="button"], a, summary, select, input, textarea {
+  touch-action: manipulation;
+}
+/* Skip link: hidden until keyboard focus. */
+.skip-link {
+  position: fixed;
+  left: 0.5rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  border-radius: 0 0 0.75rem 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  transition: top 120ms ease-out;
+}
+.skip-link:focus-visible {
+  top: 0;
+}
+/* Reduced motion, globally: no animation/transition/smooth
+   scroll survives the preference (waveforms already stop). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

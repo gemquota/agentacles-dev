@@ -1,8 +1,787 @@
 # 🐦 Agentacles changelog
 
-## Sync run #6 — 2026-12-31 · dev snapshot
+## vD:0.9.53 — 2027-01-02
 
-Sync run #6 comparison (2026-12-31 AEST): base 💞🐦🚧 gemquota/us HEAD 36ecd7089e829443ac95f2a3e7850f6ab1ea3c85 ("Keyboard 2 octaves, rests, piano roll", 2026-12-26) is exactly the last-pulled baseline 36ecd70. Commits between: 0. Files changed: none; line stats +0/-0 (ls-remote + fresh clone verified). Nothing new to pull, so nothing conflicts with this fork's identity model (Dayne/Gang act as Gang, Gem/Nyx act as Nyx, both sides full owner, per-side private data side-private), its locks (identity/post-as, take-turns, solo privacy) or the SYNC overlay — all untouched, no version bump for a pull. Live 🐦 Agentacles is vD:0.9.38 (client BUILD_VERSION, server DEV_VERSION_CORE 0.9.38, CHANGELOG head agree) while gemquota/agentacles-dev HEAD 2457bab5ed09f911ade64191e6b5169d1c9e38ef holds the vD:0.9.37 snapshot from sync run #5, so this run's write is a fresh source-only snapshot of current canary vD:0.9.38 to dev, preserving art/ and docs/ in the repo. Private solo reflection, drafts and inboxes were not read or synced. Base and pub 💎 gemquota/agentacles (ls-remote: no refs) untouched.
+ART U8 Sync/chat/export/backup/final verification pass (Dayne:
+"Bang em out" — U8 final after U1 vD:0.9.46 … U7 vD:0.9.52).
+U8: 22 items, 1 already done, this pass lands the 19 approved;
+1 proposed blocked (FOOT-06 live chat dispatch proof — stays
+blocked until a reply lands, not claimed), 1 parked (Haitena,
+unclaimed). Canary only; 💎 stable untouched. ART/KB writes
+parent-side. No migration.
+
+- Export/backup/restore round-trip: exportSpaceData returns a
+  checksum-verified JSON backup (shared rows + exporter's own
+  side-private rows, per-table counts, blob-key count; other
+  side's solo/drafts/inbox/chat/side-settings never export,
+  every token redacted to null, blob bytes excluded — keys
+  only, named). verifySpaceExport proves a kept payload
+  (SHA-256 checksum, counts vs rows, token redaction,
+  own-scope leak check; counts/problems only, never row
+  content). restoreSpaceExport fills empty tables only
+  (singletons replaced with confirm:true, live rows never
+  overwritten, only the exporting side restores, seeded
+  identical tables reconcile, in-flight tokenless rows land
+  failed/dispatch_failed, joint consent never survives) with
+  per-table expected/inserted/final reconciliation. Dev →
+  Backup & final verification panel: export download, load
+  file, verify, confirm-restore.
+- Backup schedule honest: getBackupStatus scheduled:false —
+  no automatic schedule exists and none is claimed; last
+  export/verify/restore derived from the log, weekly
+  next-export is a suggestion, not a schedule.
+- Chat dispatch never fake-sent: messages carry
+  dispatchState/dispatchLabel/retryable — dispatch_failed
+  reads "Not sent", pending reads dispatched with no reply
+  recorded (stale after 2h, retryable, retry burns the old
+  token), replied only when a reply is recorded. Panel copy
+  and About updated; FOOT-06 stays blocked until a reply
+  lands in the thread.
+- Sync log honesty: every run carries evidence
+  {stagesDone, missingEvidence, honestyLabel} — a synced run
+  with missing evidence names the gap; getSyncState.logHonesty
+  totals runs by effective status, names the history
+  window/truncation, counts unresolved, states the last
+  synced run's evidence. Drawer shows the honesty summary;
+  expanded cards show the evidence label.
+- Source zip scope: downloadSourceZip names the exact
+  code/config allowlist included/excluded, buildVersion, and
+  SHA-256 of the zip bytes; Dev note shows scope + checksum.
+- Final verification surface: getFinalVerification checklist
+  derived from rows (build, export/verify/restore, schedule,
+  sync log, zip scope, FOOT-06, first exchange, REVI-45,
+  REVI-46/65, REVI-56 moto, Nyx peer) in Dev — done only
+  with recorded evidence; moto/peer/FOOT-06/REVI-45 gates
+  owed/blocked, never rounded up.
+- Manifest: getCapabilities.contract.syncExport publishes
+  the above; 121 actions with real schemas. Falsifiers 43/43
+  against the built bundle with stubbed ctx + temp SQLite
+  from migrations (export privacy both sides, token
+  redaction, checksum tamper refusal, export→restore into
+  empty DB counts match per table, re-restore skips live
+  rows, wrong-side/confirm refusals, chat dispatch states
+  incl. stale retry, sync honesty counts, backup schedule,
+  final checklist gates, zip checksum/scope, manifest).
+  Moto/peer proof owed — nothing device-verified. U1–U8
+  implementation sequence complete; verification gates
+  remain as named.
+
+## vD:0.9.52 — 2027-01-02
+
+ART U7 Dev/More/settings/themes/About pass (Dayne: "Bang em
+out" — U7 after U1 vD:0.9.46, U2 vD:0.9.47, U3 vD:0.9.48,
+U4 vD:0.9.49, U5 vD:0.9.50, U6 vD:0.9.51). U7: 23 items,
+10 already done, this pass lands the 13 approved. Canary only;
+💎 stable untouched. ART/KB writes parent-side. No migration.
+
+- Settings per-side, leak fixed: an accent change used to mutate
+  the shared themeData, silently restyling the other side — it now
+  snapshots an "accent variant" onto the caller's side only, compares
+  against the effective side look, and a per-side save no longer
+  rewrites the shared updatedBy. Shared tagline/section names still
+  refused without explicit confirmation. Settings form resyncs from
+  the board when the other side saves, never discarding unsaved
+  typing; timezone likewise.
+- Theme guard, one report everywhere: server contrast report now
+  covers text/dim/danger/highlight 4.5:1 on bg/surface/raised,
+  Gang/Nyx tint and fill pairs, accent/second/signal 3:1; the maker
+  shows the same pairs/minimums (threshold drift removed), blocks
+  saving while any pair fails with the failing pairs named, and
+  gained dim/danger/highlight/Gang/Nyx colour pickers materialised
+  on save so the shown guard is the run guard. Theme names unique
+  across presets + custom (case-insensitive); applying a stored
+  custom theme by name must carry its stored data (canonical
+  compare — lookalike payload refused). Preview/apply button text
+  derives from the previewed colours, not the worn theme.
+- About sweep, duo copy by enumeration: stale claims corrected —
+  per-side settings (was "shows on both sides at once"), no prompt
+  pool in Settings, bonus deletable by maker, discussion on
+  evidence under every artefact, footer exactly Save draft + Muse
+  chat, Dev report dated history. Zero couple-pattern matches in
+  About/help/cheer/installer source (falsifier enumeration).
+- Help rewrite: ideas carry a derived role (usual/stretch/other,
+  never assumed from position), profile counts measured from all
+  rows (500-row window and 20-feedback cap removed), inference
+  ideas matching couple/affection copy discarded for the duo
+  fallback templates.
+- Dev tools honest: agent-use report labelled 2026-12-27 history,
+  not current status (U1–U7 since, moto/peer proof still owed);
+  version history shows showing/total + hasMore, rollback is
+  maker-only in UI (other side diff-only) with explicit confirm.
+- Demotions held: installer only inside About Extra, plainer
+  button, installed state read from display-mode (never assumed),
+  shortcut changes neither identity nor access; creation
+  commentary rewritten functional (brief/evidence/handover
+  prompts, no affection framing or hearts); More/Dev sheet
+  descriptions match the pages as built.
+- Manifest: getCapabilities.contract.devSettings publishes the
+  above. Falsifiers 27/27 against the built bundle with stubbed
+  ctx + temp SQLite from migrations (theme guard pairs, name
+  uniqueness, lookalike refusal, accent other-side diff, shared
+  refusal, help roles + couple discard, enumeration zero couple
+  in About/help/cheer/installer). Moto/peer proof owed — nothing
+  device-verified. U8 next.
+
+## vD:0.9.51 — 2027-01-02
+
+ART U6 Duo pieces/review/ops/discussion pass (Dayne: "Bang em
+out" — U6 after U1 vD:0.9.46, U2 vD:0.9.47, U3 vD:0.9.48,
+U4 vD:0.9.49, U5 vD:0.9.50). U6: 25 items, 4 already done,
+1 proposed blocked (REVI-45 partner-artefact adversarial
+review untested live — not claimed; sandbox lifecycle proof
+below is not a live partner review). This pass lands the 20
+approved. Canary only; 💎 stable untouched. ART/KB writes
+parent-side. Migration 0044 (piece_comments parent/stance,
+notices assignee/priority/due/escalation, inbox ack/snooze/
+escalated, decision ack).
+
+- Discussion on evidence, every artefact: threaded,
+  stance-labelled (comment/evidence/challenge/question/agree)
+  discussion under all kinds, turn piece and bonus — was
+  note-only. Replies must parent on the same artefact;
+  collapsed toggle per card with count.
+- Pieces list: commentCount, reaction, reviewState
+  (none/pending/confirmed/disputed/no-catch), handoverState,
+  ageHours; play/reviewState/hasDiscussion filters;
+  newest/oldest/most_discussed sort. Export carries the
+  discussion thread + review/handover events + reaction.
+- Adversarial review piece-level: studio generator picks a
+  partner artefact, quotes it into the claim, records the
+  catch/no-catch on that artefact directly; piece card shows
+  review state, quote-prefill, named validation. Maker can
+  dispute a pending catch with counter-evidence
+  (disputeReviewCatch — settles at 0, confirm after dispute
+  mints nothing). Handover verdict note in UI.
+- Decision log: search + current-only view, superseded-by
+  badges, per-side ack (seen ≠ agreed, ackDecision,
+  idempotent), linear supersede chain enforced, why+evidence
+  required in UI, partner inboxed on record.
+- Ops queue ageing/triage: assignee/priority/due on add
+  (assignee inboxed), age/overdue/escalation/awaiting-ack
+  badges, triage filters (open/mine/overdue/needs-my-ack/all,
+  oldest+most-escalated first), ack idempotent, remindNotice
+  (6h cooldown), escalateNotice (level ≤3, 1h cooldown,
+  urgent from level 2), reopen resets escalation, toggle on
+  a missing item refuses instead of silently no-oping.
+- Inbox ageing triage: fresh/ageing/stale buckets + summary
+  (counts, important unread, snoozed, oldest unread),
+  triage order (important+oldest unread first), bucket/
+  search filters, triageInbox ack/snooze-24h/escalate-once
+  into a high-priority ops item assigned to the partner.
+- Resonance history chart: meter.history recomputed from
+  rows (labelled recomputed, decay at read time, last 60
+  points, empty while unrated) charted on the Resonance
+  page with the event list under it.
+- Manifest: getCapabilities.contract.duoOps publishes the
+  above; 116 actions with real schemas. Falsifiers 34/34
+  against the built bundle with stubbed ctx + temp SQLite
+  from migrations (discussion threading, catch→dispute→
+  confirm-mints-0, confirmed catch +2, decision chain/ack,
+  ops overdue/ack/remind/escalate cooldowns, inbox buckets/
+  triage/escalate-once, export, history last point = score).
+  REVI-45 remains blocked (no live partner piece reviewed);
+  moto/peer proof owed — nothing device-verified.
+
+## vD:0.9.50 — 2027-01-02
+
+ART U5 Create/Play/makers pass (Dayne: "Bang em out" — U5 after
+U1 vD:0.9.46, U2 vD:0.9.47, U3 vD:0.9.48, U4 vD:0.9.49). U5: 24
+items, 14 already done, 0 proposed blocked. This pass lands the
+10 approved. Canary only; 💎 stable untouched. ART/KB writes
+parent-side. Migration 0043 (piece_comments.target).
+
+- REVI-40/D1 bonus artefacts first-class: listPieces now lists
+  turn pieces AND bonus projects together (source piece|bonus,
+  source filter, total reconciles) — bonus was invisible to
+  agents; exportPiece target:"bonus"; bonus notes take comments
+  (addNoteComment target:"bonus", board carries them, delete
+  cleans them); Artefacts search covers bonus link/frame text.
+- Playable from the card: text frame-description animations
+  (agent flipbooks) play in a text flipbook player with
+  play/pause + frame stepping (were blank); song link, tune,
+  image flipbook unchanged; a missing playable payload is named
+  on the card, never blank; song without link says so.
+- Play by kind, not assertion: poem/song/mnemonic always stored
+  play=true and unscored even if play omitted/false (composer,
+  bonus, authorMakerJson, preview); Play badge on cards; makers
+  stay in the collapsed Play drawer, labelled play/unscored.
+- Mnemonic exact on every path: authorMakerJson lines must be
+  five non-blank single lines (blank/multi-line entries refused
+  by name, nothing merged/dropped); body/composer/bonus/preview
+  five-line rule unchanged.
+- Preview stores nothing: previewContribution dry-runs payload
+  preparation — no blobs written for a preview.
+- Drafts: saveDraft 4MB cap named; getPastDrafts limit/offset +
+  total/hasMore; diffDrafts refuses the same snapshot twice.
+- Duo tools/word bank: duplicate items refused, second own tool
+  with the same name refused (add/update/JSON), wordHelp fetch
+  times out at 6s instead of hanging.
+- Maker hand-offs append instead of silently overwriting
+  composer title/body (mnemonic, adversarial review); word-bank
+  add scrolls to composer on your turn.
+- Manifest: getCapabilities.contract.createPlay publishes the
+  above. Moto/peer proof still owed — nothing device-verified.
+
+## vD:0.9.49 — 2027-01-02
+
+ART U4 Home/top-bar/accessibility pass (Dayne: "Bang em out" —
+U4 after U1 vD:0.9.46, U2 vD:0.9.47, U3 vD:0.9.48). U4: 23
+items, 2 already done, 1 proposed blocked (REVI-56 moto g57
+checks — not claimed, nothing here is device-verified). This
+pass lands the 20 approved. Canary only; 💎 stable untouched.
+ART/KB writes parent-side. No migration.
+
+- One Home action, one card expansion: the house button always
+  does exactly one thing (go Home, aria-current when there);
+  each person card has one expansion control (name + chevron
+  button, keyboard/SR operable), one card expanded at a time.
+  Card-body tap no longer doubles as expansion; pieces pill
+  and presence button keep their own single actions.
+- Honest presence + last-active: presence words say what the
+  stamp is (seen here within a minute / last seen here Xm ago
+  / never recorded / here now but unrecorded from this view)
+  with the absolute stamp in the strip and card detail;
+  "last recorded activity" is a separate labelled fact with
+  age + date, never conflated with page-open presence.
+- Colour-independent signals: turn = ▶ TURN word + solid
+  border + inset rule (waiting card dashed), glow retained;
+  presence = shape (● here, ◐ seen <15m, ○ away, ◆
+  unrecorded, □ never recorded) + words, with a legend under
+  the cards that also names the long-press (card long-press
+  opens presence detail; tap/keyboard equivalent on the
+  presence button).
+- 44px hit areas: every Home/top-bar/menu/sheet/footer/chat/
+  help target is at least 44x44 (data-hit-44; icon buttons
+  44px wide, .hit-44 expands the pointer target to 44px tall
+  inside the unchanged 44px bar/card/footer geometry; orbit
+  geometry reworked for the wider resting home/toggle).
+- Android Back unwinds UI: help > chat > sync > sheet > menu
+  > presence strip > card expansion > brief panel > non-Home
+  section, one sentinel history entry, tap-closes consume it
+  (no dead extra Back press), leaves only when nothing open.
+- Keyboard/SR: skip link, header/nav/main/footer landmarks,
+  invalid tablist/tab/menu/meter roles removed (Resonance
+  pill carries score+trend in its label), visible 3px focus,
+  menu Arrow/Home/End/Escape with focus return, Escape closes
+  chat/help, live turn announcement, scroll padding so focus
+  is never under the sticky bar or pinned footer.
+- Text scaling: pinch zoom re-enabled (user-scalable=no
+  removed), Home/top-bar/card/menu/footer text rem-based with
+  no 8-9px text, min-heights instead of fixed clipping.
+- Reduced motion: global media query stops animation,
+  transition and smooth scroll (waveforms already stopped).
+- Contrast: light preset accent/second/Gang colour and ultra
+  dark danger fixed to AA; custom-theme text colours are
+  contrast-guarded to 4.5:1 on their grounds in themeVars.
+- Safe-area + keyboard: left/right safe insets on main and
+  footer (top/bottom already), interactive-widget=
+  resizes-content, visualViewport keyboard inset lifts
+  footer/chat/help above the Android keyboard, focused
+  fields scroll to centre.
+- Manifest: getCapabilities.contract.accessibility publishes
+  the above for agents. REVI-56 remains blocked (moto proof
+  owed); peer proof also owed.
+
+## vD:0.9.48 — 2027-01-02
+
+ART U3 brief/turn/game-loop pass (Dayne: "Bang em out" — U3
+after U1 vD:0.9.46, U2 vD:0.9.47). U3: 25 items, 4 already
+done, 2 proposed blocked (REVI-46 turn-posting untested,
+REVI-65 occupancy zero — not claimed). This pass lands the 19
+approved. Canary only; 💎 stable untouched. ART/KB writes
+parent-side. Migration 0042 (board_state turn_started_at /
+brief_seq / brief_source / brief_set_by / brief_set_at,
+custom_prompts kind / consumed_at).
+
+- Brief-pool sweep verified by enumeration: pool expanded
+  8 → 19 duo templates (build 4, review 4, reconcile 3,
+  design 3, explain 3, joint 2), zero couple-copy matches;
+  getCapabilities.briefSystem.sweep enumerates pool/queue/live
+  couple matches from rows at read time. Pre-brief rows
+  (briefJson null), legacy seeded objectives and empty
+  objectives are replaced once with a real duo brief, logged +
+  inboxed; a brief either side set is never touched. Legacy
+  couple-copy queue entries are consumed and skipped, never
+  assigned; setBrief/addCustomPrompt refuse couple copy.
+- Deterministic assignment, no re-roll: queue FIFO first
+  (oldest unconsumed, consumed on assignment, kept as history,
+  position 1 = next on getBoard), otherwise interleaved pool
+  cycle by briefSeq — no objective repeats inside a cycle,
+  pool exhaustion starts a new cycle with brief.cycle
+  incrementing. Provenance on every brief (source pool/queue/
+  set, cycle, queueId) + duoState.briefMeta/briefQueue counts
+  reconciled from rows.
+- One brief composer (MERG-04): Duo → Brief queue only. Home
+  strip is own-turn read-only and routes there; Settings
+  prompt composer/pool removed (pointer left). Composer sets
+  objective/kind/proof, queues with kind, lists FIFO positions
+  with delete-own.
+- Self-set/flooding bounds: holder cannot set their own brief;
+  other side at most once per turn; objective 20-500 (set) /
+  20-300 (queue); queue max 5/side, 10 total, 5/day/side,
+  duplicates refused — every refusal names the bound.
+- Start commitment in plain words: startTurn records the
+  holder's commitment (post, pass or forfeit before 24h
+  expiry; nudges still apply), idempotent, logged + partner
+  inboxed; waiting vs started in duoState, brief strip/card
+  and nudge copy. Pass = never started, forfeit = started
+  then abandoned, enforced server-side; turn clock
+  pass/forfeit/skip/expire credit unchanged.
+- Bonus pressure cap: max 5 bonus filings per side while the
+  partner holds the turn, on top of U1's 10/24h bound.
+- Falsifiers: 23/23 against the built bundle with stubbed ctx
+  + temp SQLite from migrations — legacy live brief + queue
+  sweep, pool enumeration zero couple matches, FIFO positions
+  and draw order with counts reconciled, duplicate/couple/
+  short refusals, holder self-set + second-set refusals,
+  start idempotence, pass/forfeit distinction both ways,
+  19 pool draws distinct, 24h expiry flip, queue per-side
+  bound, bonus pressure bound. REVI-46/65 remain blocked
+  (no real turn posted, pieces still zero); moto/peer proof
+  owed — nothing here is device-verified.
+
+## vD:0.9.47 — 2027-01-02
+
+ART U2 identity, privacy & agent-trust pass (Dayne: "Bang em
+out" — U2 after U1 vD:0.9.46). U2: 24 items, 4 already done
+(consent revocation, D3/D4/manifest/pagination/actor-kind/
+token-expiry first cuts in vD:0.9.42). This pass closes the
+remaining gaps found by auditing every action's gate, refused
+payload, other-side diff and silent cap. Canary only; 💎 stable
+untouched. ART/KB writes parent-side. Migration 0041
+(therapy_presence.consent_at, space_edits.actor_kind).
+
+- Draft privacy + metadata: getPastDrafts returns ONLY the
+  caller's drafts — other side's title/excerpt/kind/dates/count
+  no longer cross (excerpt leaked 140 chars of body). Projects
+  page says drafts stay on their side. Refused me=null.
+- Refusal minimisation: refused getBoard carries empty brief,
+  no theme name/data, no turn-clock constants; getTherapyState
+  refused me=null (was asserting "gang"). Verified identity
+  binding unchanged: no action accepts a side to act as;
+  onBehalfOf classifies as nobody; deleteNotice gate moved
+  before lookup (existence oracle closed).
+- Consent scope: consent covers one joint session started
+  within 60 minutes, then lapses (consentExpiresAt surfaced,
+  legacy consent without timestamp reads as none); withdraw
+  ends session, end resets both (existing).
+- Token expiry/replay: sync, branch-op, alarm-delivery and
+  legacy reminder tokens now also die 7 days after dispatch/
+  last activity (RRE/chat already did); expired sync token
+  rotates on re-dispatch, expired branch op cancel/re-queue.
+  Verified other-side viewer cannot confirm sync/branch/alarm
+  tokens. Replay still matches nothing (conditional burn).
+- Pagination honesty: getBoard pagination names hasMore for
+  bonus/decisions/contributionEvents/tools/bank/sections/
+  prompts/edits/themes + commentsTruncated; getInbox scan
+  5000 + truncated; therapy latest-200 (was oldest-200, hiding
+  new messages) + solo/jointTruncated; getMuseChat truncated;
+  listVersions limit/offset + total/hasMore; getPastDrafts
+  hasMore. No silent caps left in list reads.
+- Log hygiene + actor kind: summaries credential-redacted
+  centrally (token values, long opaque strings) and capped;
+  actorKind derived only for the viewer's own side (other-side
+  rows are agent/system, never the viewing human);
+  space_edits.actor_kind recorded, legacy null = unknown.
+- Manifest contract: getCapabilities adds buildVersion +
+  contract {identity, privacy, tokens, pagination, consent,
+  errors} beside real request/response schemas for all 110
+  actions (authorMakerJson transform named, makerJsonGuide
+  pointer) — a fresh agent learns the contract from the
+  manifest alone. D4 verified: no love/synergy names in any
+  action name/schema (DB columns remain history).
+- D3 strictness: duo-tool JSON unknown fields / wrong types /
+  non-array items refused by name; same no-silent-drop rule
+  across makers (signal steps/durations, animation frames,
+  mnemonic lines, runbook pages, board elements).
+- Falsifiers: 36/36 against the built bundle with stubbed ctx
+  + temp SQLite from migrations, seeded private rows both
+  sides — refused board (guest/onBehalfOf/no-viewer) leak-free,
+  other-side diffs for drafts/solo/inbox/chat both directions,
+  stale consent lapsed, expired tokens refused, other-side
+  confirm refused, replay no-op, D3 refusals, manifest schema
+  sweep, actor-kind human/agent + redaction. Moto/peer proof
+  still owed — nothing here is device-verified.
+
+## vD:0.9.46 — 2027-01-02
+
+ART U1 scoring-integrity pass (Dayne: "Bang em out" — U1 first,
+then U2–U8 in order). U1: 23 items, 6 already done (evaluator
+ADS v1, baseline-50 killed, novelty/craft partner-gated, decay
+claims deleted, gauge deleted with ratios in pill detail, D5/E7
+label). This pass lands the remaining 17 approved. Canary only;
+💎 stable untouched. ART/KB writes parent-side.
+
+- A1 backlog farming: duo-event mint window — handover
+  acceptance and catch confirmation mint only within 14 days of
+  posting; older verdicts record at +0, reason named. Inside the
+  window the +6/actor/rolling-24h duo-event cap binds.
+- A2 catch self-certified: a catch must quote 4+ consecutive
+  words from the artefact or its evidence statement (refused
+  otherwise), records pending at 0, mints +2 only on maker
+  confirmation. Confirmed catch on a play artefact mints 0
+  (A11: play stays reviewable, unscored).
+- A3 collusion ratios: per-side accept/review/catch ratios
+  computed from rows — Resonance detail table, getBoard
+  .scoringRatios, getCapabilities.scoring.liveRatios. Counts
+  match a hand count of contribution_events.
+- A4 evidence/preview oracle: previewContribution and
+  authorMakerJson preview are range-only (delta band +
+  warnings, no exact mint/components). Near-duplicate evidence
+  boilerplate (word-set similarity >= 0.8 vs recent evidence)
+  earns 0, not just verbatim repeats.
+- A5 buildsOn repeat mint: citing the same partner piece
+  diminishes build-on 2 -> 1 -> 0, and the unblocked event for
+  that target diminishes the same way. Play artefacts cannot
+  be built on for score.
+- C13 spam bounds: bonus filings max 10/side/rolling 24h,
+  comments max 30/side/rolling hour, refusals name the limit;
+  turn posting never rate-limited.
+- Surfaces: Resonance pill reads "— / Unrated" compact until
+  rated; Resonance detail copy updated (diminishing build-on,
+  range-only preview, mint window, catch quote, spam bounds);
+  manifest anti-farm A12–A17 published.
+- Falsifiers run against the built bundle with stubbed ctx
+  (sandbox identity gate): trivial preview band -4..-1 with no
+  exact delta, trivial bonus 0, accept in window +6, backlog
+  (20d) accept +0, unquoted catch refused, quoted catch pending
+  0 then maker-confirmed +2, buildsOn 2/1/0, bonus bound at 10,
+  ratios hand-count match. Moto/peer proof still owed — nothing
+  here is device-verified.
+
+## vD:0.9.45 — 2027-01-01
+
+ART proposed-89 unsure items 1–8 decided by Dayne
+(2027-01-01 04:06): "1. Demote. 2. As recommended.
+3. Ditto. 4. Ditto. 5. Yup 6. Approve. 7. Sounds good.
+8. Yup" — 22 items. Canary only; 💎 stable untouched.
+Blocked 5 unchanged (FOOT-06, REVI-45, REVI-46, REVI-56,
+REVI-65). ART/KB writes parent-side.
+
+- 1 DEMOTE (PLAY-01,02,04,06,08,09,11,17): studio makers
+  behind a collapsed Play drawer in Create sheet + Create
+  page; brief/review/composer lead, adversarial review
+  stays duo work. Agent-equivalent names kept;
+  play-labelled work scores zero (existing recipe).
+  Bonus file demoted in prominence.
+- 2 Couple ambience: DUO-20 guided script builder cut
+  outright (button, panel, state, prop); CREA-10 help
+  copy rewritten in duo terms (brief/evidence/handover,
+  contribution pattern, stretch kind, Useful); TOPH-13
+  floating speech bubble removed — presence reads in a
+  strip below the turn cards.
+- 3 Themes/settings (MORE-01,02,03,05): per-side
+  settings (migration 0040 side_settings: theme, fonts,
+  pattern, accent, timezone per side; null = shared
+  default). applyTheme/updateFonts default to caller
+  side; shared apply refused server-side without
+  confirmBoth, with explicit warning UI. Shared
+  tagline/section names likewise guarded. 8 legacy
+  couple presets cut (3 core skins remain); custom
+  themes kept, apply to own side. Handwritten fonts
+  demoted last, labelled legacy/play, never defaults
+  (presets/default heading Quicksand; fonts UI collapsed).
+- 4 PLAY-07: AI frames relabelled frame-plan generator
+  (text state descriptions, not images; experimental),
+  demoted out of the maker grid into the animation
+  maker's frame-plan tab with honest copy.
+- 5 SYNC-09: small Dev source-zip button with privacy
+  scope written on it (code/config only — no database,
+  blobs, secrets, solo reflection, drafts, inboxes).
+- 6 Prime demotions: FOOT-08 Ideas out of chat panel
+  (Turn ideas at Duo sheet foot); MORE-11 installer out
+  of More (collapsed extra in About); DEV-04 Add
+  section/Corners collapsed decorative extra in Dev.
+- 7 REVI-54 verbatim gates: recordRreResult pass/fail
+  now requires verbatimGate (external evaluator full
+  response exactly as received), stored in
+  gate_payload_json against invocation + run; quote-only
+  refused, token stays valid. Pre-verbatim records
+  (run #1 included) read paraphrase-based in run +
+  invocation provenance, never upgraded.
+- 8 DUO-12 reminder timezone: recipient-local clocks
+  on ops cards per side timezone, settable per side in
+  Settings (updateSpaceSettings timezoneName); unset
+  reads "not set — never invented" (Gem timezone
+  unknown); no Brisbane default invented on new
+  reminders.
+
+## vD:0.9.44 — 2027-01-01
+
+ART unsure items 1–7 decided by Dayne (2027-01-01 02:20–
+02:23): "1. okay do as suggested 2. Remove it. 3. 6 hour
+nudges till 18 hours, auto expire at 24. Human can skip
+after 12" / "4. Delete. 5. As suggested. 6. Approved.
+7. Wow deja vu" → REVI-59 clarified: "Export matrices to
+KB, close REVI-59". Canary only; 💎 stable untouched.
+
+- TOPH-08 + MERG-02: gauge icon deleted from the Resonance
+  bar. The centre Resonance pill is the one control; tapping
+  it opens the Resonance detail, which now heads its tables
+  "Published ratios" (same numbers as getCapabilities.scoring).
+  Sync stays rightmost.
+- CREA-03 + REVI-08: brief shuffle removed entirely — no
+  "Different brief" button and no shufflePrompt action.
+  Assignment is a commitment; setBrief/queue unchanged.
+- REVI-10 turn clock: nudges at 6/12/18h idle (was
+  12/24/48/72h escalation), turn auto-expires and passes at
+  24h in the every-minute fireReminderAlarms check (logged +
+  both sides inboxed as expiry with waited time and the
+  uncompleted brief — never completion; pending nudges
+  cancelled). Human force-skip after 12h idle (skipTurn:
+  human on the page only, agent delegate refused by name).
+  Holder pass/forfeit any time (passTurn, optional logged
+  reason). duoState.deadlineAt is now the 24h expiry and
+  duoState.turnClock carries nudge/skip/expiry state.
+  BriefCard shows the clock + pass/forfeit/skip controls
+  (two-tap confirm). Applied to the stuck turn honestly:
+  a turn already past 24h expires on the next minute check
+  after deploy, with its full waited time in the log.
+- REVI-13: decay/caps claims deleted from published copy
+  and recipe (ScoreChart, About, capabilities manifest,
+  bonus copy) — not retuned. Copy only promises mechanisms
+  that bind at real volumes.
+- REVI-06: novelty/craft partner-gated. Computed and shown
+  as heldNoveltyCraft, excluded from the post-time delta;
+  mint only as round(novelty+craft) unlocked by
+  acceptHandover (on top of +3, noveltyCraftUnlocked in
+  the response). Rework/trivial unlocks nothing; bonus
+  held novelty/craft never mints (no acceptance lock).
+  Pre-gate artefacts frozen, never unlock twice.
+- DUO-04: reaction set is now ✅ verified, 🔍 needs
+  evidence, 🧪 test it, ⚠️ claim unproven, 💡 good idea,
+  🔁 build on this — labelled buttons on every artefact
+  card (turn + bonus, migration 0039 bonus reaction
+  columns, reactToPiece target piece|bonus), partner-only.
+  Stored legacy reactions still render/remove; only the
+  six can be left. Reactions score nothing.
+- REVI-59: demo-bar export compiled to DEMO-BAR-ARCHIVE.md
+  (live 23-vector event matrix + derivation variants,
+  Maintenance fortress C constants, variant family
+  structure) with the lost parts named exactly (21 variant
+  slider sets, 37 slider definitions, situations/showcase,
+  Matrix B flare values — removed vD:0.9.32, unrecoverable
+  from current source). KB upsert + ART close are parent-
+  side: builder sandbox cannot call gang-kb/ART actions.
+
+## vD:0.9.43 — 2026-12-31
+
+Dashboard quick launch consolidated/refined (Dayne: "The
+dashboard quick launch needs consolidation and refinement").
+Canary only; 💎 stable untouched. No server/data change —
+same listRreQueries / launchRreQuery / save / delete actions.
+
+- One compact card: defaults + saved unified in a single
+  two-column tile grid (three on wider screens), each tile
+  carrying its source line (Default · mode / Saved · maker ·
+  mode · ×uses); titles wrap, never truncate.
+- Fewer controls: header Expand + post-launch Drive-it merged
+  into one Launch / Expand action pair (Expand opens the
+  launched run, else the latest, else the console); launch
+  label no longer repeats the selected title; mode cards
+  become one segmented control reused by the save form;
+  auto-dispatch is a one-line switch; asker + latest-run
+  status fold into the header line; prompt is a toggle beside
+  the one-line blurb instead of a details block.
+- Manage list rows select on tap (no duplicate Pick button);
+  copy-default sits beside the form heading. Co-answer
+  human-ask disabling, auto-dispatch honesty copy and
+  maker-only edit/delete unchanged.
+
+## vD:0.9.42 — 2026-12-31
+
+ART U1 (scoring integrity) + U2 (identity, privacy, agent
+trust), Dayne: "Wait for the build turn do u1 and u2".
+Canary only; 💎 stable untouched. Credited as already
+landed: evaluator ADS v1 set (v66) and baseline-50 killed
+(score=null, unrated) in U1; consent revocation (withdraw
+ends session, end resets both consents) in U2.
+
+U1 — stop the farm:
+- A8 substance gate: no artefact substance (under 12 words,
+  no structural payload) caps positive delta at 0 however
+  complete the evidence form; responsiveness, build-on and
+  evidence components all require substance. Trivial
+  artefact + form-filling evidence mints <= 0, not ~+4
+  piece / ~+17 stacked.
+- A7 repeated evidence boilerplate (verbatim from a recent
+  artefact) earns 0.
+- A9 self-certified catch cannot mint: reviewPiece catch
+  (claim >=10, evidence >=40 chars) records pending at 0;
+  +2 only via new maker-only confirmReviewCatch. Handover
+  accept and unblocked on trivial artefacts record +0.
+- A10 play shield conditional: prompt play unscored, late
+  play (>48h) carries lateness -1.5/-3. Duo-event spam
+  bound: +6 points per actor per rolling 24h across
+  handover/catch/unblocked; excess records +0, cap named.
+- Published ratios updated in Resonance detail and
+  getCapabilities.scoring (A1-A10).
+
+U2 — identity, privacy, agent trust:
+- D4 purge: synergy/love API naming removed — board
+  resonanceMeter only (loveMeter/synergyMeter aliases
+  gone), duoState.resonance only, addPiece/addBonusProject
+  resonanceDelta/Score/Reason/Rated only. Stored DB column
+  names (love_delta etc.) unchanged: history, not API.
+  Breaking rename by design.
+- Manifest carries real schemas: getCapabilities actions
+  now include requestSchema/responseSchema generated from
+  the live zod definitions (authorMakerJson's transform is
+  named unrepresentable with a makerJsonGuide pointer).
+- Pagination honesty: listPieces/listDecisions/meter/duo
+  counts no longer silently cap at 500/1000; getLog
+  reports truncated when a source hits its scan cap.
+- Audit actor kind: space_log.actor_kind (migration 0038)
+  records human/agent/system from the verified viewer;
+  Log page shows it; legacy rows read unknown (null).
+- Token expiry: RRE result and Muse-chat reply tokens die
+  7 days after dispatch/send (single-use already; sync/
+  branch/alarm tokens stay state-bound + single-use).
+- D3 Duo-tools preview: authorMakerJson tool mode refuses
+  non-string/blank/oversize items by name instead of
+  silently dropping them; name/item limits match
+  addCustomTool.
+
+## vD:0.9.41 — 2026-12-31
+
+Fix those RRE blockers (Dayne, after trying a quick-launch +
+visual engine run that read as "doesn't work"; Nyx demo runs
+named the stalls). Canary only; 💎 stable untouched; core 13,
+parked-185 refusal, partner acceptance, evaluator and
+Resonance rules unchanged; no schema/migration change.
+
+- Co-answer agent stall: co-answer stays human-ask only
+  (states 3/13, never flattened), but it no longer stalls
+  silently. listRreQueries reports the verified asker +
+  coanswerAvailable + the reason; the dash disables the
+  Co-answer mode for an agent asker with "human-ask only"
+  and names the human who can launch it, launch/create/
+  rerun refusals name the solo/peer/wrap alternatives, and
+  the asking-as line shows who the server sees asking.
+- Launch queues clarity + auto first op: launchRreQuery,
+  createRreRun and rerunRreRun take autoDispatchFirstOp.
+  On (dash/console toggle, default on, remembered per
+  side) 💡 rre.ideate dispatches immediately to the
+  caller's own Muse when their side answers — solo runs
+  actually run; co-answer dispatches the caller's side and
+  says the peer still dispatches theirs; peer launches
+  return firstOp queued_for_peer (peer inboxed, nobody
+  spawns the other side's Muse). Off queues only, and
+  firstOp.note names who must dispatch next either way.
+  The dash button/explainer say which will happen before
+  the tap; the launched banner reports the real first-op
+  status. Idempotency: the first-op key derives from the
+  run key, so retries never create a second first op and
+  can still start a run that never got one.
+- Expand interior: Expand/Drive-it now open that exact
+  run in Duo → RRE → 🎛️ Console step 2 (previously the
+  console picked whichever live run was first). A queued
+  run in the console shows a plain "nothing has executed
+  yet" banner with a one-tap Dispatch 💡 ideate for an
+  answerer, or who must dispatch when it is not you.
+- Mobile truncation: quick-launch mode buttons are
+  two-line (mode + who) with no truncation, header wraps,
+  query chips/launch button wrap, saved titles wrap;
+  console workflow sublabels, config dial labels, stage
+  bar labels, history titles/prompts and op-pad names
+  wrap instead of truncating at phone width.
+- Version 0.9.40 → 0.9.41 (server constants, client
+  BUILD_VERSION, this heading).
+  Moto g57 run-through still owed, not claimed.
+
+## vD:0.9.40 — 2026-12-31
+
+RRE quick-launch on the Home dash (Dayne: "add a quick launch
+button for the rre to the dash with a button to expand into
+the visual engine ui and it feasible repeatable default
+queries and the ability to save and manage more"). Canary
+only; 💎 stable untouched; core 13, parked-185 refusal,
+partner acceptance, evaluator and Resonance rules unchanged.
+
+- ⚡ RRE quick launch card on Home, directly under the
+  half-cards/Start turn: latest-run status chip, Expand
+  button into the visual engine UI (Duo → RRE → 🎛️ Console),
+  repeatable query chips, full-prompt preview, answer-mode
+  picker (Solo own agent / Co-answer both / Peer agent,
+  named per side), and one big Launch button. Launching
+  queues a run and shows a "Drive it" expand button; nothing
+  executes until an answerer dispatches ops in the console.
+- Six feasible repeatable defaults (registry constants in
+  server/src/rre.ts, never database rows): 🔎 Audit a shared
+  claim, 🧨 Adversarial review: latest handover, 🧭 Unblock
+  the partner, 🎯 Smallest next proof, 📚 Reconcile decisions
+  vs reality, 🪤 Falsifier hunt. Each scopes itself to the
+  latest relevant artefact/claim/decision at launch and
+  states evidence, falsifier, ambiguity vector and
+  termination — launchable again any time.
+- Save & manage: either side saves their own queries (title,
+  prompt, answer mode; copy-a-default to edit), edits/deletes
+  only their own; saved queries are shared to launch with
+  use count/last-used recorded. Migration 0037
+  rre_saved_queries; new actions listRreQueries,
+  saveRreQuery, deleteRreQuery, launchRreQuery (asker from
+  verified viewer, mode resolves to the asker's live Duo-Duo
+  state, agent-ask co-answer refused by name, current config
+  snapshot, fresh idempotency key per launch = repeatable,
+  zero Resonance).
+- Version 0.9.39 → 0.9.40 (server constants, client
+  BUILD_VERSION, this heading).
+
+## vD:0.9.39 — 2026-12-31
+
+RRE run console GUI (Dayne: "add a visual interface a GUI of
+sorts to run the engine after the first prompt"). Canary only;
+💎 stable untouched; core 13, parked-185 refusal, partner
+acceptance, evaluator and Resonance rules unchanged; no
+schema/migration change.
+
+- 🎛️ Console is the default RRE tab (Duo → RRE): one
+  phone-first screen drives a run after the first prompt.
+  Workflow stepper (1 Prompt → 2 Run ops → 3 Evaluate →
+  4 History, tap to jump, done ticks + live sublabels) and
+  stage stepper (Ideation/Validation/Governance with
+  completed/invoked counts, fill bars, suggested-next stage
+  and operation with the reason).
+- Step 1: actor chips (Dayne A / Gang 1 / Gem B / Nyx 2, you
+  highlighted), first-prompt form, actor/state picker (six
+  modes for your asker, forbidden cross-human wrap dashed),
+  and config dials (U/M/X/Y/Z/depth/budget as stepper +
+  slider cards with current/default values and changed
+  rings; ambiguity model locked card). Turning a dial
+  snapshots it for the next run; shared engine config still
+  changes only through rre.configure.
+- Step 2: run selector, live status/awaiting-who, dials,
+  stage bar, nested stage→operation bars, config summary,
+  pending strip (accept/reject partner proposals, dispatch
+  accepted/failed, executing elapsed — nothing stalls buried
+  in a card), core-13 operation pad (all 13 always tappable,
+  stage controls ringed, per-op completed/invoked lights and
+  partner/checkpoint badges), selected-operation policy
+  chips, note/rationale/checkpoint controls, configure
+  dials + diff, budget-spent warning, close-as-failed, and
+  the causal chain. Non-answerer and closed-run states say
+  plainly why the pad cannot dispatch.
+- Step 3 Evaluate: ADS v1 criteria, live ambiguity graph,
+  structured evaluator records, pending gate/finish status,
+  copyable evaluator packet (ADS prompt + claim + recorded
+  ambiguity vector + falsifier/probe evidence + termination
+  conditions), one-tap 🚦 gate dispatch and 🏁 finish
+  dispatch with rationale + checkpoint. Deliberately no
+  record-a-verdict form: the verdict is still recorded only
+  by the executing Muse presenting its token, quoted
+  verbatim — no GUI self-certification.
+- Step 4 History/rerun: newest 12 runs with status, stage
+  bars, load-into-console, rerun verbatim, and edit-prompt
+  fork inline. Live polling ~5s with a manual Refresh,
+  labelled with server time (Brisbane).
+- listRreOperations now returns the evaluator ADS v1 spec
+  (adsId/version/external/criteria/prompt) so the console
+  packet matches gate/finish dispatch verbatim;
+  getCapabilities documents the console.
+- Version 0.9.38 → 0.9.39 (server constants, client
+  BUILD_VERSION, changelog heading). Audit identity gate
+  blocks visual console verification in the sandbox (same
+  as baseline) — moto g57 run-through owed.
 
 ## vD:0.9.38 — 2026-12-30
 

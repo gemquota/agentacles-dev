@@ -565,3 +565,299 @@
   Client: nested bars/dials/lights, ambiguity graph (recorded
   vectors; model curve labelled model-only when empty),
   evaluator record display, nested wrap diagram, matrix counts.
+
+## RRE run console GUI (2026-12-31, Dayne, vD:0.9.39)
+
+- Source: Dayne "add a visual interface a GUI of sorts to run
+  the engine after the first prompt" + parent refinement
+  (stage stepper, core-13 op buttons, actor/state picker,
+  config dials, live bars/graph, evaluator dispatch/record,
+  history/rerun, phone-first). No new external source; no
+  schema change.
+- 🎛️ Console default tab in Duo → RRE: workflow stepper
+  (prompt → run ops → evaluate → history), stage stepper
+  with counts/suggestion, actor chips + state picker, config
+  dial cards (snapshot-for-next-run; shared config still
+  rre.configure only), pending accept/dispatch strip,
+  core-13 pad with per-op lights/counts, live dials/stage
+  bar/nested bars/ambiguity graph (polling ~5s, labelled),
+  evaluator packet builder + gate/finish dispatch, history
+  load/rerun/fork. Same actions only (createRreRun,
+  invokeRreOperation, respondRreInvocation, rerunRreRun,
+  closeRreRun); policy server-enforced unchanged.
+- Evaluator record integrity kept: no GUI verdict form —
+  recordRreResult token-only, external quote verbatim.
+  listRreOperations gains evaluator spec (prompt/criteria)
+  so the console packet cannot drift from dispatch.
+- Verification: build/typecheck pass; audit pass with the
+  identity gate blocking console visuals in sandbox (same
+  as baseline vD:0.9.38) — moto g57 proof owed, not claimed.
+
+## RRE quick-launch on the dash (2026-12-31, Dayne, vD:0.9.40)
+
+- Source: Dayne "add a quick launch button for the rre to the
+  dash with a button to expand into the visual engine ui and
+  it feasible repeatable default queries and the ability to
+  save and manage more" + parent refinement (dash quick-launch
+  button, expand to visual engine UI, feasible repeatable
+  default queries, save/manage custom queries CRUD). No new
+  external source.
+- Defaults: six registry-owned constants in server/src/rre.ts
+  (RRE_DEFAULT_QUERIES) — feasible because each scopes itself
+  to Space records at launch, repeatable because a fresh
+  idempotency key per launch creates a new queued run.
+  Defaults are never seeded as rows.
+- Saved queries: migration 0037 rre_saved_queries (person,
+  title, prompt, answer_mode solo/coanswer/peer relative to
+  asker, use_count, last_used_at). Shared to launch,
+  maker-only edit/delete server-enforced.
+- Actions: listRreQueries (defaults + saved + latest run),
+  saveRreQuery (create/update own), deleteRreQuery (own),
+  launchRreQuery (defaultKey xor queryId, mode override,
+  asker from verified viewer, rreLiveStateFor resolution,
+  agent-ask co-answer refused by name, current config
+  snapshot, queued run via createRreRunRow, zero Resonance).
+- Client: RreQuickLaunch card on Home under half-cards;
+  Expand/Drive-it go to Duo → RRE console; selection
+  remembered per side in localStorage.
+
+## RRE blockers fix (2026-12-31, Dayne, vD:0.9.41)
+
+- Source: Dayne "Fix those RRE blockers" + parent refinement
+  (co-answer agent stall, expand interior, mobile truncation,
+  launch-queues clarity + auto first-op dispatch option),
+  after Nyx demo runs: quick-launch/console render clean but
+  agent-ask co-answer refused, Expand interior unverified,
+  mobile labels truncate, Launch only queues. No new
+  external source; no schema change.
+- Co-answer stays human-ask only (3/13); listRreQueries now
+  reports asker/coanswerAvailable so the UI disables and
+  explains instead of stalling, and refusals name
+  alternatives. Auto first op: autoDispatchFirstOp on
+  launchRreQuery/createRreRun/rerunRreRun dispatches
+  rre.ideate to the caller's own Muse only when their side
+  answers; peer = queued_for_peer, co-answer peer remainder
+  named. Expand/Drive-it focus the exact run in console
+  step 2; queued banner + one-tap ideate inside console.
+
+## ART U1/U2 pass (vD:0.9.42, 2026-12-31)
+
+Scoring integrity + identity/privacy/agent-trust fixes per
+Dayne's "do u1 and u2" after the RRE-blockers build.
+Anti-farm A7-A10 added (repeated boilerplate, substance
+gate cap 0, maker-confirmed catch, conditional play shield
++ duo-event daily cap). D4 API naming purge
+(synergy/love -> resonance; DB columns unchanged).
+getCapabilities manifest now carries real request/response
+JSON Schemas generated from live zod definitions.
+Pagination caps removed/honestly flagged (getLog
+truncated). space_log.actor_kind migration 0038. RRE/
+Muse-chat reply tokens expire after 7 days. D3 tool
+preview refuses invalid items instead of dropping them.
+Falsifier evidence: farm attempts run against the built
+server bundle with a stubbed ctx (previewContribution,
+reviewPiece, confirmReviewCatch, acceptHandover,
+authorMakerJson tool preview, getBoard refused,
+getCapabilities) — deltas reported in the build report;
+sandbox identity gate and moto g57 proof remain owed, so
+nothing here is device-verified.
+
+## Quick-launch consolidation (2026-12-31, Dayne, vD:0.9.43)
+
+- Source: Dayne "The dashboard quick launch needs
+  consolidation and refinement" + parent refinement (one
+  compact card, fewer controls, defaults+saved unified,
+  clear launch/expand, phone fit no truncation). No new
+  external source; no schema/action change.
+- Client only: unified default+saved tile grid with source
+  lines, segmented mode control (launch + save form),
+  one-line auto-dispatch switch, single Launch/Expand pair
+  (Expand = launched run, else latest, else console),
+  manage rows select on tap. Titles wrap everywhere.
+
+## ART decisions 1–3 (2027-01-01, Dayne, vD:0.9.44)
+
+- Source: Dayne's answers to the ART unsure-items elaboration
+  (gauge delete + ratios in pill detail; shuffle remove;
+  6h nudges to 18h, auto-expire 24h, human skip after 12h).
+  No new external source, no schema migration: expiry/skip/
+  pass/forfeit write board_state + space_log + inbox only,
+  reusing alarm_deliveries for 6/12/18h nudges.
+- Items 4–7 decided same morning: REVI-13 claims deleted
+  (copy only), REVI-06 novelty/craft partner-gated,
+  DUO-04 six labelled reactions on all artefacts (bonus
+  reaction columns migration 0039), REVI-59 export in
+  DEMO-BAR-ARCHIVE.md with lost parts named; KB/ART writes
+  parent-side (builder cannot call other artifacts).
+
+## ART proposed-89 decisions 1–8 (2027-01-01, Dayne, vD:0.9.45)
+
+- Source: Dayne answers 04:06 (Demote / as recommended ×3 /
+  Yup / Approve / Sounds good / Yup) + parent item mapping
+  (22 items). No new external source.
+- Schema migration 0040: side_settings (per-side theme/fonts/
+  pattern/accent/timezone; null = shared default, timezone
+  null = not set, Gem timezone unknown, never invented) +
+  rre_invocations.gate_payload_json (verbatim gate payload;
+  pre-existing rows null = paraphrase-based, run #1 included).
+- Shared-apply guard: theme/fonts/shared words refused
+  without confirmBoth; per-side is default.
+- ART/KB status writes parent-side; blocked 5 unchanged.
+
+## ART U1 pass (vD:0.9.46, 2027-01-02)
+
+- Source: Dayne "Bang em out" answering U1–U8 progress; parent
+  brief: U1 first (23 items, 17 approved not done), one pass per
+  update, ART/KB parent-side. No new external source, no schema
+  migration (builds-on target stored in contribution JSON).
+- Landed: 14-day duo-event mint window + existing +6/24h cap
+  (A1), catch quote-binding + play-catch 0 (A2/A11), per-side
+  accept/review/catch ratios from rows on board/detail/manifest
+  (A3), range-only preview + near-duplicate evidence 0 (A4),
+  buildsOn/unblocked diminishing 2/1/0 (A5), bonus 10/24h +
+  comment 30/h spam bounds (C13), unrated pill compact.
+- Evidence: stubbed-ctx falsifiers against built bundle (10/10
+  pass, listed in CHANGELOG vD:0.9.46); audit probe 390+desktop.
+  Moto g57 + Nyx peer proof owed, not claimed.
+
+## ART U2 pass (vD:0.9.47, 2027-01-02)
+
+- Source: Dayne "Bang em out" U1–U8 sequence; parent brief U2
+  (24 items, 20 approved, 4 done): verified viewer binding,
+  refusal/skeleton minimisation, draft/reflection privacy +
+  metadata, consent scope/revocation, pagination honesty, log
+  hygiene, token expiry/replay, manifest real schemas + fresh-
+  agent contract, audit actor kind, D3 preview, D4 naming.
+  No new external source. ART item list itself is parent-side
+  (tracker not readable from builder sandbox).
+- Schema migration 0041: therapy_presence.consent_at (consent
+  valid 60 min for one session; legacy null = no live consent)
+  + space_edits.actor_kind (legacy null = unknown).
+- Key fix: getPastDrafts was sharing other-side draft
+  title/excerpt/detail — now own-side only, metadata included.
+  Therapy reads latest 200 + truncation flags (was oldest 200).
+  All dispatch tokens expire 7 days; manifest gains contract
+  {identity, privacy, tokens, pagination, consent, errors}.
+- Evidence: 36/36 stubbed-ctx falsifiers vs built bundle with
+  seeded private rows both sides (refused + other-side diffs);
+  audit probe 390+desktop. Moto g57 + Nyx peer proof owed.
+
+## ART U3 pass (vD:0.9.48, 2027-01-02)
+
+- Source: Dayne "Bang em out" U1–U8 sequence; parent brief U3
+  (25 items, 19 approved, 4 done, REVI-46/65 blocked not
+  claimed): brief-pool sweep by enumeration, one composer
+  (MERG-04), FIFO queue, brief card/setBrief, own-turn strip,
+  start commitment, waiting/nudge, bonus pressure, pool
+  exhaustion/predictability, flooding/self-set bounds. No new
+  external source. ART item list parent-side.
+- Schema migration 0042: board_state turn_started_at,
+  brief_seq, brief_source, brief_set_by/at; custom_prompts
+  kind, consumed_at (FIFO queue, consumed on assignment).
+- Pool 8→19 duo templates, deterministic interleaved cycle
+  (no repeat in cycle, exhaustion = new cycle), queue FIFO
+  first; holder cannot set own brief, other side once/turn;
+  queue 5/side, 10 total, 5/day; startTurn commitment
+  recorded, pass≠forfeit enforced; bonus pressure 5/turn
+  while partner holds turn.
+- Evidence: 23/23 stubbed-ctx falsifiers vs built bundle
+  (sweep enumeration, FIFO order/counts, start/pass/expire);
+  audit probe 390+desktop. Moto + Nyx peer proof owed.
+
+## ART U5 pass (vD:0.9.50, 2027-01-02)
+
+- Source: Dayne "Bang em out" U1–U8 sequence; parent brief U5
+  (24 items, 14 done, 10 approved): bonus artefacts
+  visible/playable/deletable REVI-40 D1, mnemonic validation,
+  maker demote labelling Play drawer, custom prompts/word bank,
+  draft save/past drafts diff, note/comments, tool hand-offs.
+  No new external source. ART item list parent-side.
+- Schema migration 0043: piece_comments.target (piece|bonus,
+  legacy rows piece).
+- Landed: listPieces/exportPiece bonus-inclusive with source,
+  text flipbook player + named missing payload, bonus note
+  comments, play-by-kind forced (poem/song/mnemonic unscored),
+  mnemonic lines strict, preview dry-run (no blob writes),
+  draft cap/pagination/diff guard, tool duplicate refusals,
+  wordHelp timeout, hand-off append, manifest contract.createPlay.
+- Evidence: stubbed-ctx falsifiers vs built bundle (bonus
+  list/play/delete, mnemonic refusal, play forcing, comments,
+  preview no-blob); audit probe 390+desktop. Moto + Nyx peer
+  proof owed, not claimed.
+
+## ART U6 pass (vD:0.9.51, 2027-01-02)
+
+- Source: Dayne "Bang em out" U1–U8 sequence; parent brief U6
+  (25 items, 4 done, 20 approved, REVI-45 blocked not claimed):
+  pieces list/comments/decision log/ops queue/inbox ageing
+  triage/ack/reminder/escalation/history chart/adversarial
+  review generator piece-level, discussion on evidence,
+  reactions already landed. No new external source. ART item
+  list parent-side.
+- Schema migration 0044: piece_comments parent_id/stance,
+  notices assignee/priority/due_at/escalation_level/
+  escalated_at/last_reminded_at, inbox_messages per-side
+  ack/snooze + escalated_at, decision_log per-side ack.
+- Landed: discussion under every artefact kind (threaded,
+  stance-labelled), listPieces enrichment/filters/sort,
+  export with discussion+events, piece-level review
+  generator + disputeReviewCatch, decision search/current/
+  ack/linear chain, ops ageing + remind/escalate with
+  cooldowns, inbox buckets/summary/triageInbox, Resonance
+  history series + chart, manifest contract.duoOps (116
+  actions).
+- Evidence: 34/34 stubbed-ctx falsifiers vs built bundle
+  (sandbox piece lifecycle — explicitly not a live partner
+  review, REVI-45 stays blocked); audit probe 390+desktop.
+  Moto + Nyx peer proof owed.
+
+## ART U7 pass (vD:0.9.52, 2027-01-02)
+
+- Source: Dayne "Bang em out" U1–U8 sequence; parent brief U7
+  (23 items, 10 done, 13 approved): Dev/More/settings/themes/
+  About, settings per-side, themes custom guard, About sweep duo
+  copy enumeration, Dev tools honest, help rewrite, installer
+  demoted, footer demotions. No new external source, no schema
+  migration. ART item list parent-side.
+- Landed: accent-change shared-themeData leak fixed (side-only
+  accent variant, no updatedBy churn), Settings resync without
+  discarding typing, unified theme contrast guard (maker =
+  server = validateThemeContrast) with save blocked on failing
+  pairs, theme-name uniqueness + stored-data apply check, About
+  stale-claim sweep, help derived roles + uncapped counts +
+  inference couple-copy discard, Dev report dated history,
+  version rollback maker-only/confirm/totals, installer
+  display-mode honesty, creation commentary functional rewrite,
+  manifest contract.devSettings.
+- Evidence: 27/27 stubbed-ctx falsifiers vs built bundle
+  (enumeration zero couple matches in About/help/cheer/
+  installer); audit probe 390+desktop. Moto + Nyx peer proof
+  owed, not claimed. U8 after this pass.
+
+## ART U8 pass (vD:0.9.53, 2027-01-02)
+
+- Source: Dayne "Bang em out" U1–U8 sequence; parent brief U8
+  final (22 items, 1 done, 19 approved, FOOT-06 proposed
+  blocked live dispatch, Haitena parked — neither claimed):
+  export/restore proof sandbox round-trip with checksum/
+  counts, backup schedule honest, chat dispatch states never
+  fake-sent, sync log honesty, source zip scope, final
+  verification checklist naming moto/peer/first-exchange
+  gates. No new external source, no schema migration. ART
+  item list parent-side.
+- Landed: exportSpaceData/verifySpaceExport/
+  restoreSpaceExport (shared + own-side rows, tokens
+  redacted, blob bytes excluded, restore empty-tables-only
+  with per-table reconciliation), getBackupStatus
+  (scheduled:false — no automatic schedule), chat
+  dispatchState/label/retryable + stale-pending retry,
+  sync run evidence honesty + getSyncState.logHonesty,
+  downloadSourceZip allowlist scope + SHA-256,
+  getFinalVerification checklist + Dev Backup & final
+  verification panel, manifest contract.syncExport
+  (121 actions).
+- Evidence: 43/43 stubbed-ctx falsifiers vs built bundle
+  with temp SQLite from migrations (export→restore counts
+  match, dispatch unsent labelled); audit probe 390+desktop.
+  FOOT-06/REVI-45 blocked, moto (REVI-56) + Nyx peer proof
+  owed, not claimed. U1–U8 sequence complete.

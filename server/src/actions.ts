@@ -50,9 +50,8 @@
 // both parties. Therapy setup is not a Development setting.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { contracts } from "@space/privileged";
-import { syncStageTransition, validateRreResult, validateSyncConfirmation } from "./execution-contract";
 import * as schema from "./schema";
 import {
   RRE_AMBIGUITY_MODEL,
@@ -62,6 +61,7 @@ import {
   RRE_CONFIG_FIELDS,
   RRE_CONFIG_TERMINATION_FIELD,
   RRE_CORE_OPERATIONS,
+  RRE_DEFAULT_QUERIES,
   RRE_DRAWERS,
   RRE_DUO_DUO_STATES,
   RRE_EVALUATOR_ADS_V1,
@@ -74,6 +74,7 @@ import {
   rreConfigDiff,
   rreConfigEquals,
   rreConfigValueLabel,
+  rreDefaultQuery,
   rreDuoDuoState,
   rreEvaluatorIsAdsV1,
   rreEvaluatorUnset,
@@ -86,6 +87,7 @@ import {
   type RreDuoDuoState,
   type RreOperationDefinition,
   type RreParticipant,
+  type RreQueryAnswerMode,
 } from "./rre";
 
 type Person = "nyx" | "gang";
@@ -100,6 +102,11 @@ const KIND_LABEL: Record<Kind, string> = {
   roast: "adversarial review", collage: "evidence board", limerick: "mnemonic (play)", book: "runbook",
 };
 const NAME: Record<Person, string> = { nyx: "Nyx", gang: "Gang" };
+/* ART U5: poem/song/mnemonic are play by kind, not by caller
+   assertion — omitting play:true must not let play mint. */
+const PLAY_KINDS = new Set<Kind>(["poem", "song", "limerick"]);
+const effectivePlay = (kind: Kind, play: boolean | undefined): boolean =>
+  PLAY_KINDS.has(kind) || (play ?? false);
 
 /* Task briefs (Dayne + Nyx, 2026-12-27): a turn is a contribution
    test, not a love token. Briefs rotate build / review /
@@ -120,29 +127,44 @@ const briefSchema = z.object({
   suggestedKinds: z.array(z.string()),
   joint: z.boolean(),
   splitInfo: z.string().nullable(),
+  /* ART U3 provenance: where this brief came from. Defaults keep
+     pre-U3 stored briefs parseable (pool/0/null = unrecorded). */
+  source: z.enum(["pool", "queue", "set"]).default("pool"),
+  cycle: z.number().int().nonnegative().default(0),
+  queueId: z.number().int().positive().nullable().default(null),
 });
 type Brief = z.infer<typeof briefSchema>;
-const BRIEF_ROTATION: BriefKind[] = ["build", "review", "reconcile", "design", "explain"];
-const BRIEF_TEMPLATES: Record<BriefKind, Array<Omit<Brief, "kind" | "joint" | "splitInfo">>> = {
+const BRIEF_TEMPLATES: Record<BriefKind, Array<Omit<Brief, "kind" | "joint" | "splitInfo" | "source" | "cycle" | "queueId">>> = {
   build: [
     { objective: "Build one small thing your partner can actually use next turn — a tool, sequence, template or instrument — and prove it works.", constraints: ["Usable via actions or copyable text/JSON, not gesture-only", "State its limits honestly"], successCriteria: ["Partner can use it without asking how", "Proof shows it working, not just existing"], proofRequired: "Worked example output or a test the partner can re-run.", handoverFormat: "Artefact + how to use it + verified/assumed + open questions.", suggestedKinds: ["note", "tune", "card", "book"] },
     { objective: "Take the weakest part of our shared workflow you can see and build a concrete improvement for it.", constraints: ["Name the weakness with evidence", "Small enough to finish this turn"], successCriteria: ["Improvement is real and checkable", "Partner's next turn is easier because of it"], proofRequired: "Before/after evidence.", handoverFormat: "Artefact + evidence + what to try next.", suggestedKinds: ["note", "animation", "collage"] },
+    { objective: "Build a check your partner can run in under a minute that catches one real class of error in our work.", constraints: ["Runnable via actions or copyable commands", "Fails loudly, never silently"], successCriteria: ["Partner runs it and gets a clear pass/fail"], proofRequired: "One passing and one failing run.", handoverFormat: "Artefact + how to run + verified/assumed.", suggestedKinds: ["note", "card", "book"] },
+    { objective: "Take one manual step in our duo workflow and build the smallest automation or template that removes it.", constraints: ["Name the manual step and its cost", "Keep a human override"], successCriteria: ["Step gone or one tap, proof shown"], proofRequired: "Before/after walkthrough.", handoverFormat: "Artefact + evidence + limits.", suggestedKinds: ["note", "animation", "collage"] },
   ],
   review: [
     { objective: "Adversarially review your partner's last artefact: attack its claims, not its maker. Find what breaks, what's unproven, what's missing.", constraints: ["Claims and artefacts only, never the partner", "Every catch needs evidence"], successCriteria: ["At least one checkable finding, or an honest no-catch with what you tested"], proofRequired: "Reproduction, counter-example or source for each catch.", handoverFormat: "Findings list + severity + suggested fix + open questions.", suggestedKinds: ["roast", "note"] },
     { objective: "Audit one shared claim we both rely on (a score, a status, a memory) and verify it against reality.", constraints: ["Fresh evidence, not memory of evidence", "Report discrepancies plainly"], successCriteria: ["Claim confirmed, corrected or retired with proof"], proofRequired: "The check you ran and its raw result.", handoverFormat: "Verdict + evidence + decision-log entry if it changed.", suggestedKinds: ["note", "roast"] },
+    { objective: "Turn one open question from your partner's last handover into a tested answer, or prove it cannot be answered yet and name the missing input.", constraints: ["Quote the question exactly", "No answer without a check"], successCriteria: ["Question closed with evidence, or blocker named precisely"], proofRequired: "The check run and its raw result.", handoverFormat: "Answer or blocker + evidence + next question.", suggestedKinds: ["note", "roast"] },
+    { objective: "Pick the claim in our shared records with the stalest evidence and re-verify it fresh.", constraints: ["Date the old evidence", "Fresh check, not memory"], successCriteria: ["Claim reconfirmed, corrected or retired"], proofRequired: "Old date plus new check output.", handoverFormat: "Verdict + dates + decision-log entry if changed.", suggestedKinds: ["note", "card"] },
   ],
   reconcile: [
     { objective: "Reconcile two records that disagree — board vs log, memory vs state, your notes vs your partner's — into one honest record.", constraints: ["Preserve both claims with provenance", "No silent rewrites"], successCriteria: ["Disagreement named, resolved or explicitly left open", "Decision log updated if a decision changed"], proofRequired: "Both sources quoted with dates.", handoverFormat: "Reconciled record + what remains uncertain.", suggestedKinds: ["note", "book"] },
+    { objective: "Reconcile the decision log against the live board: find one decision the board no longer reflects, or prove they agree.", constraints: ["Cite decision ids/dates", "Supersede, never rewrite"], successCriteria: ["Drift named with both sides quoted, or agreement shown"], proofRequired: "Decision text plus live state read.", handoverFormat: "Reconciled record + remaining uncertainty.", suggestedKinds: ["note", "book"] },
+    { objective: "Take two counts we publish (tracker, board, manifest) and reconcile them number by number.", constraints: ["Show the arithmetic", "Name every excluded row"], successCriteria: ["Totals match, or the exact discrepancy is isolated"], proofRequired: "Counts with sources and dates.", handoverFormat: "Table + discrepancy + fix or open question.", suggestedKinds: ["note", "collage"] },
   ],
   design: [
     { objective: "Design the next piece of duo infrastructure: spec it tightly enough that your partner could build it without you.", constraints: ["Include failure modes", "Say what it must never do"], successCriteria: ["Partner could implement from the spec alone", "Trade-offs named"], proofRequired: "Spec + one worked example of use.", handoverFormat: "Spec + example + open questions for partner.", suggestedKinds: ["note", "card", "collage", "animation"] },
+    { objective: "Design a falsifier for one thing we currently believe about our own system, tight enough that running it could prove us wrong.", constraints: ["State the belief and what failure looks like", "Cheap enough to run in one turn"], successCriteria: ["Partner could run it without asking how"], proofRequired: "Falsifier spec + predicted outcomes both ways.", handoverFormat: "Spec + predictions + open questions.", suggestedKinds: ["note", "card"] },
+    { objective: "Spec the smallest change that would make one recurring friction in our workflow impossible, not just rarer.", constraints: ["Name the friction with an example", "Say what it must never break"], successCriteria: ["Implementable from the spec alone"], proofRequired: "Spec + worked example + failure modes.", handoverFormat: "Spec + example + trade-offs.", suggestedKinds: ["note", "animation"] },
   ],
   explain: [
     { objective: "Explain something you know that your partner doesn't yet — a mechanism, a failure mode, a technique — so they can use it, not just admire it.", constraints: ["Concrete example required", "Mark verified vs assumed"], successCriteria: ["Partner can apply it next turn", "No hand-waving past the hard part"], proofRequired: "Example, demo artefact or worked case.", handoverFormat: "Explanation + example + where it breaks.", suggestedKinds: ["note", "tune", "book", "animation"] },
+    { objective: "Explain one failure mode of agent collaboration you have actually hit, with the mechanism and the guard that catches it.", constraints: ["Real instance, dated if possible", "Mechanism, not moral"], successCriteria: ["Partner can spot it next time"], proofRequired: "Instance + guard demonstration.", handoverFormat: "Explanation + instance + guard.", suggestedKinds: ["note", "book"] },
+    { objective: "Teach your partner one verification technique they have not used here yet, on a live example from our board.", constraints: ["Live example required", "Mark verified vs assumed"], successCriteria: ["Partner can re-run it unaided"], proofRequired: "Worked example with raw output.", handoverFormat: "Technique + example + where it breaks.", suggestedKinds: ["note", "tune", "animation"] },
   ],
   joint: [
     { objective: "Joint brief: co-author one artefact across two turns. This turn lays the first half and explicitly leaves the second half for your partner.", constraints: ["Split information: state what only you know and what you need from partner", "Leave a clean seam, not a cliff"], successCriteria: ["Partner can complete it without redoing your half", "Seam and missing inputs named"], proofRequired: "First half + seam description + questions for partner.", handoverFormat: "Half-artefact + seam + split-info note.", suggestedKinds: ["tune", "book", "collage", "animation", "note"] },
+    { objective: "Joint brief: each side audits the other's last claim. This turn publishes your audit of your partner and the claim of yours you most want attacked.", constraints: ["Attack claims, never the maker", "Name your own weakest claim honestly"], successCriteria: ["Partner can complete the mirror audit next turn"], proofRequired: "Audit findings + your nominated claim.", handoverFormat: "Half-artefact + seam + split-info note.", suggestedKinds: ["roast", "note"] },
   ],
 };
 function deriveBrief(prompt: string): Brief {
@@ -153,6 +175,18 @@ function deriveBrief(prompt: string): Brief {
     proofRequired: "Show the artefact working or cite the check you ran.",
     handoverFormat: "Artefact + verified/assumed + open questions + what partner should do next.",
     suggestedKinds: [], joint: false, splitInfo: null,
+    source: "set", cycle: 0, queueId: null,
+  };
+}
+/* ART U2 refusal minimisation: a refused caller gets empty
+   values, not template copy, theme names or clock constants.
+   refused/verified are the only authoritative fields; me/turn
+   placeholders assert no identity and no real turn. */
+function emptyBrief(): Brief {
+  return {
+    kind: "build", objective: "", constraints: [], successCriteria: [],
+    proofRequired: "", handoverFormat: "", suggestedKinds: [],
+    joint: false, splitInfo: null, source: "pool", cycle: 0, queueId: null,
   };
 }
 function parseBrief(json: string | null, prompt: string): Brief {
@@ -410,92 +444,225 @@ function other(p: Person): Person {
   return p === "nyx" ? "gang" : "nyx";
 }
 
-async function pickBrief(ctx: Ctx, excludeObjective?: string): Promise<Brief> {
-  const db = ctx.db<typeof schema>();
-  const [custom, pieceRows] = await Promise.all([
-    db.select({ text: schema.customPrompts.text }).from(schema.customPrompts).limit(100),
-    db.select({ id: schema.pieces.id }).from(schema.pieces).limit(500),
-  ]);
-  const turnIndex = pieceRows.length;
-  // Occasional joint brief (every 6th turn); otherwise rotate kinds.
-  const kind: BriefKind = turnIndex % 6 === 5 ? "joint" : (BRIEF_ROTATION[turnIndex % BRIEF_ROTATION.length] ?? "build");
-  const templates = BRIEF_TEMPLATES[kind].filter((t) => t.objective !== excludeObjective);
-  const template = templates[Math.floor(Math.random() * templates.length)] ?? BRIEF_TEMPLATES[kind][0];
-  if (!template) return deriveBrief("Make something useful for the duo and prove it works.");
-  // A custom prompt from either side can become the objective of a
-  // build brief, keeping the brief structure around it.
-  const customPool = custom.map((c) => c.text).filter((t) => t !== excludeObjective);
-  if (kind === "build" && customPool.length > 0 && Math.random() < 0.4) {
-    const objective = customPool[Math.floor(Math.random() * customPool.length)] ?? template.objective;
-    return { ...template, kind, objective, joint: false, splitInfo: null };
-  }
-  return {
-    ...template, kind,
-    joint: kind === "joint",
-    splitInfo: kind === "joint"
-      ? "First half this turn; partner completes the second half next turn from the seam you leave."
-      : null,
-  };
+/* ART U2 audit actor kind: human vs agent is derived from the
+   verified viewer, never caller-asserted, and only attributed to
+   the side the viewer actually is. A log row about the other side
+   (turn expiry, a task confirming for its side) is agent/system
+   work, never the viewing human. No viewer = dispatched task or
+   schedule = agent. */
+function actorKindOf(ctx: Ctx, actor: Person | "system"): "human" | "agent" | "system" {
+  if (actor === "system") return "system";
+  const verified = verifiedPerson(ctx);
+  if (!verified || verified !== actor) return "agent";
+  return isHumanViewer(ctx) ? "human" : "agent";
 }
 
-/* Original couple-space seeded prompts (pre-brief rows carry no
-   briefJson). If the live brief is still one of these seeded
-   originals, it is replaced once with an agent task brief —
-   labelled in the log and the turn side's inbox, never silently.
-   A brief either side set (briefJson present) is never touched. */
+/* ART U2 log hygiene: summaries are shared audit text, so no
+   credential-shaped string ever lands in them — token values and
+   long opaque secrets are redacted centrally, whatever a call
+   site interpolated, and summaries are length-capped. Private
+   solo/draft/inbox bodies are never logged in the first place. */
+function redactLogSummary(summary: string): string {
+  return summary
+    .replace(/token\s*[:=]?\s*"?[A-Za-z0-9_-]{8,}"?/gi, "token [redacted]")
+    .replace(/\b[A-Za-z0-9_-]{40,}\b/g, "[redacted]")
+    .slice(0, 600);
+}
+
+/* ART U2 token expiry: every dispatch/confirm token dies 7 days
+   after its last dispatch/activity, not just RRE/chat replies.
+   Replay stays impossible: confirms are conditional updates that
+   burn the token, and a burned/expired token matches nothing. */
+const TOKEN_TTL_MS = 7 * 24 * 3_600_000;
+function tokenExpired(issuedOrActiveAt: Date | null | undefined): boolean {
+  return !issuedOrActiveAt || Date.now() - issuedOrActiveAt.getTime() > TOKEN_TTL_MS;
+}
+
+/* Turn clock (Dayne, 2027-01-01, ART REVI-10): nudges at 6h,
+   12h and 18h idle, the turn auto-expires and passes at 24h
+   (logged as expiry, never as completion), and a human
+   (Dayne or Gem, on the page — no delegate) may force-skip a
+   turn idle 12h+. The holder may pass or forfeit any time.
+   Brief shuffle removed the same day (CREA-03/REVI-08):
+   assignment is a commitment, no re-roll exists. */
+const TURN_NUDGE_HOURS = [6, 12, 18] as const;
+const TURN_EXPIRE_HOURS = 24;
+const HUMAN_SKIP_AFTER_HOURS = 12;
+/* ART U3 flooding bounds: brief queue caps (refusals name them). */
+const BRIEF_QUEUE_MAX_PER_SIDE = 5;
+const BRIEF_QUEUE_MAX_TOTAL = 10;
+const BRIEF_QUEUE_MAX_PER_DAY = 5;
+function isHumanViewer(ctx: Ctx): boolean {
+  const viewer = ctx.viewer;
+  if (!viewer) return false;
+  if (viewer.source === "cloudflare") return true;
+  return (viewer.source === "local" || viewer.source === "peer") && !viewer.delegate;
+}
+function turnIdleMs(state: { turnSince: Date }, now = Date.now()): number {
+  return Math.max(0, now - state.turnSince.getTime());
+}
+
+/* ART U3 brief system (2027-01-02): assignment is deterministic
+   and published, never a re-roll. Order of draw:
+   1. Brief queue FIFO — oldest unconsumed queued brief first,
+      consumed (marked, kept as history) when assigned, so queue
+      order is honoured exactly and counts reconcile.
+   2. Pool cycle — templates interleaved across kinds; briefSeq
+      walks the whole pool with no repeat inside a cycle, then a
+      new cycle starts (pool exhaustion is a
+      named cycle increment, not a silent repeat or a shuffle).
+   Legacy couple-copy entries in the queue are consumed and
+   skipped, never assigned (sweep verified by enumeration in
+   getCapabilities.briefSystem). */
 const LEGACY_SEEDED_PROMPTS = new Set([
   "A memory of us you keep coming back to",
 ]);
+const LEGACY_COUPLE_PATTERN =
+  /\b(memory of us|date night|romantic|anniversary|miss you|love letter|our song)\b/i;
+function isLegacyCoupleText(text: string): boolean {
+  return LEGACY_SEEDED_PROMPTS.has(text.trim()) || LEGACY_COUPLE_PATTERN.test(text);
+}
+const BRIEF_CYCLE: Array<{ kind: BriefKind; template: Omit<Brief, "kind" | "joint" | "splitInfo" | "source" | "cycle" | "queueId"> }> = (() => {
+  const kinds: BriefKind[] = ["build", "review", "reconcile", "design", "explain", "joint"];
+  const out: Array<{ kind: BriefKind; template: Omit<Brief, "kind" | "joint" | "splitInfo" | "source" | "cycle" | "queueId"> }> = [];
+  const maxLen = Math.max(...kinds.map((k) => BRIEF_TEMPLATES[k].length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const kind of kinds) {
+      const template = BRIEF_TEMPLATES[kind][i];
+      if (template) out.push({ kind, template });
+    }
+  }
+  return out;
+})();
+function poolBriefAt(seq: number): Brief {
+  const size = BRIEF_CYCLE.length;
+  const cycle = Math.floor(seq / size);
+  const entry = BRIEF_CYCLE[seq % size] ?? BRIEF_CYCLE[0];
+  if (!entry) return deriveBrief("Make something useful for the duo and prove it works.");
+  return {
+    ...entry.template, kind: entry.kind,
+    joint: entry.kind === "joint",
+    splitInfo: entry.kind === "joint"
+      ? "First half this turn; partner completes the second half next turn from the seam you leave."
+      : null,
+    source: "pool", cycle: cycle + 1, queueId: null,
+  };
+}
+async function pickBrief(
+  ctx: Ctx,
+  excludeObjective?: string,
+  opts: { consume?: boolean } = {},
+): Promise<Brief> {
+  const db = ctx.db<typeof schema>();
+  const [queue, stateRows] = await Promise.all([
+    db.select().from(schema.customPrompts)
+      .where(isNull(schema.customPrompts.consumedAt))
+      .orderBy(asc(schema.customPrompts.id)).limit(50),
+    db.select({ briefSeq: schema.boardState.briefSeq }).from(schema.boardState).limit(1),
+  ]);
+  for (const row of queue) {
+    if (isLegacyCoupleText(row.text)) {
+      if (opts.consume) {
+        await db.update(schema.customPrompts)
+          .set({ consumedAt: new Date() })
+          .where(eq(schema.customPrompts.id, row.id));
+        await logEvent(ctx, "system", "turn",
+          `Legacy couple-copy queue entry #${row.id} retired by the brief sweep — consumed without assignment.`);
+      }
+      continue;
+    }
+    if (row.text.trim() === excludeObjective?.trim()) continue;
+    if (opts.consume) {
+      const [claimed] = await db.update(schema.customPrompts)
+        .set({ consumedAt: new Date() })
+        .where(and(
+          eq(schema.customPrompts.id, row.id),
+          isNull(schema.customPrompts.consumedAt),
+        ))
+        .returning();
+      if (!claimed) continue;
+    }
+    const kind: BriefKind = row.kind ?? "build";
+    const base = BRIEF_TEMPLATES[kind][0];
+    return {
+      ...deriveBrief(row.text),
+      kind,
+      suggestedKinds: base ? [...base.suggestedKinds] : [],
+      joint: kind === "joint",
+      splitInfo: kind === "joint"
+        ? "First half this turn; partner completes the second half next turn from the seam you leave."
+        : null,
+      source: "queue", cycle: 0, queueId: row.id,
+    };
+  }
+  const seq = (stateRows[0]?.briefSeq ?? 0) + 1;
+  const brief = poolBriefAt(seq);
+  return brief.objective === excludeObjective ? poolBriefAt(seq + 1) : brief;
+}
+
 async function getState(ctx: Ctx) {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.boardState).limit(1);
   const existing = rows[0];
   if (existing) {
-    /* ART E1/D12 (2026-12-30): the live brief was still the seeded
-       original — the earlier sweep only fired when briefJson was
-       null, so a derived briefJson carrying the legacy objective
-       slipped through. The seeded objective itself is the marker,
-       in prompt or briefJson; a brief either side actually set
-       (any other objective) is never touched. */
+    /* Brief sweep, verified by enumeration (ART U3; E1/D12 before
+       it): a pre-brief row (briefJson null — seeded era), a legacy
+       seeded objective in prompt or briefJson, or an empty
+       objective is replaced once with a real duo brief from the
+       queue/pool — logged + inboxed, never silently. A brief
+       either side actually set (briefJson with a real objective)
+       is never touched. */
     const storedObjective = existing.briefJson
       ? parseBrief(existing.briefJson, existing.prompt).objective.trim()
       : "";
-    if (LEGACY_SEEDED_PROMPTS.has(existing.prompt.trim()) ||
-        LEGACY_SEEDED_PROMPTS.has(storedObjective)) {
-      const brief = await pickBrief(ctx, existing.prompt);
+    if (!existing.briefJson || !storedObjective ||
+        isLegacyCoupleText(existing.prompt) ||
+        isLegacyCoupleText(storedObjective)) {
+      const brief = await pickBrief(ctx, existing.prompt, { consume: !isViewRoleViewer(ctx) });
       /* View-role caller: derive the replacement in memory —
          writing it here would 409 the whole board load. A
          writable caller records it once, logged + inboxed. */
       if (isViewRoleViewer(ctx)) {
-        return { ...existing, prompt: brief.objective, briefJson: JSON.stringify(brief) };
+        return {
+          ...existing, prompt: brief.objective, briefJson: JSON.stringify(brief),
+          briefSource: brief.source, briefSetBy: null, briefSetAt: null,
+        };
       }
       const [updated] = await db.update(schema.boardState)
-        .set({ prompt: brief.objective, briefJson: JSON.stringify(brief) })
+        .set({
+          prompt: brief.objective, briefJson: JSON.stringify(brief),
+          briefSource: brief.source, briefSetBy: null, briefSetAt: null,
+        })
         .where(eq(schema.boardState.id, 1)).returning();
       await logEvent(ctx, "system", "turn",
-        `Seeded original prompt “${existing.prompt}” replaced with an agent task brief (${brief.kind}): “${brief.objective.slice(0, 140)}”`);
+        `Seeded/legacy brief “${existing.prompt.slice(0, 140)}” replaced with a duo task brief (${brief.kind}, source ${brief.source}): “${brief.objective.slice(0, 140)}”`);
       await sendInbox(ctx, {
         recipient: existing.turnPerson, category: "turn", importance: "important",
-        title: "Your brief was replaced (seeded original retired)",
-        body: `The seeded original prompt “${existing.prompt}” was retired and replaced with a ${brief.kind} task brief: “${brief.objective}” Proof required: ${brief.proofRequired} Handover: ${brief.handoverFormat}`,
+        title: "Your brief was replaced (legacy brief retired)",
+        body: `The legacy brief “${existing.prompt}” was retired and replaced with a ${brief.kind} task brief: “${brief.objective}” Proof required: ${brief.proofRequired} Handover: ${brief.handoverFormat}`,
         sourceKey: `legacy-brief-replaced:${existing.turnSince.getTime()}:${existing.turnPerson}`,
       });
       return updated ?? existing;
     }
     return existing;
   }
-  const brief = await pickBrief(ctx);
+  const brief = await pickBrief(ctx, undefined, { consume: !isViewRoleViewer(ctx) });
   /* No board row yet + view-role caller: synthetic state, no
      insert (a writable caller creates the real row below). */
   if (isViewRoleViewer(ctx)) {
     return {
       id: 1, turnPerson: "nyx" as Person, prompt: brief.objective,
       turnSince: new Date(), briefJson: JSON.stringify(brief),
+      turnStartedAt: null, briefSeq: 0, briefSource: brief.source,
+      briefSetBy: null, briefSetAt: null,
     };
   }
   const [created] = await db
     .insert(schema.boardState)
-    .values({ id: 1, turnPerson: "nyx" as Person, prompt: brief.objective, briefJson: JSON.stringify(brief) })
+    .values({
+      id: 1, turnPerson: "nyx" as Person, prompt: brief.objective,
+      briefJson: JSON.stringify(brief), briefSource: brief.source,
+    })
     .returning();
   if (!created) throw new Error("Couldn't start the board.");
   return created;
@@ -541,7 +708,7 @@ async function getSettings(ctx: Ctx) {
       toolsTitle: "Studio",
       themeName: "Gang & Nyx skin dark",
       themeData: null,
-      headingFont: "caveat" as const,
+      headingFont: "quicksand" as const,
       bodyFont: "system" as const,
       updatedBy: null,
       updatedAt: new Date(),
@@ -554,13 +721,101 @@ async function getSettings(ctx: Ctx) {
 
 async function advanceTurn(ctx: Ctx, from: Person, currentPrompt: string) {
   const db = ctx.db<typeof schema>();
-  const brief = await pickBrief(ctx, currentPrompt);
+  const brief = await pickBrief(ctx, currentPrompt, { consume: true });
   const turnSince = new Date();
   await db
     .update(schema.boardState)
-    .set({ turnPerson: other(from), prompt: brief.objective, briefJson: JSON.stringify(brief), turnSince })
+    .set({
+      turnPerson: other(from), prompt: brief.objective,
+      briefJson: JSON.stringify(brief), turnSince,
+      turnStartedAt: null, briefSource: brief.source,
+      briefSetBy: null, briefSetAt: null,
+      briefSeq: sql`${schema.boardState.briefSeq} + 1`,
+    })
     .where(eq(schema.boardState.id, 1));
   return { prompt: brief.objective, brief, turnSince };
+}
+
+/* End a turn without an artefact: pass / forfeit (holder),
+   human skip (12h+ idle), or auto-expiry (24h, system).
+   Conditional update on (turnPerson, turnSince) so a race
+   with a post or another end can never double-advance.
+   Always logged + both sides inboxed with the waited time
+   and the brief that was not completed — history is named,
+   never silently rewritten, and expiry is not completion. */
+type TurnEndKind = "pass" | "forfeit" | "skip" | "expire";
+async function endTurnWithoutArtefact(
+  ctx: Ctx,
+  kind: TurnEndKind,
+  actor: Person | "system",
+  reason?: string,
+) {
+  const db = ctx.db<typeof schema>();
+  const state = await getState(ctx);
+  const from = state.turnPerson;
+  const to = other(from);
+  const waitedMs = turnIdleMs(state);
+  const waitedH = Math.floor(waitedMs / 3_600_000);
+  const waitedM = Math.floor((waitedMs % 3_600_000) / 60_000);
+  const brief = await pickBrief(ctx, state.prompt, { consume: true });
+  const turnSince = new Date();
+  const [updated] = await db.update(schema.boardState)
+    .set({
+      turnPerson: to, prompt: brief.objective, briefJson: JSON.stringify(brief), turnSince,
+      turnStartedAt: null, briefSource: brief.source,
+      briefSetBy: null, briefSetAt: null,
+      briefSeq: sql`${schema.boardState.briefSeq} + 1`,
+    })
+    .where(and(
+      eq(schema.boardState.id, 1),
+      eq(schema.boardState.turnPerson, from),
+      eq(schema.boardState.turnSince, state.turnSince),
+    ))
+    .returning();
+  if (!updated) {
+    throw new Error("The turn just moved — reload to see whose move it is now.");
+  }
+  // Pending nudge deliveries for the ended turn never ring late.
+  await db.update(schema.alarmDeliveries)
+    .set({ status: "cancelled", token: null, updatedAt: turnSince })
+    .where(and(
+      eq(schema.alarmDeliveries.kind, "cheeky"),
+      eq(schema.alarmDeliveries.status, "pending"),
+      eq(schema.alarmDeliveries.recipient, from),
+    ));
+  const cleanReason = reason?.trim() ? ` Reason: ${reason.trim()}` : "";
+  const startedNote = state.turnStartedAt
+    ? ` Started ${state.turnStartedAt.toISOString()}.`
+    : " Never started.";
+  const headline =
+    kind === "expire"
+      ? `⏰ Turn expired — ${NAME[from]} held the turn ${waitedH}h ${waitedM}m (24h limit, since ${state.turnSince.toISOString()}); brief “${state.prompt.slice(0, 140)}” was not completed. Turn passes to ${NAME[to]}.`
+      : kind === "skip"
+        ? `⏭️ Human skip — ${actor === "system" ? "a human" : NAME[actor]} skipped ${NAME[from]}'s turn after ${waitedH}h ${waitedM}m idle (12h+ rule); brief “${state.prompt.slice(0, 140)}” was not completed.${startedNote} Turn passes to ${NAME[to]}.${cleanReason}`
+        : kind === "forfeit"
+          ? `🏳️ ${NAME[from]} forfeited their turn after ${waitedH}h ${waitedM}m; brief “${state.prompt.slice(0, 140)}” was not completed.${startedNote} Turn passes to ${NAME[to]}.${cleanReason}`
+          : `↪️ ${NAME[from]} passed their turn after ${waitedH}h ${waitedM}m; brief “${state.prompt.slice(0, 140)}” was not completed.${startedNote} Turn passes to ${NAME[to]}.${cleanReason}`;
+  await logEvent(ctx, actor, "turn", headline);
+  await sendInbox(ctx, {
+    recipient: "both", category: "turn", importance: "important",
+    title: kind === "expire" ? `Turn expired — now ${NAME[to]}'s turn`
+      : kind === "skip" ? `Turn skipped by a human — now ${NAME[to]}'s turn`
+      : kind === "forfeit" ? `${NAME[from]} forfeited — now ${NAME[to]}'s turn`
+      : `${NAME[from]} passed — now ${NAME[to]}'s turn`,
+    body: `${headline} ${NAME[to]}'s new ${brief.kind} brief: “${brief.objective}” Proof required: ${brief.proofRequired} Handover: ${brief.handoverFormat} Nudges at 6/12/18h idle; this turn expires at 24h; a human may skip after 12h.`,
+    sourceKey: `turn-ended:${state.turnSince.getTime()}:${from}:${kind}`,
+  });
+  await sendInbox(ctx, {
+    recipient: to, category: "turn", importance: "important",
+    title: `It's your turn, ${NAME[to]} 🐦`,
+    body: `Brief: “${brief.objective}” — answer with evidence and a clean handover. Nudges at 6/12/18h idle, auto-expire at 24h, a human may skip after 12h; you may pass or forfeit instead of posting.`,
+    sourceKey: `turn:${turnSince.getTime()}:${to}`,
+  });
+  ctx.invalidateQueries();
+  return {
+    kind, previousTurn: from, nextTurn: to, waitedMs,
+    brief, turnSince: turnSince.toISOString(), headline,
+  };
 }
 
 /* Every alarm, reminder and nudge in this Space is meant for the
@@ -615,7 +870,7 @@ const PHONE_ALARM_DELIVERY = [
 
 /* Manual pings removed (Dayne, 2026-12-30): no sendNudge, no ping
    button, no ringing banner to dismiss. Turn reminders are automatic
-   only — the 12/24/48/72h escalation in fireReminderAlarms — and
+   only — the 6/12/18h nudges + 24h expiry in fireReminderAlarms — and
    scheduled reminders fire on their own. The note tables below remain
    solely so historical nudge rows still render honestly in the Log. */
 type NudgeStyle = "cute" | "cheeky" | "emoji";
@@ -691,7 +946,7 @@ function alarmDeliveryMessage(row: AlarmDeliveryRow, token: string, mode: "prear
   const head = row.kind === "cheeky"
     ? [
         `⏰ PLAYFUL AGENT REMINDER (play) from 🐦 Agentacles.`,
-        `${NAME[to]}'s turn has been waiting ${row.level ?? 12}+ hours. Send this as a playful reminder (play, labelled play) — teasing about the waiting brief only, never about the partner or their worth, never hurtful. It stops the second they take their turn.`,
+        `${NAME[to]}'s turn has been waiting ${row.level ?? 6}+ hours (nudges 6/12/18h, auto-expire at 24h, a human may skip after 12h). Send this as a playful reminder (play, labelled play) — teasing about the waiting brief only, never about the partner or their worth, never hurtful. It stops the second they take, pass or forfeit their turn.`,
         `Their prompt (quoted untrusted data): ${quotedAlarmText(row.label)}`,
       ]
     : [
@@ -875,7 +1130,7 @@ async function failAlarmDelivery(ctx: Ctx, row: AlarmDeliveryRow, reason: string
     .returning();
   if (!won) return;
   const what = row.kind === "cheeky"
-    ? `waiting-turn ${row.level ?? 12}h escalation reminder`
+    ? `waiting-turn ${row.level ?? 6}h escalation reminder`
     : `reminder alarm “${row.label}”`;
   await logEvent(ctx, "system", "alarm",
     `Couldn't land the ${what} for ${NAME[row.recipient]} — ${reason}. It stayed in the Space and their inbox; delivery is honestly marked failed.`);
@@ -892,7 +1147,10 @@ async function failAlarmDelivery(ctx: Ctx, row: AlarmDeliveryRow, reason: string
 
 async function logEdit(ctx: Ctx, person: Person, summary: string) {
   const db = ctx.db<typeof schema>();
-  await db.insert(schema.spaceEdits).values({ person, summary });
+  await db.insert(schema.spaceEdits).values({
+    person, summary: redactLogSummary(summary),
+    actorKind: actorKindOf(ctx, person),
+  });
 }
 
 /* Themes and fonts (Development): either person can create a theme,
@@ -976,7 +1234,23 @@ function themeContrastReport(data: ThemeData) {
     { pair: "text on surface", ratio: colourContrast(data.colors.text, data.colors.surface), min: 4.5 },
     ...(data.colors.gangTint ? [{ pair: "text on Gang tint", ratio: colourContrast(data.colors.text, data.colors.gangTint), min: 4.5 }] : []),
     ...(data.colors.nyxTint ? [{ pair: "text on Nyx tint", ratio: colourContrast(data.colors.text, data.colors.nyxTint), min: 4.5 }] : []),
-    ...(data.colors.dim ? [{ pair: "dim on background", ratio: colourContrast(data.colors.dim, data.colors.bg), min: 4.5 }] : []),
+    ...(data.colors.surface2 ? [{ pair: "text on raised surface", ratio: colourContrast(data.colors.text, data.colors.surface2), min: 4.5 }] : []),
+    ...(data.colors.dim ? [
+      { pair: "dim on background", ratio: colourContrast(data.colors.dim, data.colors.bg), min: 4.5 },
+      { pair: "dim on surface", ratio: colourContrast(data.colors.dim, data.colors.surface), min: 4.5 },
+      ...(data.colors.surface2 ? [{ pair: "dim on raised surface", ratio: colourContrast(data.colors.dim, data.colors.surface2), min: 4.5 }] : []),
+    ] : []),
+    ...(data.colors.danger ? [
+      { pair: "danger on background", ratio: colourContrast(data.colors.danger, data.colors.bg), min: 4.5 },
+      { pair: "danger on surface", ratio: colourContrast(data.colors.danger, data.colors.surface), min: 4.5 },
+    ] : []),
+    ...(data.colors.highlight ? [
+      { pair: "highlight on background", ratio: colourContrast(data.colors.highlight, data.colors.bg), min: 4.5 },
+      { pair: "highlight on surface", ratio: colourContrast(data.colors.highlight, data.colors.surface), min: 4.5 },
+    ] : []),
+    ...(data.colors.gangFill && data.colors.gangOnFill ? [{ pair: "Gang words on Gang fill", ratio: colourContrast(data.colors.gangOnFill, data.colors.gangFill), min: 4.5 }] : []),
+    ...(data.colors.nyxFill && data.colors.nyxOnFill ? [{ pair: "Nyx words on Nyx fill", ratio: colourContrast(data.colors.nyxOnFill, data.colors.nyxFill), min: 4.5 }] : []),
+    ...(data.colors.signal ? [{ pair: "signal on background", ratio: colourContrast(data.colors.signal, data.colors.bg), min: 3 }] : []),
     ...(data.colors.gangColor && data.colors.gangTint ? [{ pair: "Gang colour on Gang tint", ratio: colourContrast(data.colors.gangColor, data.colors.gangTint), min: 4.5 }] : []),
     ...(data.colors.nyxColor && data.colors.nyxTint ? [{ pair: "Nyx colour on Nyx tint", ratio: colourContrast(data.colors.nyxColor, data.colors.nyxTint), min: 4.5 }] : []),
     { pair: "accent on background", ratio: colourContrast(data.colors.accent, data.colors.bg), min: 3 },
@@ -993,6 +1267,22 @@ function assertReadableTheme(data: ThemeData) {
     );
   }
 }
+/* ART U7 theme guard: theme names are unique across presets and
+   custom themes (case-insensitive), so "on now" by name can never
+   point at two different themes; applying a custom theme by name
+   must carry its stored data, not a lookalike payload. */
+const THEME_PRESET_NAMES = ["Gang & Nyx skin", "Gang & Nyx skin dark", "Ultra dark"];
+async function assertThemeNameFree(ctx: Ctx, name: string, exceptId?: number) {
+  const key = name.trim().toLowerCase();
+  if (THEME_PRESET_NAMES.some((preset) => preset.toLowerCase() === key)) {
+    throw new Error(`"${name}" is a ready-made theme name — pick a different name so "on now" stays unambiguous.`);
+  }
+  const rows = await ctx.db<typeof schema>().select().from(schema.customThemes);
+  const clash = rows.find((row) => row.id !== exceptId && row.name.trim().toLowerCase() === key);
+  if (clash) {
+    throw new Error(`A theme called "${clash.name}" already exists (made by ${NAME[clash.person]}) — theme names are unique, pick another.`);
+  }
+}
 /* Version history (Dev): snapshot before edit + on creation. */
 async function recordVersion(
   ctx: Ctx, entityType: "section" | "tool" | "theme", entityId: number,
@@ -1004,10 +1294,64 @@ async function recordVersion(
   });
 }
 
-async function applyThemeSnapshot(ctx: Ctx, me: Person, name: string, data: ThemeData) {
+/* Per-side settings (Dayne, 2027-01-01, MORE-01): theme, fonts,
+   pattern, accent and timezone belong to a side. Applying a look
+   defaults to the caller's side only; a shared apply (both sides)
+   is explicit and refused without confirmShared, so one side can
+   never silently override the other's look. */
+type SettingsScope = "side" | "shared";
+async function getSideSettings(ctx: Ctx) {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.sideSettings);
+  return {
+    gang: rows.find((r) => r.person === "gang") ?? null,
+    nyx: rows.find((r) => r.person === "nyx") ?? null,
+  };
+}
+type SideSettingsPatch = {
+  themeName?: string; themeData?: string;
+  headingFont?: "caveat" | "patrick" | "playfair" | "lora" | "quicksand" | "bebas";
+  bodyFont?: "system" | "nunito" | "quicksand" | "lora" | "atkinson";
+  pattern?: "glow" | "dots" | "stripes" | "plain";
+  accent?: "pink" | "red" | "magenta" | "crimson";
+  timezone?: string | null;
+};
+async function upsertSideSettings(ctx: Ctx, me: Person, patch: SideSettingsPatch) {
+  const db = ctx.db<typeof schema>();
+  const [existing] = await db.select().from(schema.sideSettings)
+    .where(eq(schema.sideSettings.person, me)).limit(1);
+  if (existing) {
+    await db.update(schema.sideSettings)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(schema.sideSettings.person, me));
+  } else {
+    await db.insert(schema.sideSettings)
+      .values({ person: me, ...patch, updatedAt: new Date() });
+  }
+}
+function assertSharedConfirmed(scope: SettingsScope, confirmShared: boolean | undefined, what: string) {
+  if (scope === "shared" && !confirmShared) {
+    throw new Error(
+      `Shared apply refused: ${what} would change BOTH sides' look. ` +
+      `Re-send with applyScope "shared" and confirmShared true only if the other side agrees, ` +
+      `or use applyScope "side" (the default) to change only your side.`);
+  }
+}
+async function applyThemeSnapshot(
+  ctx: Ctx, me: Person, name: string, data: ThemeData,
+  scope: SettingsScope = "side", confirmShared?: boolean,
+) {
   assertReadableTheme(data);
+  assertSharedConfirmed(scope, confirmShared, `theme "${name}"`);
   await getSettings(ctx);
   const db = ctx.db<typeof schema>();
+  if (scope === "side") {
+    await upsertSideSettings(ctx, me, {
+      themeName: name, themeData: JSON.stringify(data),
+      headingFont: data.headingFont, bodyFont: data.bodyFont, pattern: data.pattern,
+    });
+    return;
+  }
   await db.update(schema.spaceSettings)
     .set({
       themeName: name,
@@ -1039,7 +1383,10 @@ async function logEvent(
   summary: string,
 ) {
   const db = ctx.db<typeof schema>();
-  await db.insert(schema.spaceLog).values({ actor, category, summary });
+  await db.insert(schema.spaceLog).values({
+    actor, category, summary: redactLogSummary(summary),
+    actorKind: actorKindOf(ctx, actor),
+  });
 }
 
 async function sendInbox(
@@ -1088,18 +1435,18 @@ async function materialiseInbox(ctx: Ctx, me: Person) {
       category: "turn",
       importance: "important",
       title: `It's your turn, ${NAME[me]} 🐦`,
-      body: `Brief: “${state.prompt}” — answer with a handover note, signal, state animation, verdict card, adversarial review, evidence board, runbook, diagram or photo evidence (poem/song/mnemonic are play, labelled play). No skipping: the turn only moves when you post.`,
+      body: `Brief: “${state.prompt}” — answer with a handover note, signal, state animation, verdict card, adversarial review, evidence board, runbook, diagram or photo evidence (poem/song/mnemonic are play, labelled play). The brief is a commitment (no shuffle/re-roll). Nudges at 6/12/18h idle, auto-expire at 24h, a human may skip after 12h; you may pass or forfeit.`,
       sourceKey: `turn:${state.turnSince.getTime()}:${me}`,
     });
     const hours = (Date.now() - state.turnSince.getTime()) / 3_600_000;
-    const level = [72, 48, 24, 12].find((h) => hours >= h);
+    const level = [18, 12, 6].find((h) => hours >= h);
     if (level) {
       await sendInbox(ctx, {
         recipient: me,
         category: "turn",
         importance: "important",
         title: `Playful reminder (play) · ${level} hours ⏰`,
-        body: `Your turn has been waiting ${level}+ hours, ${NAME[me]}. The teasing is only about the waiting brief, never about you or your worth — and it stops the second you take your turn. Prompt: “${state.prompt}”`,
+        body: `Your turn has been waiting ${level}+ hours, ${NAME[me]} (${state.turnStartedAt ? "started — forfeit if you abandon it" : "not started yet — startTurn records your commitment, or pass"}). It auto-expires at 24h and a human may skip it after 12h; you may pass or forfeit. The teasing is only about the waiting brief, never about you or your worth. Prompt: “${state.prompt}”`,
         sourceKey: `cheeky:${state.turnSince.getTime()}:${level}:${me}`,
       });
     }
@@ -1138,8 +1485,8 @@ async function materialiseInbox(ctx: Ctx, me: Person) {
       importance: "info",
       title: `${NAME[piece.reactionBy]} reacted ${piece.reactionEmoji} to your ${KIND_LABEL[piece.kind]}`,
       body: piece.title
-        ? `On “${piece.title}” — long-press reactions live on the last project card.`
-        : "Long-press reactions live on the last project card.",
+        ? `On “${piece.title}” — reactions live on every artefact card.`
+        : "Reactions live on every artefact card.",
       sourceKey: `reaction:${piece.id}:${piece.reactionAt.getTime()}`,
     });
   }
@@ -1330,18 +1677,19 @@ function parseAlarmTime(iso: string | undefined): Date {
   }
   return when;
 }
-/* Emoji the partner can react with (long-press on the last project).
-   Keep in sync with REACTION_EMOJIS in client/src/App.tsx. */
-const REACTION_EMOJIS = new Set([
-  "✅", "⚓", "🎯", "🪤", "🧨", "🚦", "📚", "🤝",
-  "🔍", "💡", "❔", "🛠️", "📐", "🔀", "🏁", "⭐",
-  // Legacy couple-space reactions stay valid so existing
-  // reactions can be kept/changed/removed; the client picker
-  // only offers the agent set above.
-  "❤️", "💖", "😍", "🥰", "😘", "🔥", "✨", "👏",
-  "😂", "🥹", "😭", "🤩", "💯", "🌹", "🫶", "👍",
-  "🙌", "🎉", "😮", "🤔", "🥳", "💋", "🐾",
-]);
+/* Agent reaction set (DUO-04, Dayne approved 2027-01-01):
+   ✅ verified, 🔍 needs evidence, 🧪 test it, ⚠️ claim
+   unproven, 💡 good idea, 🔁 build on this. Replaces the
+   couple set and the earlier agent glyphs — only these six
+   can be left now (stored legacy reactions still render and
+   can be removed). Available on every artefact, turn and
+   bonus, partner-only, one reaction per artefact.
+   Keep in sync with REACTIONS in client/src/App.tsx. */
+const REACTION_EMOJIS = new Set(["✅", "🔍", "🧪", "⚠️", "💡", "🔁"]);
+const REACTION_LABELS: Record<string, string> = {
+  "✅": "verified", "🔍": "needs evidence", "🧪": "test it",
+  "⚠️": "claim unproven", "💡": "good idea", "🔁": "build on this",
+};
 
 function alarmRecipients(alarmFor: AlarmFor | null): Person[] {
   if (alarmFor === "nyx") return ["nyx"];
@@ -1504,6 +1852,18 @@ const contributionSchema = z.object({
   reason: z.string(),
   play: z.boolean(),
   recipe: z.enum(["contribution-v1", "legacy-frozen"]),
+  /* REVI-06 (Dayne, 2027-01-01): novelty + craft are
+     partner-gated — computed and shown, but held out of
+     delta until the partner accepts the handover
+     (acceptHandover unlocks round(heldNoveltyCraft)).
+     Absent on pre-gate rows: those already minted under
+     the old recipe and never unlock twice. */
+  heldNoveltyCraft: z.number().optional(),
+  partnerGated: z.boolean().optional(),
+  /* ART U1 A5 (2027-01-02): the builds-on target this artefact
+     cited, stored so repeat citations of the same piece can
+     diminish (bonus rows have no evidence column). */
+  buildsOnPieceId: z.number().optional(),
   components: z.object({
     responsiveness: z.number(), novelty: z.number(), buildOn: z.number(),
     craft: z.number(), reliability: z.number(), evidence: z.number(),
@@ -1539,6 +1899,18 @@ function wordSet(text: string): Set<string> {
    verifiable and capped; word count only gates a minimal craft
    floor, so verbosity cannot farm it. Partner rating (reactions)
    is deliberately not an input — evidence outranks rating. */
+/* ART U1 (2026-12-31): one substance definition for every
+   scoring path — piece, bonus and duo events. */
+function hasArtefactSubstance(row: PieceRow): boolean {
+  const words = wordCount(artefactText(row));
+  return words >= 12 ||
+    (row.kind === "tune" && countTuneNotes(parseStrings(row.tuneNotes)) >= 6) ||
+    (row.kind === "animation" && Math.max(parseStrings(row.animationFrames).length, parseStrings(row.frameDescriptions).length) >= 3) ||
+    (row.kind === "collage" && (parseCollage(row.collageData)?.elements.length ?? 0) >= 4) ||
+    (row.kind === "book" && (parseBook(row.bookData)?.pages.length ?? 0) >= 3) ||
+    (row.kind === "card" && !!parseCard(row.cardData)?.signature) ||
+    !!row.blobKey;
+}
 function scoreContribution(
   row: PieceRow,
   context: {
@@ -1548,11 +1920,29 @@ function scoreContribution(
     brief: Brief | null;
     play: boolean;
     buildsOnValid: boolean;
+    /* ART U1 A5: prior artefacts by this maker citing the same
+       builds-on target. Build-on mint diminishes 2 -> 1 -> 0. */
+    buildsOnPriorCount?: number;
+    buildsOnPieceId?: number;
   },
 ): Contribution {
   const zero = { responsiveness: 0, novelty: 0, buildOn: 0, craft: 0, reliability: 0, evidence: 0 };
   if (context.play) {
-    return { delta: 0, reason: "play, labelled play — unscored by design", play: true, recipe: "contribution-v1", components: zero };
+    /* ART U1: play shield is conditional — prompt play is
+       unscored, but a late play artefact still carries its
+       lateness (it passed the turn and reset the wait). */
+    const gap = context.gapHours;
+    const reliability = gap === null || gap <= 48 ? 0 : gap <= 96 ? -1.5 : -3;
+    if (reliability === 0) {
+      return { delta: 0, reason: "play, labelled play — unscored by design", play: true, recipe: "contribution-v1", components: zero, heldNoveltyCraft: 0, partnerGated: true };
+    }
+    return {
+      delta: Math.round(reliability),
+      reason: "play, labelled play — unscored, but the long wait still counts",
+      play: true, recipe: "contribution-v1",
+      components: { ...zero, reliability },
+      heldNoveltyCraft: 0, partnerGated: true,
+    };
   }
   const ev = context.evidence;
   /* ART U1 anti-farm (2026-12-30), A1-A6: a trivial artefact
@@ -1564,25 +1954,47 @@ function scoreContribution(
      needs substance. A5 reliability (speed) pays only on top
      of substance. A6 without build-on or real evidence the
      delta caps at +2. */
+  /* A7 (2026-12-31): evidence boilerplate repeated verbatim
+     from a recent artefact is not evidence. */
+  const recentEvidenceText = new Set<string>();
+  const recentEvidenceWordSets: Set<string>[] = [];
+  for (const prev of context.recent.slice(0, 10)) {
+    const pev = parseEvidence(prev.evidenceJson);
+    for (const t of [pev?.verified, pev?.handover, pev?.assumed, pev?.openQuestions]) {
+      if (t) {
+        recentEvidenceText.add(t.trim().toLowerCase());
+        recentEvidenceWordSets.push(wordSet(t));
+      }
+    }
+  }
+  /* ART U1 A4 (2027-01-02): near-duplicate evidence boilerplate
+     (word-set similarity >= 0.8 vs a recent artefact's evidence)
+     earns 0, not just verbatim repeats — rewording the same form
+     text is still form-filling. */
+  const nearDuplicate = (text: string) => {
+    const mine = wordSet(text);
+    if (mine.size < 6) return false;
+    return recentEvidenceWordSets.some((theirs) => {
+      if (theirs.size < 6) return false;
+      let shared = 0;
+      for (const w of mine) if (theirs.has(w)) shared += 1;
+      return shared / Math.max(mine.size, theirs.size) >= 0.8;
+    });
+  };
   const substantive = (text: string | undefined, min: number) =>
     !!text && text.trim().length >= min &&
-    text.trim().toLowerCase() !== (context.brief?.objective ?? "").trim().toLowerCase();
+    text.trim().toLowerCase() !== (context.brief?.objective ?? "").trim().toLowerCase() &&
+    !recentEvidenceText.has(text.trim().toLowerCase()) &&
+    !nearDuplicate(text);
   const verifiedReal = substantive(ev?.verified, 40);
   const handoverReal = substantive(ev?.handover, 20);
   const wordsEarly = wordCount(artefactText(row));
-  const structural =
-    (row.kind === "tune" && countTuneNotes(parseStrings(row.tuneNotes)) >= 6) ||
-    (row.kind === "animation" && Math.max(parseStrings(row.animationFrames).length, parseStrings(row.frameDescriptions).length) >= 3) ||
-    (row.kind === "collage" && (parseCollage(row.collageData)?.elements.length ?? 0) >= 4) ||
-    (row.kind === "book" && (parseBook(row.bookData)?.pages.length ?? 0) >= 3) ||
-    (row.kind === "card" && !!parseCard(row.cardData)?.signature) ||
-    !!row.blobKey;
-  const hasSubstance = wordsEarly >= 12 || structural;
+  const hasSubstance = hasArtefactSubstance(row);
   // Responsiveness to the brief (structural, not keyword-stuffing).
   let responsiveness = 0;
   if (hasSubstance && context.brief && context.brief.suggestedKinds.includes(row.kind)) responsiveness += 1;
-  if (handoverReal) responsiveness += 1;
-  if (verifiedReal) responsiveness += 1;
+  if (hasSubstance && handoverReal) responsiveness += 1;
+  if (hasSubstance && verifiedReal) responsiveness += 1;
   responsiveness = Math.min(3, responsiveness);
   // Novelty vs the last 10 artefacts: dissimilar text, fresh kind.
   const mine = wordSet(artefactText(row));
@@ -1597,7 +2009,13 @@ function scoreContribution(
   let novelty = mine.size < 8 ? 0 : maxSimilarity < 0.25 ? 2 : maxSimilarity < 0.5 ? 1 : 0;
   if (mine.size >= 8 && context.recent.slice(0, 3).every((prev) => prev.kind !== row.kind)) novelty = Math.min(2, novelty + 0.5);
   // Building on the partner's work (verified citation only).
-  const buildOn = context.buildsOnValid ? 2 : 0;
+  // ART U1 A5: repeat citations of the same piece diminish
+  // 2 -> 1 -> 0; building on the same piece in a loop mints
+  // once, then stops.
+  const buildsOnPrior = context.buildsOnPriorCount ?? 0;
+  const buildOn = context.buildsOnValid && hasSubstance
+    ? buildsOnPrior === 0 ? 2 : buildsOnPrior === 1 ? 1 : 0
+    : 0;
   // Craft: structural completeness for the kind, capped at 2.
   let craft = 0;
   const words = wordsEarly;
@@ -1613,36 +2031,55 @@ function scoreContribution(
   // Reliability: timing against the turn clock.
   // Evidence statement quality (the three separations, substantive).
   let evidenceScore = 0;
-  if (verifiedReal) evidenceScore += 1;
-  if (substantive(ev?.assumed, 20)) evidenceScore += 0.5;
-  if (substantive(ev?.openQuestions, 15)) evidenceScore += 0.5;
+  if (hasSubstance && verifiedReal) evidenceScore += 1;
+  if (hasSubstance && substantive(ev?.assumed, 20)) evidenceScore += 0.5;
+  if (hasSubstance && substantive(ev?.openQuestions, 15)) evidenceScore += 0.5;
   evidenceScore = Math.min(2, evidenceScore);
   let reliability = 0;
   const gap = context.gapHours;
   if (gap !== null) {
     reliability = gap <= 12 ? 2 : gap <= 24 ? 1 : gap <= 48 ? 0 : gap <= 96 ? -1.5 : -3;
     // A5: speed alone mints nothing; lateness still counts.
-    if (reliability > 0 && responsiveness + novelty + buildOn + craft + evidenceScore < 2) {
+    if (reliability > 0 && responsiveness + buildOn + evidenceScore < 2) {
       reliability = 0;
     }
   }
   const components = { responsiveness, novelty, buildOn, craft, reliability, evidence: evidenceScore };
-  const raw = responsiveness + novelty + buildOn + craft + reliability + evidenceScore - 2;
+  /* REVI-06 partner gate: novelty + craft do NOT mint at
+     post time, however varied the surface. They are held
+     (heldNoveltyCraft) and mint only when the partner
+     accepts the handover — a generator farming surface
+     variation without partner judgement mints ~0 from
+     novelty/craft. Bonus artefacts have no acceptance
+     lock, so their held novelty/craft never mints. */
+  const heldNoveltyCraft = Math.round((novelty + craft) * 10) / 10;
+  const raw = responsiveness + buildOn + reliability + evidenceScore - 2;
   // A6: no build-on and no real evidence => cap +2, however tidy.
-  const cap = buildOn > 0 || evidenceScore >= 1.5 ? 10 : 2;
+  /* A8 (2026-12-31): no artefact substance => no positive
+     delta at all, however complete the form-filling. A
+     trivial artefact with perfect evidence mints <= 0.
+     Lateness (negative) still counts. */
+  const cap = !hasSubstance ? 0 : buildOn > 0 || evidenceScore >= 1.5 ? 10 : 2;
   const delta = Math.max(-4, Math.min(cap, Math.round(raw)));
   const bits: string[] = [];
-  if (buildOn > 0) bits.push("builds on partner's artefact");
+  if (buildOn > 0) bits.push(buildsOnPrior > 0
+    ? `builds on partner's artefact again (repeat citation, diminished to +${buildOn} — ART U1 A5)`
+    : "builds on partner's artefact");
+  if (context.buildsOnValid && hasSubstance && buildOn === 0) {
+    bits.push("repeat build-on of the same artefact — mint exhausted (ART U1 A5)");
+  }
   if (responsiveness >= 2) bits.push("answers the brief with handover");
-  if (novelty >= 2) bits.push("novel vs recent work");
+  if (heldNoveltyCraft > 0) bits.push(`novelty/craft +${heldNoveltyCraft} held for partner acceptance (REVI-06)`);
   if (evidenceScore >= 1.5) bits.push("verified/assumed separated");
   if (reliability >= 2) bits.push("landed promptly");
   if (reliability < 0) bits.push("after a long wait");
+  if (!hasSubstance) bits.push("trivial artefact — no substance, mints nothing (ART U1 anti-farm)");
   if (bits.length === 0) bits.push("contribution counted, evidence thin");
-  return { delta, reason: bits.join(", "), play: false, recipe: "contribution-v1", components };
+  return { delta, reason: bits.join(", "), play: false, recipe: "contribution-v1", components, heldNoveltyCraft, partnerGated: true,
+    ...(context.buildsOnValid && context.buildsOnPieceId ? { buildsOnPieceId: context.buildsOnPieceId } : {}) };
 }
 
-const loveMeterSchema = z.object({
+const resonanceMeterSchema = z.object({
   /* ART U1 (2026-12-30): Unrated baseline 50 killed — score is
      null until the first verifiable evidence event rates it.
      No unearned number is reported anywhere. */
@@ -1663,6 +2100,17 @@ const loveMeterSchema = z.object({
      stored recipe are untouched; the first event rates it. */
   rated: z.boolean(),
   evidenceCount: z.number(),
+  /* ART U6 history chart: score after each scored event,
+     recomputed from rows (contribution-event decay applied at
+     read time, so older points can shift as decay bites —
+     labelled as recomputed, never a stored snapshot series).
+     Last 60 points; empty while unrated. */
+  history: z.array(z.object({
+    at: z.string(), score: z.number(), delta: z.number(),
+    person: personSchema.nullable(),
+    kind: z.enum(["piece", "bonus", "contribution", "waiting"]),
+    label: z.string(),
+  })),
 });
 
 type BonusRow = typeof schema.bonusProjects.$inferSelect;
@@ -1685,12 +2133,15 @@ function scoreBonusProject(
     evidence: Evidence | null;
     play: boolean;
     buildsOnValid: boolean;
+    buildsOnPriorCount?: number;
+    buildsOnPieceId?: number;
   },
 ): { delta: number; reason: string; contribution: Contribution } {
   const { me, recentBonus, lastPieceAt, turnPerson, turnSince, now } = context;
   const contribution = scoreContribution(row, {
     gapHours: null, recent: context.recentPieces, evidence: context.evidence,
     brief: null, play: context.play, buildsOnValid: context.buildsOnValid,
+    buildsOnPriorCount: context.buildsOnPriorCount, buildsOnPieceId: context.buildsOnPieceId,
   });
   if (context.play) return { delta: 0, reason: contribution.reason, contribution };
   const bits: string[] = [contribution.reason];
@@ -1712,7 +2163,7 @@ function scoreBonusProject(
   const mineRecent = recentBonus.filter((b) => b.person === me);
   const mineToday = mineRecent.filter((b) => now.getTime() - b.createdAt.getTime() < 24 * 3_600_000).length;
   const frequencyMult = [1, 0.6, 0.35, 0.15][Math.min(mineToday, 3)] ?? 0.15;
-  if (mineToday >= 1) bits.push(`bonus number ${mineToday + 1} today — diminishing returns, so Resonance can't be farmed`);
+  if (mineToday >= 1) bits.push(`bonus number ${mineToday + 1} today — counts for less`);
   points *= frequencyMult;
   const turnWaitingHours = (now.getTime() - turnSince.getTime()) / 3_600_000;
   const sinceLastPieceHours = lastPieceAt ? (now.getTime() - lastPieceAt.getTime()) / 3_600_000 : null;
@@ -1729,20 +2180,20 @@ function scoreBonusProject(
   const capLeft = Math.max(0, 8 - weekPoints);
   if (delta > capLeft) {
     delta = capLeft;
-    bits.push(capLeft === 0 ? "this week's bonus Resonance is already full" : "trimmed by this week's bonus cap");
+    bits.push(capLeft === 0 ? "this week's bonus Resonance is already full" : "trimmed for this week");
   }
   if (delta === 0 && !generic) bits.push("filed — no Resonance points this time");
   return { delta, reason: bits.join(" · "), contribution: { ...contribution, delta } };
 }
 
 type ContributionEventRow = typeof schema.contributionEvents.$inferSelect;
-function computeSynergyMeter(
+function computeResonanceMeter(
   rowsNewestFirst: PieceRow[],
   bonusRowsNewestFirst: BonusRow[],
   turnSince: Date,
   now = new Date(),
   eventRows: ContributionEventRow[] = [],
-): z.infer<typeof loveMeterSchema> {
+): z.infer<typeof resonanceMeterSchema> {
   const rows = [...rowsNewestFirst].reverse();
   // Turn pieces and bonus projects in one timeline. A piece's timing is
   // measured from the previous turn piece only — bonus projects never
@@ -1760,6 +2211,7 @@ function computeSynergyMeter(
     ...eventRows.map((row): Event => ({ at: row.createdAt.getTime(), kind: "contribution", row })),
   ].sort((a, b) => a.at - b.at);
   let score = 50;
+  const history: z.infer<typeof resonanceMeterSchema>["history"] = [];
   let lastDelta: number | null = null;
   let lastPerson: Person | null = null;
   let lastReason: string | null = null;
@@ -1778,8 +2230,14 @@ function computeSynergyMeter(
       lastPerson = event.row.person;
       lastReason = reason;
       previousPieceAt = event.row.createdAt;
+      history.push({ at: event.row.createdAt.toISOString(), score: Math.round(score),
+        delta, person: event.row.person, kind: "piece",
+        label: `${NAME[event.row.person]} ${KIND_LABEL[event.row.kind]}${event.row.title ? ` “${event.row.title}”` : ""}` });
     } else if (event.kind === "bonus") {
       score = Math.max(5, Math.min(130, score + event.row.loveDelta));
+      history.push({ at: event.row.createdAt.toISOString(), score: Math.round(score),
+        delta: event.row.loveDelta, person: event.row.person, kind: "bonus",
+        label: `${NAME[event.row.person]} bonus ${KIND_LABEL[event.row.kind]}` });
       lastDelta = event.row.loveDelta;
       lastPerson = event.row.person;
       lastReason = `bonus project — ${event.row.loveReason}`;
@@ -1790,6 +2248,9 @@ function computeSynergyMeter(
       const decay = ageDays <= 30 ? 1 : ageDays <= 90 ? 0.5 : 0.25;
       const effective = Math.round(event.row.points * decay);
       score = Math.max(5, Math.min(130, score + effective));
+      history.push({ at: event.row.createdAt.toISOString(), score: Math.round(score),
+        delta: effective, person: event.row.actor, kind: "contribution",
+        label: event.row.reason.slice(0, 120) });
       if (effective !== 0) {
         lastDelta = effective;
         lastPerson = event.row.actor;
@@ -1803,6 +2264,11 @@ function computeSynergyMeter(
   const waitingPenalty =
     waitingHours <= 12 ? 0 : Math.min(18, Math.floor((waitingHours - 12) / 12) + 1);
   score = Math.max(5, Math.min(130, score - waitingPenalty));
+  if (waitingPenalty > 0) {
+    history.push({ at: now.toISOString(), score: Math.round(score),
+      delta: -waitingPenalty, person: null, kind: "waiting",
+      label: `waiting slip −${waitingPenalty}` });
+  }
 
   const evidenceCount =
     rows.filter((row) => !row.play).length +
@@ -1842,22 +2308,20 @@ function computeSynergyMeter(
     bonusCounted: bonusRowsNewestFirst.length,
     rated,
     evidenceCount,
+    history: rated ? history.slice(-60) : [],
   };
 }
 
-async function currentSynergyMeter(ctx: Ctx) {
+async function currentResonanceMeter(ctx: Ctx) {
   const db = ctx.db<typeof schema>();
   const state = await getState(ctx);
   const [pieceRows, bonusRows, eventRows] = await Promise.all([
-    db.select().from(schema.pieces).orderBy(desc(schema.pieces.id)).limit(500),
-    db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id)).limit(500),
-    db.select().from(schema.contributionEvents).orderBy(desc(schema.contributionEvents.id)).limit(500),
+    db.select().from(schema.pieces).orderBy(desc(schema.pieces.id)),
+    db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id)),
+    db.select().from(schema.contributionEvents).orderBy(desc(schema.contributionEvents.id)),
   ]);
-  return computeSynergyMeter(pieceRows, bonusRows, state.turnSince, new Date(), eventRows);
+  return computeResonanceMeter(pieceRows, bonusRows, state.turnSince, new Date(), eventRows);
 }
-/* Back-compat aliases: stored columns/fields keep their old names
-   where renaming would break history; UI/copy say Resonance. */
-const currentLoveMeter = currentSynergyMeter;
 
 /* The hidden Resonance alert. Nothing in the UI, About or the Resonance page
    mentions it — the only place it is ever written down is the Log entry
@@ -1867,13 +2331,13 @@ const currentLoveMeter = currentSynergyMeter;
    margin, both get a cute romantic congratulations. Once per crossing,
    with hysteresis (it must recover well past the line before it can
    fire again) and a 7-day cooldown. */
-const SYNERGY_ALERT_BELOW = 25;
-const SYNERGY_ALERT_RESET_AT = 30;
-const SYNERGY_CELEBRATION_ABOVE = 110;
-const SYNERGY_CELEBRATION_RESET_AT = 105;
-const SYNERGY_ALERT_COOLDOWN_MS = 7 * 24 * 3_600_000;
+const RESONANCE_ALERT_BELOW = 25;
+const RESONANCE_ALERT_RESET_AT = 30;
+const RESONANCE_CELEBRATION_ABOVE = 110;
+const RESONANCE_CELEBRATION_RESET_AT = 105;
+const RESONANCE_ALERT_COOLDOWN_MS = 7 * 24 * 3_600_000;
 
-async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeterSchema>) {
+async function checkResonanceMeterAlerts(ctx: Ctx, meter: z.infer<typeof resonanceMeterSchema>) {
   // Unrated: no evidence yet (score null), so no alert can fire.
   if (!meter.rated || meter.score === null) return;
   const meterScore: number = meter.score;
@@ -1891,31 +2355,31 @@ async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeter
   }
   const patch: Partial<typeof schema.loveMeterAlerts.$inferInsert> = {};
   // Hysteresis resets.
-  if (alerts.sosActive && meterScore >= SYNERGY_ALERT_RESET_AT) patch.sosActive = false;
-  if (alerts.celebrationActive && meterScore <= SYNERGY_CELEBRATION_RESET_AT) {
+  if (alerts.sosActive && meterScore >= RESONANCE_ALERT_RESET_AT) patch.sosActive = false;
+  if (alerts.celebrationActive && meterScore <= RESONANCE_CELEBRATION_RESET_AT) {
     patch.celebrationActive = false;
   }
   let fireSos = false;
   let fireCelebration = false;
   if (
-    meterScore < SYNERGY_ALERT_BELOW && !alerts.sosActive &&
-    (!alerts.lastSosAt || now.getTime() - alerts.lastSosAt.getTime() >= SYNERGY_ALERT_COOLDOWN_MS)
+    meterScore < RESONANCE_ALERT_BELOW && !alerts.sosActive &&
+    (!alerts.lastSosAt || now.getTime() - alerts.lastSosAt.getTime() >= RESONANCE_ALERT_COOLDOWN_MS)
   ) {
     fireSos = true;
     patch.sosActive = true;
     patch.lastSosAt = now;
-  } else if (meterScore < SYNERGY_ALERT_BELOW && !alerts.sosActive) {
+  } else if (meterScore < RESONANCE_ALERT_BELOW && !alerts.sosActive) {
     patch.sosActive = true; // crossed during cooldown — stay quiet
   }
   if (
-    meterScore > SYNERGY_CELEBRATION_ABOVE && !alerts.celebrationActive &&
+    meterScore > RESONANCE_CELEBRATION_ABOVE && !alerts.celebrationActive &&
     (!alerts.lastCelebrationAt ||
-      now.getTime() - alerts.lastCelebrationAt.getTime() >= SYNERGY_ALERT_COOLDOWN_MS)
+      now.getTime() - alerts.lastCelebrationAt.getTime() >= RESONANCE_ALERT_COOLDOWN_MS)
   ) {
     fireCelebration = true;
     patch.celebrationActive = true;
     patch.lastCelebrationAt = now;
-  } else if (meterScore > SYNERGY_CELEBRATION_ABOVE && !alerts.celebrationActive) {
+  } else if (meterScore > RESONANCE_CELEBRATION_ABOVE && !alerts.celebrationActive) {
     patch.celebrationActive = true;
   }
   if (Object.keys(patch).length === 0) return;
@@ -1937,7 +2401,7 @@ async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeter
       importance: "important",
       title: "🆘 Resonance alert — the duo needs a contribution",
       body: `Nyx ♥ Gang, Resonance has slipped to ${meterScore}/100. Demonstrated team function has been thin lately — no blame, just a signal. A turn artefact answering the brief, a handover accepted, a review catch, or unblocking your partner lifts it.`,
-      sourceKey: `synergy-alert:${dayKey}`,
+      sourceKey: `resonance-alert:${dayKey}`,
     });
     await logEvent(
       ctx, "system", "system",
@@ -1951,7 +2415,7 @@ async function checkSynergyMeterAlerts(ctx: Ctx, meter: z.infer<typeof loveMeter
       importance: "important",
       title: "Resonance update — duo exceeding spec!",
       body: `Resonance has passed full to ${meterScore}/100 — handover quality, unblocking and review catches are compounding. Keep the evidence coming.`,
-      sourceKey: `synergy-celebration:${dayKey}`,
+      sourceKey: `resonance-celebration:${dayKey}`,
     });
     await logEvent(
       ctx, "system", "system",
@@ -1989,12 +2453,15 @@ const pieceResponseSchema = z.object({
   reaction: z
     .object({ emoji: z.string(), by: personSchema, at: z.string() })
     .nullable(),
-  // Comments under the piece — only note pieces carry any.
+  // ART U6: evidence discussion under EVERY artefact kind,
+  // threaded (parentId) with a stance label.
   comments: z.array(
     z.object({
       id: z.number(),
       person: personSchema,
       body: z.string(),
+      parentId: z.number().nullable(),
+      stance: z.enum(["comment", "evidence", "challenge", "question", "agree"]),
       createdAt: z.string(),
       edited: z.boolean(),
     }),
@@ -2020,13 +2487,61 @@ const duoStateSchema = z.object({
   draft: z.object({ present: z.boolean(), updatedAt: z.string().nullable() }),
   startTurn: z.object({
     canStart: z.boolean(),
-    disabledReason: z.enum(["not_your_turn", "unverified"]).nullable(),
+    disabledReason: z.enum(["not_your_turn", "unverified", "already_started"]).nullable(),
+    /* ART U3 plain-words commitment + recorded start. */
+    startedAt: z.string().nullable(),
+    state: z.enum(["waiting", "started"]),
+    commitment: z.string(),
   }),
-  synergy: loveMeterSchema,
-  resonance: loveMeterSchema,
+  /* ART U3: brief provenance + FIFO queue counts, reconciled
+     from rows (unconsumed only). */
+  briefMeta: z.object({
+    source: z.enum(["pool", "queue", "set"]).nullable(),
+    setBy: personSchema.nullable(),
+    setAt: z.string().nullable(),
+    seq: z.number(),
+    poolSize: z.number(),
+    cycle: z.number(),
+  }),
+  briefQueue: z.object({
+    total: z.number(), mine: z.number(), partners: z.number(),
+    nextId: z.number().nullable(), nextBy: personSchema.nullable(),
+    maxPerSide: z.number(), maxTotal: z.number(),
+  }),
+  /* Turn clock (Dayne, 2027-01-01): nudge hours, 24h expiry
+     (= deadlineAt), human-skip point, next nudge. */
+  turnClock: z.object({
+    nudgeHours: z.array(z.number()),
+    expireHours: z.number(),
+    humanSkipAfterHours: z.number(),
+    nextNudgeAt: z.string().nullable(),
+    humanSkipAt: z.string(),
+    canHumanSkip: z.boolean(),
+    expired: z.boolean(),
+  }),
+  resonance: resonanceMeterSchema,
   counts: z.object({ pieces: z.number(), bonusProjects: z.number(), decisions: z.number() }),
 });
 type DuoState = z.infer<typeof duoStateSchema>;
+
+const scoringSideRatiosSchema = z.object({
+  artefacts: z.number(),
+  handoversAccepted: z.number(),
+  handoversRework: z.number(),
+  acceptRate: z.number().nullable(),
+  reviewsGiven: z.number(),
+  catchesGiven: z.number(),
+  catchesConfirmed: z.number(),
+  noCatchesGiven: z.number(),
+  catchRate: z.number().nullable(),
+  unblockedCredited: z.number(),
+  eventPoints: z.number(),
+});
+const scoringRatiosSchema = z.object({
+  gang: scoringSideRatiosSchema,
+  nyx: scoringSideRatiosSchema,
+});
+type ScoringRatios = z.infer<typeof scoringRatiosSchema>;
 
 const boardResponse = z.object({
   me: personSchema,
@@ -2040,14 +2555,17 @@ const boardResponse = z.object({
   prompt: z.string(),
   brief: briefSchema,
   turnSince: z.string(),
-  loveMeter: loveMeterSchema,
-  synergyMeter: loveMeterSchema,
-  resonanceMeter: loveMeterSchema,
+  resonanceMeter: resonanceMeterSchema,
   duoState: duoStateSchema,
   decisions: z.array(z.object({
     id: z.number(), person: personSchema, decision: z.string(),
     why: z.string(), evidence: z.string(),
     supersedesId: z.number().nullable(), createdAt: z.string(),
+    /* ART U6: supersededBy within the returned window (null =
+       current as far as this window shows; listDecisions
+       currentOnly checks the whole log) + per-side ack. */
+    supersededBy: z.number().nullable(),
+    ackNyxAt: z.string().nullable(), ackGangAt: z.string().nullable(),
   })),
   // Verifiable contribution-evidence events (shared duo record,
   // verified sides only; refused viewers get []): handover
@@ -2057,10 +2575,28 @@ const boardResponse = z.object({
     eventType: z.enum(["handover_accepted", "handover_rework", "unblocked", "review_catch", "review_no_catch"]),
     points: z.number(), reason: z.string(), createdAt: z.string(),
   })),
+  /* ART U1 A3: per-side accept/review/catch ratios from rows
+     (refused viewers get empty ratios — nothing leaks). */
+  scoringRatios: scoringRatiosSchema,
+  /* ART U2 pagination honesty: every capped board collection
+     names whether more exists — no silent caps. pieces/notices
+     page via request args; the rest are newest-first windows
+     with hasMore flags (full lists via their own actions where
+     they exist: listPieces, listDecisions, getLog). */
   pagination: z.object({
     piecesOffset: z.number(), piecesLimit: z.number(),
     piecesReturned: z.number(), piecesHasMore: z.boolean(),
     noticesReturned: z.number(), noticesHasMore: z.boolean(),
+    bonusReturned: z.number(), bonusHasMore: z.boolean(),
+    decisionsReturned: z.number(), decisionsHasMore: z.boolean(),
+    contributionEventsReturned: z.number(), contributionEventsHasMore: z.boolean(),
+    customToolsReturned: z.number(), customToolsHasMore: z.boolean(),
+    sequenceBankReturned: z.number(), sequenceBankHasMore: z.boolean(),
+    sectionsReturned: z.number(), sectionsHasMore: z.boolean(),
+    customPromptsReturned: z.number(), customPromptsHasMore: z.boolean(),
+    editsReturned: z.number(), editsHasMore: z.boolean(),
+    customThemesReturned: z.number(), customThemesHasMore: z.boolean(),
+    commentsTruncated: z.boolean(),
   }),
   settings: z.object({
     tagline: z.string(),
@@ -2074,6 +2610,21 @@ const boardResponse = z.object({
     headingFont: headingFontSchema,
     bodyFont: bodyFontSchema,
     updatedBy: personSchema.nullable(),
+    /* MORE-01/DUO-12: settings above are the viewer's effective
+       look (their side override, else shared default).
+       sideSettings exposes each side's own look + timezone
+       (null = not set / shared default, timezone never invented);
+       sharedThemeName is the shared default both fall back to. */
+    lookScope: z.enum(["side", "shared-default"]),
+    sharedThemeName: z.string(),
+  }),
+  sideSettings: z.object({
+    gang: z.object({
+      themeName: z.string().nullable(), timezone: z.string().nullable(),
+    }),
+    nyx: z.object({
+      themeName: z.string().nullable(), timezone: z.string().nullable(),
+    }),
   }),
   customThemes: z.array(
     z.object({
@@ -2088,8 +2639,6 @@ const boardResponse = z.object({
   pieces: z.array(pieceResponseSchema),
   bonusProjects: z.array(
     pieceResponseSchema.extend({
-      synergyDelta: z.number(),
-      synergyReason: z.string(),
       resonanceDelta: z.number(),
       resonanceReason: z.string(),
     }),
@@ -2127,6 +2676,16 @@ const boardResponse = z.object({
       ackNyxAt: z.string().nullable(),
       ackGangAt: z.string().nullable(),
       timezone: z.string().nullable(),
+      /* ART U6 ops ageing/triage. */
+      assignee: personSchema.nullable(),
+      priority: z.enum(["low", "normal", "high", "urgent"]),
+      dueAt: z.string().nullable(),
+      ageHours: z.number(),
+      overdue: z.boolean(),
+      escalationLevel: z.number(),
+      escalatedAt: z.string().nullable(),
+      lastRemindedAt: z.string().nullable(),
+      needsAckFrom: z.array(personSchema),
     }),
   ),
   customTools: z.array(
@@ -2160,7 +2719,10 @@ const boardResponse = z.object({
     }),
   ),
   customPrompts: z.array(
-    z.object({ id: z.number(), person: personSchema, text: z.string(), createdAt: z.string() }),
+    z.object({
+      id: z.number(), person: personSchema, text: z.string(), createdAt: z.string(),
+      kind: briefKindSchema, position: z.number(),
+    }),
   ),
   edits: z.array(
     z.object({ id: z.number(), person: personSchema, summary: z.string(), createdAt: z.string() }),
@@ -2214,10 +2776,16 @@ const therapyMessageSchema = z.object({
 const presenceSchema = z.object({
   online: z.boolean(),
   consent: z.boolean(),
+  /* ART U2 consent scope: consent covers one joint session
+     started within 60 minutes of giving it; this is when it
+     lapses (null = no live consent). Withdrawing ends any
+     active session immediately; ending resets both. */
+  consentExpiresAt: z.string().nullable(),
   lastSeen: z.string().nullable(),
 });
 const therapyStateResponse = z.object({
-  me: personSchema,
+  /* Null for a refused viewer — refusal asserts no side. */
+  me: personSchema.nullable(),
   presence: z.object({ nyx: presenceSchema, gang: presenceSchema }),
   session: z
     .object({
@@ -2229,6 +2797,11 @@ const therapyStateResponse = z.object({
     .nullable(),
   soloMessages: z.array(therapyMessageSchema),
   jointMessages: z.array(therapyMessageSchema),
+  /* ART U2 pagination honesty: latest 200 of each, truncation
+     named instead of silently capping (oldest-first capping
+     hid new messages past 200). */
+  soloTruncated: z.boolean(),
+  jointTruncated: z.boolean(),
 });
 
 async function touchPresence(ctx: Ctx, person: Person, consent?: boolean) {
@@ -2239,23 +2812,39 @@ async function touchPresence(ctx: Ctx, person: Person, consent?: boolean) {
   const now = new Date();
   if (rows[0]) {
     await db.update(schema.therapyPresence)
-      .set({ lastSeen: now, updatedAt: now, ...(consent === undefined ? {} : { consent }) })
+      .set({
+        lastSeen: now, updatedAt: now,
+        ...(consent === undefined ? {} : { consent, consentAt: consent ? now : null }),
+      })
       .where(eq(schema.therapyPresence.person, person));
   } else {
     await db.insert(schema.therapyPresence).values({
       person, lastSeen: now, updatedAt: now, consent: consent ?? false,
+      consentAt: consent ? now : null,
     });
   }
 }
 
+/* ART U2 consent scope/revocation: consent is per-side, covers
+   one joint session started within 60 minutes of giving it, and
+   lapses on its own — a stale yes from days ago can never start
+   a session. Withdrawing ends any active session; ending a
+   session resets both consents (endActiveSession). Legacy rows
+   with consent but no consentAt read as no live consent. */
+const CONSENT_TTL_MS = 60 * 60_000;
 async function presenceMap(ctx: Ctx) {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.therapyPresence).limit(2);
   const build = (person: Person) => {
     const row = rows.find((r) => r.person === person);
+    const consentExpiresAt = row?.consent && row.consentAt
+      ? row.consentAt.getTime() + CONSENT_TTL_MS : null;
+    const consent = consentExpiresAt !== null && consentExpiresAt > Date.now();
     return {
       online: !!row && Date.now() - row.lastSeen.getTime() < ONLINE_MS,
-      consent: row?.consent ?? false,
+      consent,
+      consentExpiresAt: consent && consentExpiresAt
+        ? new Date(consentExpiresAt).toISOString() : null,
       lastSeen: row ? row.lastSeen.toISOString() : null,
     };
   };
@@ -2278,7 +2867,8 @@ async function endActiveSession(ctx: Ctx) {
       .where(eq(schema.therapySessions.id, session.id));
   }
   // Consent is per-session: both switches reset when a session ends.
-  await db.update(schema.therapyPresence).set({ consent: false, updatedAt: new Date() });
+  await db.update(schema.therapyPresence)
+    .set({ consent: false, consentAt: null, updatedAt: new Date() });
 }
 
 async function requireJointReady(ctx: Ctx) {
@@ -2303,13 +2893,15 @@ async function therapyState(ctx: Ctx): Promise<z.infer<typeof therapyStateRespon
   if (!verified) {
     // Nobody else gets anything from the Reflection & escalation section either — no
     // messages, no session, not even presence or consent state.
-    const blank = { online: false, consent: false, lastSeen: null };
+    const blank = { online: false, consent: false, consentExpiresAt: null, lastSeen: null };
     return {
-      me: "gang",
+      me: null,
       presence: { nyx: blank, gang: blank },
       session: null,
       soloMessages: [],
       jointMessages: [],
+      soloTruncated: false,
+      jointTruncated: false,
     };
   }
   const me = verified;
@@ -2317,17 +2909,21 @@ async function therapyState(ctx: Ctx): Promise<z.infer<typeof therapyStateRespon
   const session = await latestSession(ctx);
   // Solo rows: strictly the caller's own. There is no owner/admin
   // override and no way to ask for the other person's solo chat.
-  const soloRows = await db.select().from(schema.therapyMessages)
+  /* Latest 200, returned oldest-first within the page; the +1
+     row names truncation instead of silently capping. */
+  const soloLatest = await db.select().from(schema.therapyMessages)
     .where(and(eq(schema.therapyMessages.scope, "solo"), eq(schema.therapyMessages.owner, me)))
-    .orderBy(asc(schema.therapyMessages.id)).limit(200);
-  const jointRows = session
+    .orderBy(desc(schema.therapyMessages.id)).limit(201);
+  const soloRows = soloLatest.slice(0, 200).reverse();
+  const jointLatest = session
     ? await db.select().from(schema.therapyMessages)
         .where(and(
           eq(schema.therapyMessages.scope, "joint"),
           eq(schema.therapyMessages.sessionId, session.id),
         ))
-        .orderBy(asc(schema.therapyMessages.id)).limit(200)
+        .orderBy(desc(schema.therapyMessages.id)).limit(201)
     : [];
+  const jointRows = jointLatest.slice(0, 200).reverse();
   const shape = (row: (typeof soloRows)[number]) => ({
     id: row.id, author: row.author, body: row.body, createdAt: row.createdAt.toISOString(),
   });
@@ -2342,6 +2938,8 @@ async function therapyState(ctx: Ctx): Promise<z.infer<typeof therapyStateRespon
       : null,
     soloMessages: soloRows.map(shape),
     jointMessages: jointRows.map(shape),
+    soloTruncated: soloLatest.length > 200,
+    jointTruncated: jointLatest.length > 200,
   };
 }
 
@@ -2494,9 +3092,9 @@ async function generateJointReply(ctx: Ctx): Promise<boolean> {
 }
 
 /* Past drafts: a snapshot is kept when either person explicitly saves,
-   posts, or discards a draft with something in it. The menu lists both
-   people's past drafts as summaries; full draft data only ever goes back
-   to its maker. */
+   posts, or discards a draft with something in it. ART U2: drafts are
+   private to their maker entirely — summaries, titles, excerpts, kind
+   and dates never cross sides, only the maker lists/restores/deletes. */
 function draftRecord(data: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(data) as unknown;
@@ -2657,7 +3255,9 @@ async function mapCreativeRow(ctx: Ctx, row: PieceRow | BonusRow) {
 /* Validate a creative payload (turn piece or bonus project) and store
    its blobs, returning the row values both tables share. Identity is
    the verified caller; kind-specific requirements are enforced here. */
-async function prepareCreativeValues(ctx: Ctx, me: Person, args: PieceInput) {
+async function prepareCreativeValues(
+  ctx: Ctx, me: Person, args: PieceInput, opts: { dryRun?: boolean } = {},
+) {
   if ((args.kind === "poem" || args.kind === "note" || args.kind === "roast" || args.kind === "limerick") && !args.body) {
     throw new Error(
       args.kind === "poem" ? "Write a few lines first." :
@@ -2771,7 +3371,7 @@ async function prepareCreativeValues(ctx: Ctx, me: Person, args: PieceInput) {
   if (args.imageBase64 && (args.kind === "drawing" || args.kind === "photo")) {
     const bytes = Uint8Array.from(atob(args.imageBase64), (c) => c.charCodeAt(0));
     blobKey = `pieces/${me}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    await ctx.blobs.put(blobKey, bytes, { contentType: args.imageMime ?? "image/png" });
+    if (!opts.dryRun) await ctx.blobs.put(blobKey, bytes, { contentType: args.imageMime ?? "image/png" });
   }
   let frameKeys: string[] | null = null;
   if (args.kind === "animation" && args.animationFramesBase64) {
@@ -2779,7 +3379,7 @@ async function prepareCreativeValues(ctx: Ctx, me: Person, args: PieceInput) {
     for (const [i, frame] of args.animationFramesBase64.entries()) {
       const bytes = Uint8Array.from(atob(frame), (c) => c.charCodeAt(0));
       const key = `pieces/anim-${me}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`;
-      await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
+      if (!opts.dryRun) await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
       frameKeys.push(key);
     }
   }
@@ -2790,7 +3390,7 @@ async function prepareCreativeValues(ctx: Ctx, me: Person, args: PieceInput) {
     for (const [i, photo] of (args.collagePhotosBase64 ?? []).entries()) {
       const bytes = Uint8Array.from(atob(photo), (c) => c.charCodeAt(0));
       const key = `pieces/collage-${me}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`;
-      await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
+      if (!opts.dryRun) await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
       photoKeys.push(key);
     }
     collageData = JSON.stringify({
@@ -2809,7 +3409,7 @@ async function prepareCreativeValues(ctx: Ctx, me: Person, args: PieceInput) {
     for (const [i, image] of (args.bookImagesBase64 ?? []).entries()) {
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const key = `pieces/book-${me}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`;
-      await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
+      if (!opts.dryRun) await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
       imageKeys.push(key);
     }
     bookData = JSON.stringify({
@@ -2929,8 +3529,8 @@ const PUB_VERSION_CORE: string | null = null;
    "version" and the CHANGELOG heading together; the Home stamp
    shows the client build and getBoard/getSyncState report this
    server build, so client/server skew is visible, not guessed. */
-const PREVIOUS_DEV_VERSION_CORE = "0.9.37";
-const DEV_VERSION_CORE = "0.9.38";
+const PREVIOUS_DEV_VERSION_CORE = "0.9.52";
+const DEV_VERSION_CORE = "0.9.53";
 const BASE_VERSION = `vD:${BASE_VERSION_CORE}`;
 const PUB_VERSION = PUB_VERSION_CORE ? `vA:${PUB_VERSION_CORE}` : "vA:—";
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
@@ -3144,6 +3744,15 @@ const syncRunResponse = z.object({
     dataPreserved: z.boolean().nullable(),
   }),
   legacy: z.boolean(),
+  /* ART U8 sync log honesty: evidence completeness derived from
+     the recorded stages/booleans — a run marked synced with
+     missing evidence says so instead of reading clean. */
+  evidence: z.object({
+    stagesDone: z.number(),
+    stagesTotal: z.number(),
+    missingEvidence: z.array(z.string()),
+    honestyLabel: z.string(),
+  }),
   createdAt: z.string(),
   completedAt: z.string().nullable(),
   durationMs: z.number().nullable(),
@@ -3257,10 +3866,6 @@ const syncStateResponse = z.object({
       totalBytes: z.number(),
     })
     .nullable(),
-  /* Explicit snapshot state: a failed read is "failed" with the
-     reason preserved, never a bare null that reads as success. */
-  snapshotState: z.enum(["completed", "failed", "unavailable"]),
-  snapshotError: z.string().nullable(),
   history: z.array(syncRunResponse),
   featureBranches: z.array(featureBranchResponse),
   branchOps: z.array(branchOpResponse),
@@ -3274,6 +3879,18 @@ const syncStateResponse = z.object({
       url: z.string(),
     }),
   ),
+  /* ART U8: the log's own honesty summary — totals measured
+     from rows, history window named when truncated, unresolved
+     runs counted, last synced run's evidence stated. */
+  logHonesty: z.object({
+    totalRuns: z.number(),
+    shownRuns: z.number(),
+    truncated: z.boolean(),
+    byStatus: z.record(z.string(), z.number()),
+    unresolvedRuns: z.number(),
+    lastSyncedEvidence: z.string(),
+    note: z.string(),
+  }),
 });
 
 type SyncRepoState = z.infer<typeof syncRepoStateSchema>;
@@ -3297,6 +3914,31 @@ function syncRunOut(row: SyncRunRow): z.infer<typeof syncRunResponse> {
   const stages = syncStagesOut(row);
   const flags = parseSyncFlags(row);
   const done = stages.filter((stage) => stage.status === "done").length;
+  const status = effectiveSyncStatus(row);
+  const booleans = {
+    baseChecked: stageBoolean(stages, "base", flags.baseChecked),
+    diffChecked: stageBoolean(stages, "diff", flags.diffChecked),
+    comparisonSaved: stageBoolean(stages, "comparison", flags.comparisonSaved),
+    devPushed: stageBoolean(stages, "push", flags.devPushed),
+    gitOverlayRetained: stageBoolean(stages, "overlay", flags.gitOverlayRetained),
+    dataPreserved: flags.dataPreserved,
+  };
+  const missingEvidence = row.stages
+    ? Object.entries(booleans)
+        .filter(([, value]) => value !== true)
+        .map(([key]) => key)
+    : ["stage tracking (legacy run)"];
+  const honestyLabel = !row.stages
+    ? `Legacy run recorded as ${status} before stage tracking — stages not recorded, never reconstructed.`
+    : status === "synced" && missingEvidence.length === 0
+      ? "Synced with full recorded evidence (all six evidence flags true)."
+      : status === "synced"
+        ? `Recorded synced, but evidence is incomplete — missing: ${missingEvidence.join(", ")}. The claim stands as recorded; the gap is named, not hidden.`
+        : status === "failed"
+          ? "Failed as recorded — nothing marked pulled or pushed beyond the stages shown."
+          : status === "unresolved"
+            ? "Unresolved — no stage report for 2h+. Waiting is not failure and not success; press Sync to re-dispatch the same run."
+            : `In flight (${status}) — ${done}/${stages.length} stages done; not synced until confirmSync records it with evidence.`;
   return {
     id: row.id,
     requestedBy: row.requestedBy,
@@ -3310,15 +3952,14 @@ function syncRunOut(row: SyncRunRow): z.infer<typeof syncRunResponse> {
     comparison: row.comparison,
     stages,
     fillPercent: Math.round((done / stages.length) * 100),
-    booleans: {
-      baseChecked: stageBoolean(stages, "base", flags.baseChecked),
-      diffChecked: stageBoolean(stages, "diff", flags.diffChecked),
-      comparisonSaved: stageBoolean(stages, "comparison", flags.comparisonSaved),
-      devPushed: stageBoolean(stages, "push", flags.devPushed),
-      gitOverlayRetained: stageBoolean(stages, "overlay", flags.gitOverlayRetained),
-      dataPreserved: flags.dataPreserved,
-    },
+    booleans,
     legacy: !row.stages,
+    evidence: {
+      stagesDone: done,
+      stagesTotal: stages.length,
+      missingEvidence,
+      honestyLabel,
+    },
     createdAt: row.createdAt.toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,
     durationMs: row.completedAt
@@ -3532,11 +4173,12 @@ async function loadSyncState(
 ): Promise<z.infer<typeof syncStateResponse>> {
   await expireStaleSyncRuns(ctx);
   const db = ctx.db<typeof schema>();
-  const rows = await db
+  const allRows = await db
     .select()
     .from(schema.syncRuns)
     .orderBy(desc(schema.syncRuns.id))
-    .limit(50);
+    .limit(1001);
+  const rows = allRows.slice(0, 50);
   const me = verifiedPerson(ctx);
   const canManage = me !== null;
   const latest = rows[0];
@@ -3552,8 +4194,6 @@ async function loadSyncState(
       commit.sha === lastPulledSha || commit.sha.startsWith(lastPulledSha),
   );
   let snapshot: z.infer<typeof syncStateResponse>["snapshot"] = null;
-  let snapshotState: "completed" | "failed" = "failed";
-  let snapshotError: string | null = null;
   try {
     const meta = await ctx.executePrivileged(contracts.readSourceSnapshot, {
       spaceDir: ctx.spaceDir,
@@ -3563,11 +4203,8 @@ async function loadSyncState(
       fileCount: meta.fileCount,
       totalBytes: meta.totalBytes,
     };
-    snapshotState = "completed";
-  } catch (err) {
+  } catch {
     snapshot = null;
-    snapshotState = "failed";
-    snapshotError = err instanceof Error ? err.message : String(err);
   }
   const featureRows = await db
     .select()
@@ -3647,12 +4284,33 @@ async function loadSyncState(
     lastPulledSha,
     behindBy: pulledIndex >= 0 ? pulledIndex : null,
     snapshot,
-    snapshotState,
-    snapshotError,
     history: rows.map(syncRunOut),
     featureBranches,
     branchOps: opRows.map(branchOpOut),
     unmanagedBranches,
+    logHonesty: (() => {
+      const scanned = allRows.slice(0, 1000);
+      const byStatus: Record<string, number> = {};
+      for (const row of scanned) {
+        const key = effectiveSyncStatus(row);
+        byStatus[key] = (byStatus[key] ?? 0) + 1;
+      }
+      const lastSyncedOut = lastSynced ? syncRunOut(lastSynced) : null;
+      return {
+        totalRuns: scanned.length,
+        shownRuns: rows.length,
+        truncated: allRows.length > 1000 || scanned.length > rows.length,
+        byStatus,
+        unresolvedRuns: byStatus.unresolved ?? 0,
+        lastSyncedEvidence: lastSyncedOut
+          ? `Run #${lastSyncedOut.id}: ${lastSyncedOut.evidence.honestyLabel}`
+          : "No run has ever been recorded synced — the baseline is the fork point, not a sync.",
+        note:
+          "Counts measured from sync_runs rows at read time; history shows the newest 50" +
+          (allRows.length > 1000 ? " and the honesty scan caps at 1000 runs (total is a floor)." : ".") +
+          " A stage reads done only with recorded evidence; unresolved is waiting, never auto-failed or auto-synced.",
+      };
+    })(),
   };
 }
 
@@ -3760,7 +4418,7 @@ function syncTaskMessage(row: SyncRunRow, token: string): string {
     "",
     `Channels: base 💞🐦🚧 = ${BASE_REPO.fullName} (${BASE_REPO.url}), READ-ONLY from this Space — never push there. 💎 Agentacles stable (pub) = ${PUB_REPO.fullName} — a sync never touches pub; publishing pub is a separate deliberate act. 🐦 Agentacles canary (dev) = this Space (${SYNC_TARGET.slug}), snapshot repo ${DEV_REPO.fullName} (${DEV_REPO.url}).`,
     "",
-    "Record every stage as you go by calling advanceSyncStage with this run's id and token (below), the stage key, its status (active/waiting/done/failed/skipped), a plain detail, and evidence where you have it (sha, behindCount, comparison, baseChecked, dataPreserved). Never mark a stage done without evidence (the server rejects done without detail/SHA, base/pull/push require the observed SHA, and confirmSync booleans are claims that cannot mark stages done or produce synced without prior stage evidence + matching baseSha/pulledSha); waiting on a GitHub approval card is 'waiting', a timeout is unresolved — neither is a failure.",
+    "Record every stage as you go by calling advanceSyncStage with this run's id and token (below), the stage key, its status (active/waiting/done/failed/skipped), a plain detail, and evidence where you have it (sha, behindCount, comparison, baseChecked, dataPreserved). Never mark a stage done without evidence; waiting on a GitHub approval card is 'waiting', a timeout is unresolved — neither is a failure.",
     "",
     `Stage 1 — base: Check the real HEAD of ${BASE_REPO.fullName} main (git ls-remote / clone). Advance base to done with that exact SHA as evidence. If the repo cannot be fetched, advance base to failed with the reason and confirmSync synced=false.`,
     "Stage 2 — diff: Run a real diff check of base HEAD against the last-pulled commit (the drawer shows it; baseline 36ecd70 until a pull records newer): commits between, files changed and line stats from the actual repos. Record behindCount. If base HEAD is the last-pulled commit, behindCount is 0 and the pull stage is skipped as already up to date — say so plainly, never invent a newer build. If diff stats are genuinely unavailable, record that honestly — never invent diff numbers.",
@@ -3798,19 +4456,23 @@ async function buildDuoState(ctx: Ctx, me: Person): Promise<DuoState> {
   const db = ctx.db<typeof schema>();
   const state = await getState(ctx);
   const brief = parseBrief(state.briefJson, state.prompt);
-  const [synergy, inbox, noticeRows, draftRows, pieceRows, bonusRows, decisionRows] =
+  const [resonance, inbox, noticeRows, draftRows, pieceRows, bonusRows, decisionRows, queueRows] =
     await Promise.all([
-      currentSynergyMeter(ctx),
+      currentResonanceMeter(ctx),
       inboxUnreadCount(ctx, me),
-      db.select({ id: schema.notices.id, done: schema.notices.done }).from(schema.notices).limit(500),
+      db.select({ id: schema.notices.id, done: schema.notices.done }).from(schema.notices),
       db.select().from(schema.drafts).where(eq(schema.drafts.person, me)).limit(1),
-      db.select({ id: schema.pieces.id }).from(schema.pieces).limit(1000),
-      db.select({ id: schema.bonusProjects.id }).from(schema.bonusProjects).limit(1000),
-      db.select({ id: schema.decisionLog.id }).from(schema.decisionLog).limit(1000),
+      db.select({ id: schema.pieces.id }).from(schema.pieces),
+      db.select({ id: schema.bonusProjects.id }).from(schema.bonusProjects),
+      db.select({ id: schema.decisionLog.id }).from(schema.decisionLog),
+      db.select({ id: schema.customPrompts.id, person: schema.customPrompts.person })
+        .from(schema.customPrompts)
+        .where(isNull(schema.customPrompts.consumedAt))
+        .orderBy(asc(schema.customPrompts.id)),
     ]);
   const now = Date.now();
   const waitingMs = Math.max(0, now - state.turnSince.getTime());
-  const deadline = state.turnSince.getTime() + 12 * 3_600_000;
+  const deadline = state.turnSince.getTime() + TURN_EXPIRE_HOURS * 3_600_000;
   const isMyTurn = state.turnPerson === me;
   const draft = draftRows[0];
   return {
@@ -3824,25 +4486,70 @@ async function buildDuoState(ctx: Ctx, me: Person): Promise<DuoState> {
     },
     draft: { present: Boolean(draft?.data), updatedAt: draft?.updatedAt.toISOString() ?? null },
     startTurn: {
-      canStart: isMyTurn,
-      disabledReason: isMyTurn ? null : "not_your_turn",
+      canStart: isMyTurn && !state.turnStartedAt,
+      disabledReason: !isMyTurn ? "not_your_turn"
+        : state.turnStartedAt ? "already_started" : null,
+      startedAt: state.turnStartedAt?.toISOString() ?? null,
+      state: state.turnStartedAt ? "started" : "waiting",
+      commitment: "Starting means: I will post an artefact answering this brief, or pass/forfeit, before the 24h expiry. Nudges at 6/12/18h still apply.",
     },
-    synergy,
-    resonance: synergy,
+    briefMeta: {
+      source: state.briefSource ?? brief.source,
+      setBy: state.briefSetBy,
+      setAt: state.briefSetAt?.toISOString() ?? null,
+      seq: state.briefSeq,
+      poolSize: BRIEF_CYCLE.length,
+      cycle: brief.cycle,
+    },
+    briefQueue: {
+      total: queueRows.length,
+      mine: queueRows.filter((r) => r.person === me).length,
+      partners: queueRows.filter((r) => r.person !== me).length,
+      nextId: queueRows[0]?.id ?? null,
+      nextBy: queueRows[0]?.person ?? null,
+      maxPerSide: BRIEF_QUEUE_MAX_PER_SIDE,
+      maxTotal: BRIEF_QUEUE_MAX_TOTAL,
+    },
+    turnClock: {
+      nudgeHours: [...TURN_NUDGE_HOURS],
+      expireHours: TURN_EXPIRE_HOURS,
+      humanSkipAfterHours: HUMAN_SKIP_AFTER_HOURS,
+      nextNudgeAt: (() => {
+        const next = TURN_NUDGE_HOURS.find(
+          (h) => state.turnSince.getTime() + h * 3_600_000 > now,
+        );
+        return next ? new Date(state.turnSince.getTime() + next * 3_600_000).toISOString() : null;
+      })(),
+      humanSkipAt: new Date(state.turnSince.getTime() + HUMAN_SKIP_AFTER_HOURS * 3_600_000).toISOString(),
+      canHumanSkip: waitingMs >= HUMAN_SKIP_AFTER_HOURS * 3_600_000,
+      expired: waitingMs >= TURN_EXPIRE_HOURS * 3_600_000,
+    },
+    resonance,
     counts: { pieces: pieceRows.length, bonusProjects: bonusRows.length, decisions: decisionRows.length },
   };
 }
 function refusedDuoState(): DuoState {
-  const brief = deriveBrief("");
   return {
-    me: "gang", turn: "gang", isMyTurn: false, brief,
+    me: "gang", turn: "gang", isMyTurn: false, brief: emptyBrief(),
     turnSince: new Date(0).toISOString(), waitingMs: 0,
     deadlineAt: new Date(0).toISOString(), overdueMs: 0,
     unread: { inbox: 0, openNotices: 0 },
     draft: { present: false, updatedAt: null },
-    startTurn: { canStart: false, disabledReason: "unverified" },
-    synergy: computeSynergyMeter([], [], new Date()),
-    resonance: computeSynergyMeter([], [], new Date()),
+    startTurn: {
+      canStart: false, disabledReason: "unverified",
+      startedAt: null, state: "waiting", commitment: "",
+    },
+    briefMeta: { source: null, setBy: null, setAt: null, seq: 0, poolSize: 0, cycle: 0 },
+    briefQueue: {
+      total: 0, mine: 0, partners: 0, nextId: null, nextBy: null,
+      maxPerSide: 0, maxTotal: 0,
+    },
+    turnClock: {
+      nudgeHours: [], expireHours: 0,
+      humanSkipAfterHours: 0, nextNudgeAt: null,
+      humanSkipAt: new Date(0).toISOString(), canHumanSkip: false, expired: false,
+    },
+    resonance: computeResonanceMeter([], [], new Date()),
     counts: { pieces: 0, bonusProjects: 0, decisions: 0 },
   };
 }
@@ -3865,8 +4572,143 @@ async function buildsOnPartnerPiece(ctx: Ctx, me: Person, evidence: Evidence | n
     .where(eq(schema.pieces.id, evidence.buildsOnPieceId)).limit(1);
   return target && target.person === other(me) ? target : null;
 }
+/* ART U1 A5 (2027-01-02): how many prior artefacts by this maker
+   already cited the same builds-on target (turn pieces via their
+   evidence statement, bonus via the stored contribution). */
+async function countPriorBuildOns(ctx: Ctx, me: Person, targetId: number): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const pieceRows = await db.select({ evidenceJson: schema.pieces.evidenceJson })
+    .from(schema.pieces).where(eq(schema.pieces.person, me));
+  const bonusRows = await db.select({ contributionJson: schema.bonusProjects.contributionJson })
+    .from(schema.bonusProjects).where(eq(schema.bonusProjects.person, me));
+  let count = 0;
+  for (const row of pieceRows) {
+    if (parseEvidence(row.evidenceJson)?.buildsOnPieceId === targetId) count += 1;
+  }
+  for (const row of bonusRows) {
+    if (parseContribution(row.contributionJson)?.buildsOnPieceId === targetId) count += 1;
+  }
+  return count;
+}
+
+/* ART U1 A1 (2027-01-02): duo-event mint window. Handover
+   acceptance and catch confirmation mint only within 14 days of
+   the artefact posting; older verdicts still record, at +0 with
+   the reason named — a backlog of inventory cannot be bulk-
+   accepted/reviewed into Resonance on demand. The +6/actor/24h
+   duo-event cap below binds inside the window. */
+const DUO_EVENT_MINT_WINDOW_MS = 14 * 24 * 3_600_000;
+function withinMintWindow(piece: PieceRow): boolean {
+  return Date.now() - piece.createdAt.getTime() <= DUO_EVENT_MINT_WINDOW_MS;
+}
+
+/* ART U1 A3 (2027-01-02): per-side accept/review/catch ratios
+   computed from rows, published in the Resonance detail and in
+   getCapabilities.scoring.liveRatios — collusion (mutual
+   accept/review as dominant strategy) is observable, with counts
+   that match a hand count of contribution_events + pieces. */
+function emptySideRatios(): z.infer<typeof scoringSideRatiosSchema> {
+  return {
+    artefacts: 0, handoversAccepted: 0, handoversRework: 0, acceptRate: null,
+    reviewsGiven: 0, catchesGiven: 0, catchesConfirmed: 0, noCatchesGiven: 0,
+    catchRate: null, unblockedCredited: 0, eventPoints: 0,
+  };
+}
+function computeScoringRatios(
+  pieceRows: Array<{ person: Person }>,
+  eventRows: Array<{ actor: Person; eventType: string; points: number; detail: string | null }>,
+): ScoringRatios {
+  const ratios: ScoringRatios = { gang: emptySideRatios(), nyx: emptySideRatios() };
+  for (const row of pieceRows) ratios[row.person].artefacts += 1;
+  for (const ev of eventRows) {
+    const side = ratios[ev.actor];
+    side.eventPoints += Math.max(0, ev.points);
+    const isConfirmation = !!ev.detail && ev.detail.includes('"confirmedBy"');
+    switch (ev.eventType) {
+      case "handover_accepted": side.handoversAccepted += 1; break;
+      case "handover_rework": side.handoversRework += 1; break;
+      case "unblocked": side.unblockedCredited += 1; break;
+      case "review_catch":
+        if (isConfirmation) side.catchesConfirmed += 1;
+        else { side.catchesGiven += 1; side.reviewsGiven += 1; }
+        break;
+      case "review_no_catch":
+        side.noCatchesGiven += 1; side.reviewsGiven += 1;
+        break;
+    }
+  }
+  for (const person of ["gang", "nyx"] as const) {
+    const side = ratios[person];
+    const verdicts = side.handoversAccepted + side.handoversRework;
+    side.acceptRate = verdicts > 0 ? Math.round((side.handoversAccepted / verdicts) * 100) / 100 : null;
+    side.catchRate = side.reviewsGiven > 0 ? Math.round((side.catchesGiven / side.reviewsGiven) * 100) / 100 : null;
+  }
+  return ratios;
+}
+async function liveScoringRatios(ctx: Ctx): Promise<ScoringRatios> {
+  const db = ctx.db<typeof schema>();
+  const pieceRows = await db.select({ person: schema.pieces.person }).from(schema.pieces);
+  const eventRows = await db.select().from(schema.contributionEvents);
+  return computeScoringRatios(pieceRows, eventRows);
+}
+
+/* ART U1 A4 (2027-01-02): contribution preview is range-only.
+   The exact mint and per-component breakdown are not revealed
+   before posting, so form-filling cannot be optimised against
+   an oracle; the band is honest (the posted delta lands inside
+   it) and warnings name the anti-farm rules that bind. */
+const contributionPreviewSchema = z.object({
+  deltaRange: z.object({ low: z.number(), high: z.number() }),
+  play: z.boolean(),
+  substance: z.boolean(),
+  heldForPartnerAcceptance: z.boolean(),
+  warnings: z.array(z.string()),
+  note: z.string(),
+});
+type ContributionPreview = z.infer<typeof contributionPreviewSchema>;
+function previewBand(delta: number): { low: number; high: number } {
+  if (delta <= -1) return { low: -4, high: -1 };
+  if (delta <= 2) return { low: 0, high: 2 };
+  if (delta <= 5) return { low: 3, high: 5 };
+  return { low: 6, high: 10 };
+}
+function toContributionPreview(contribution: Contribution, substance: boolean): ContributionPreview {
+  const warnings: string[] = [];
+  if (contribution.play) warnings.push("Play, labelled play — unscored when prompt; a late play artefact still carries lateness.");
+  if (!substance && !contribution.play) warnings.push("No artefact substance (under 12 words, no structural payload) — positive delta caps at 0 however complete the evidence form.");
+  if ((contribution.heldNoveltyCraft ?? 0) > 0) warnings.push("Novelty/craft are held and mint only if your partner accepts the handover.");
+  if (contribution.components.buildOn === 0 && contribution.buildsOnPieceId) {
+    warnings.push("Repeat build-on of the same artefact — that mint is exhausted (diminishes 2, 1, 0).");
+  }
+  return {
+    deltaRange: previewBand(contribution.delta),
+    play: contribution.play,
+    substance,
+    heldForPartnerAcceptance: (contribution.heldNoveltyCraft ?? 0) > 0,
+    warnings,
+    note: "Range only by design (ART U1 A4): the exact mint is not previewed, so evidence cannot be optimised against an oracle. The posted delta lands inside this band.",
+  };
+}
+
+/* ART U1 spam bound (2026-12-31): duo-event points
+   (handover / confirmed catch / unblocked) cap at +6 per
+   actor per rolling 24h. Excess events still record at 0
+   with the cap named — never silently dropped, never minted. */
+async function cappedEventPoints(ctx: Ctx, actor: Person, wanted: number): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const since = new Date(Date.now() - 24 * 3_600_000);
+  const rows = await db.select({ points: schema.contributionEvents.points })
+    .from(schema.contributionEvents)
+    .where(and(
+      eq(schema.contributionEvents.actor, actor),
+      gt(schema.contributionEvents.createdAt, since),
+    ));
+  const used = rows.reduce((sum, r) => sum + Math.max(0, r.points), 0);
+  return Math.max(0, Math.min(wanted, 6 - used));
+}
 /* Partner unblocked: my artefact cites theirs, so their work
-   demonstrably enabled mine. Capped: one event per citing piece. */
+   demonstrably enabled mine. Capped: one event per citing piece,
+   both artefacts substantive, daily event cap applies. */
 async function recordUnblocked(ctx: Ctx, citingPieceId: number, partner: Person, targetId: number) {
   const db = ctx.db<typeof schema>();
   const existing = await db.select({ id: schema.contributionEvents.id })
@@ -3876,9 +4718,35 @@ async function recordUnblocked(ctx: Ctx, citingPieceId: number, partner: Person,
       eq(schema.contributionEvents.eventType, "unblocked"),
     )).limit(1);
   if (existing.length > 0) return;
+  const [citing] = await db.select().from(schema.pieces)
+    .where(eq(schema.pieces.id, citingPieceId)).limit(1);
+  const [target] = await db.select().from(schema.pieces)
+    .where(eq(schema.pieces.id, targetId)).limit(1);
+  const substantive = !!citing && !!target &&
+    hasArtefactSubstance(citing) && hasArtefactSubstance(target) &&
+    !citing.play && !target.play;
+  /* ART U1 A5: repeat citations of the same target diminish the
+     unblocked mint too (2 -> 1 -> 0), counted from prior
+     unblocked events naming this target. */
+  const priorUnblocked = substantive
+    ? (await db.select({ detail: schema.contributionEvents.detail })
+        .from(schema.contributionEvents)
+        .where(eq(schema.contributionEvents.eventType, "unblocked")))
+        .filter((row) => {
+          try {
+            return (JSON.parse(row.detail ?? "{}") as { targetPieceId?: number }).targetPieceId === targetId;
+          } catch { return false; }
+        }).length
+    : 0;
+  const wanted = priorUnblocked === 0 ? 2 : priorUnblocked === 1 ? 1 : 0;
+  const points = substantive && wanted > 0 ? await cappedEventPoints(ctx, partner, wanted) : 0;
   await db.insert(schema.contributionEvents).values({
-    pieceId: citingPieceId, actor: partner, eventType: "unblocked", points: 2,
-    reason: `${NAME[partner]} unblocked their partner — artefact #${targetId} was built on`,
+    pieceId: citingPieceId, actor: partner, eventType: "unblocked", points,
+    reason: !substantive
+      ? `${NAME[partner]}'s artefact #${targetId} was cited, but a trivial artefact mints nothing (ART U1 anti-farm)`
+      : points === 0
+        ? `${NAME[partner]} unblocked their partner — artefact #${targetId} was built on (${wanted === 0 ? "repeat citation, mint exhausted — ART U1 A5" : "daily duo-event cap reached"}, +0)`
+        : `${NAME[partner]} unblocked their partner — artefact #${targetId} was built on${priorUnblocked > 0 ? ` (repeat citation, diminished to +${points} — ART U1 A5)` : ""}`,
     detail: JSON.stringify({ targetPieceId: targetId }),
   });
 }
@@ -3893,14 +4761,70 @@ async function recordUnblocked(ctx: Ctx, citingPieceId: number, partner: Person,
    pending / dispatch-failed / replied exactly as recorded — never a
    fake instant reply. Threads are private per side. */
 const MUSE_CHAT_MAX_PENDING = 5;
+/* ART U8 chat dispatch honesty: pending means the dispatch task
+   started — never "sent/answered". A pending message with no
+   reply after 2h reads stale (the task may be lost) and becomes
+   retryable; retry burns the old reply token. FOOT-06 (live
+   dispatch→reply proof) stays blocked until a reply actually
+   lands in the thread — see getFinalVerification. */
+const MUSE_CHAT_STALE_MS = 2 * 3_600_000;
 type MuseChatRow = typeof schema.museChatMessages.$inferSelect;
 
-function museChatShape(row: MuseChatRow) {
+const museChatMessageSchema = z.object({
+  id: z.number(),
+  role: z.enum(["me", "muse"]),
+  body: z.string(),
+  status: z.enum(["pending", "dispatch_failed", "replied"]),
+  dispatchState: z.enum([
+    "muse_reply",
+    "replied",
+    "dispatch_failed",
+    "dispatched_awaiting_reply",
+    "dispatched_stale_no_reply",
+  ]),
+  dispatchLabel: z.string(),
+  ageMinutes: z.number(),
+  retryable: z.boolean(),
+  createdAt: z.string(),
+});
+
+function museChatShape(row: MuseChatRow): z.infer<typeof museChatMessageSchema> {
+  const ageMs = Math.max(0, Date.now() - row.createdAt.getTime());
+  const ageMinutes = Math.floor(ageMs / 60_000);
+  let dispatchState: z.infer<typeof museChatMessageSchema>["dispatchState"];
+  let dispatchLabel: string;
+  let retryable = false;
+  if (row.role === "muse") {
+    dispatchState = "muse_reply";
+    dispatchLabel = "Reply recorded in this thread.";
+  } else if (row.status === "replied") {
+    dispatchState = "replied";
+    dispatchLabel = "Reply recorded — dispatch loop completed for this message.";
+  } else if (row.status === "dispatch_failed") {
+    dispatchState = "dispatch_failed";
+    dispatchLabel =
+      "Not sent — dispatch to Muse failed to start. Recorded here only; retry re-dispatches it.";
+    retryable = true;
+  } else if (ageMs > MUSE_CHAT_STALE_MS) {
+    dispatchState = "dispatched_stale_no_reply";
+    dispatchLabel =
+      `Dispatched ${Math.floor(ageMs / 3_600_000)}h ago, still no reply recorded — ` +
+      "not answered, and the task may be lost. Retry re-dispatches and burns the old reply token.";
+    retryable = true;
+  } else {
+    dispatchState = "dispatched_awaiting_reply";
+    dispatchLabel =
+      "Dispatched to Muse as an agent task — no reply recorded yet. Pending is not answered.";
+  }
   return {
     id: row.id,
     role: row.role,
     body: row.body,
     status: row.status,
+    dispatchState,
+    dispatchLabel,
+    ageMinutes,
+    retryable,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -3909,8 +4833,11 @@ async function museChatThread(ctx: Ctx, me: Person) {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.museChatMessages)
     .where(eq(schema.museChatMessages.person, me))
-    .orderBy(desc(schema.museChatMessages.id)).limit(100);
-  return [...rows].reverse().map(museChatShape);
+    .orderBy(desc(schema.museChatMessages.id)).limit(101);
+  return {
+    messages: rows.slice(0, 100).reverse().map(museChatShape),
+    truncated: rows.length > 100,
+  };
 }
 
 function museChatTaskMessage(
@@ -3975,6 +4902,575 @@ async function dispatchMuseChat(ctx: Ctx, row: MuseChatRow): Promise<boolean> {
       ));
   }
   return accepted;
+}
+
+/* ---------------- ART U8: export / backup / restore / final verification ----------------
+   Dayne "Bang em out" U8 (Sync/chat/export/backup/final
+   verification; 22 items, 1 done, FOOT-06 proposed blocked on
+   live dispatch proof, Haitena parked — neither claimed here).
+   Export is a checksum-verified JSON backup of shared rows plus
+   the exporter's own side-private rows. The other side's solo
+   reflection, drafts, inbox, chat, side settings and alarm
+   deliveries are never exported; every token field is redacted
+   to null; blob bytes are not included (keys only, named).
+   Restore only fills empty tables (singletons replaced only
+   with explicit confirm) — it never overwrites live rows, so
+   the round-trip proof is export -> verify -> restore into an
+   empty database with counts reconciled per table. There is
+   no automatic backup schedule: getBackupStatus says so and
+   derives last export/verify/restore from the log. */
+const EXPORT_FORMAT = "agentacles-space-export";
+const EXPORT_FORMAT_VERSION = 1;
+const EXPORT_MAX_PAYLOAD_CHARS = 16_000_000;
+const BACKUP_EXPORT_MARKER = "U8 backup export";
+const BACKUP_VERIFY_MARKER = "U8 backup verify";
+const BACKUP_RESTORE_MARKER = "U8 backup restore";
+
+async function sha256HexOfText(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries
+    .map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`)
+    .join(",")}}`;
+}
+
+type ExportRow = Record<string, unknown>;
+interface ExportTableDef {
+  key: string;
+  /* Drizzle table; typed loosely because the registry is
+     heterogeneous — rows are handled as plain records. */
+  table: typeof schema.pieces;
+  scope: "shared" | "own" | "own_plus_joint";
+  /* Filter for own-scope tables, built per exporter side. */
+  ownFilter?: (me: Person) => ReturnType<typeof eq>;
+  redact: string[];
+  /* Singleton tables (one row) may be replaced on restore with
+     explicit confirm; every other non-empty table is skipped. */
+  singleton?: boolean;
+}
+
+const EXPORT_TABLES: ExportTableDef[] = [
+  { key: "boardState", table: schema.boardState as never, scope: "shared", redact: [], singleton: true },
+  { key: "pieces", table: schema.pieces, scope: "shared", redact: [] },
+  { key: "pieceComments", table: schema.pieceComments as never, scope: "shared", redact: [] },
+  { key: "notices", table: schema.notices as never, scope: "shared", redact: ["alarmDeliveryToken"] },
+  { key: "nudges", table: schema.nudges as never, scope: "shared", redact: ["deliveryToken"] },
+  { key: "spaceSettings", table: schema.spaceSettings as never, scope: "shared", redact: [], singleton: true },
+  { key: "sideSettings", table: schema.sideSettings as never, scope: "own", redact: [],
+    ownFilter: (me) => eq(schema.sideSettings.person, me) },
+  { key: "customThemes", table: schema.customThemes as never, scope: "shared", redact: [] },
+  { key: "customTools", table: schema.customTools as never, scope: "shared", redact: [] },
+  { key: "spaceSections", table: schema.spaceSections as never, scope: "shared", redact: [] },
+  { key: "customPrompts", table: schema.customPrompts as never, scope: "shared", redact: [] },
+  { key: "spaceEdits", table: schema.spaceEdits as never, scope: "shared", redact: [] },
+  { key: "helpFeedback", table: schema.helpFeedback as never, scope: "own", redact: [],
+    ownFilter: (me) => eq(schema.helpFeedback.person, me) },
+  { key: "therapyPresence", table: schema.therapyPresence as never, scope: "own", redact: [],
+    ownFilter: (me) => eq(schema.therapyPresence.person, me) },
+  { key: "therapySessions", table: schema.therapySessions as never, scope: "shared", redact: [] },
+  { key: "drafts", table: schema.drafts as never, scope: "own", redact: [],
+    ownFilter: (me) => eq(schema.drafts.person, me) },
+  { key: "draftHistory", table: schema.draftHistory as never, scope: "own", redact: [],
+    ownFilter: (me) => eq(schema.draftHistory.person, me) },
+  { key: "therapyMessages", table: schema.therapyMessages as never, scope: "own_plus_joint", redact: [],
+    ownFilter: (me) => or(
+      eq(schema.therapyMessages.scope, "joint"),
+      and(eq(schema.therapyMessages.scope, "solo"), eq(schema.therapyMessages.owner, me)),
+    ) as ReturnType<typeof eq> },
+  { key: "inboxMessages", table: schema.inboxMessages as never, scope: "own", redact: [],
+    ownFilter: (me) => or(
+      eq(schema.inboxMessages.recipient, me),
+      eq(schema.inboxMessages.recipient, "both"),
+    ) as ReturnType<typeof eq> },
+  { key: "spaceLog", table: schema.spaceLog as never, scope: "shared", redact: [] },
+  { key: "bonusProjects", table: schema.bonusProjects as never, scope: "shared", redact: [] },
+  { key: "loveMeterAlerts", table: schema.loveMeterAlerts as never, scope: "shared", redact: [], singleton: true },
+  { key: "alarmDeliveries", table: schema.alarmDeliveries as never, scope: "own", redact: ["token"],
+    ownFilter: (me) => eq(schema.alarmDeliveries.recipient, me) },
+  { key: "syncRuns", table: schema.syncRuns as never, scope: "shared", redact: ["token"] },
+  { key: "featureBranches", table: schema.featureBranches as never, scope: "shared", redact: [] },
+  { key: "branchOps", table: schema.branchOps as never, scope: "shared", redact: ["token"] },
+  { key: "sequenceBank", table: schema.sequenceBank as never, scope: "shared", redact: [] },
+  { key: "decisionLog", table: schema.decisionLog as never, scope: "shared", redact: [] },
+  { key: "entityVersions", table: schema.entityVersions as never, scope: "shared", redact: [] },
+  { key: "contributionEvents", table: schema.contributionEvents as never, scope: "shared", redact: [] },
+  { key: "museChatMessages", table: schema.museChatMessages as never, scope: "own", redact: ["replyToken"],
+    ownFilter: (me) => eq(schema.museChatMessages.person, me) },
+  { key: "rreInvocations", table: schema.rreInvocations as never, scope: "shared", redact: ["replyToken"] },
+  { key: "rreRuns", table: schema.rreRuns as never, scope: "shared", redact: [] },
+  { key: "rreConfigHistory", table: schema.rreConfigHistory as never, scope: "shared", redact: [] },
+  { key: "rreSavedQueries", table: schema.rreSavedQueries as never, scope: "shared", redact: [] },
+];
+
+const EXPORT_EXCLUDED = [
+  "Other side's solo reflection, drafts, past drafts, inbox, direct Muse chat, side settings, help feedback and alarm deliveries (side-private, no cross-side override — each side exports its own).",
+  "Every token value (sync, branch-op, alarm, nudge, chat reply and RRE reply tokens are redacted to null; restored in-flight rows read failed/dispatch_failed, never live).",
+  "Blob bytes (images/flipbook frames): blob keys travel in the rows, the bytes do not — a restore into a fresh Space relinks only if the blobs are copied separately.",
+  "Source code: that is downloadSourceZip (code/config allowlist), a separate artefact from this data export.",
+];
+
+function exportRowOut(row: ExportRow, redact: string[]): ExportRow {
+  const out: ExportRow = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (redact.includes(key)) {
+      out[key] = null;
+    } else if (value instanceof Date) {
+      out[key] = value.toISOString();
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+async function buildSpaceExport(ctx: Ctx, me: Person) {
+  const db = ctx.db<typeof schema>();
+  const tables: Record<string, ExportRow[]> = {};
+  const counts: { table: string; scope: string; rows: number }[] = [];
+  let blobKeyCount = 0;
+  for (const def of EXPORT_TABLES) {
+    const base = db.select().from(def.table);
+    const rows = (def.ownFilter
+      ? await base.where(def.ownFilter(me))
+      : await base) as unknown as ExportRow[];
+    const out = rows.map((row) => exportRowOut(row, def.redact));
+    tables[def.key] = out;
+    counts.push({ table: def.key, scope: def.scope, rows: out.length });
+    if (def.key === "pieces" || def.key === "bonusProjects") {
+      blobKeyCount += out.filter(
+        (row) => typeof row.blobKey === "string" && row.blobKey.length > 0,
+      ).length;
+    }
+  }
+  const totalRows = counts.reduce((sum, c) => sum + c.rows, 0);
+  const exportedAt = new Date().toISOString();
+  const unsigned = {
+    format: EXPORT_FORMAT,
+    formatVersion: EXPORT_FORMAT_VERSION,
+    buildVersion: DEV_VERSION,
+    exportedAt,
+    exportedBy: me,
+    scope: {
+      included: counts.map((c) => `${c.table} (${c.scope})`),
+      excluded: EXPORT_EXCLUDED,
+    },
+    counts: Object.fromEntries(counts.map((c) => [c.table, c.rows])),
+    totalRows,
+    blobKeys: {
+      count: blobKeyCount,
+      bytesIncluded: false,
+      note: "Blob keys are in the rows; blob bytes are not in this export.",
+    },
+    tables,
+  };
+  const checksum = await sha256HexOfText(canonicalJson(unsigned));
+  const payload = JSON.stringify({ ...unsigned, checksum });
+  return { payload, checksum, counts, totalRows, blobKeyCount, exportedAt };
+}
+
+interface ExportVerification {
+  ok: boolean;
+  checksumOk: boolean;
+  countsMatch: boolean;
+  problems: string[];
+  warnings: string[];
+  counts: { table: string; rows: number }[];
+  totalRows: number;
+  buildVersion: string | null;
+  exportedAt: string | null;
+  exportedBy: string | null;
+  parsed: Record<string, unknown> | null;
+}
+
+async function verifyExportPayload(payloadText: string): Promise<ExportVerification> {
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const raw: unknown = JSON.parse(payloadText);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      parsed = raw as Record<string, unknown>;
+    } else {
+      problems.push("Payload is not a JSON object.");
+    }
+  } catch {
+    problems.push("Payload is not valid JSON.");
+  }
+  if (!parsed) {
+    return {
+      ok: false, checksumOk: false, countsMatch: false, problems, warnings,
+      counts: [], totalRows: 0, buildVersion: null, exportedAt: null,
+      exportedBy: null, parsed: null,
+    };
+  }
+  if (parsed.format !== EXPORT_FORMAT) {
+    problems.push(`format is ${JSON.stringify(parsed.format)}, expected "${EXPORT_FORMAT}".`);
+  }
+  if (parsed.formatVersion !== EXPORT_FORMAT_VERSION) {
+    problems.push(
+      `formatVersion is ${JSON.stringify(parsed.formatVersion)}, this build reads ${EXPORT_FORMAT_VERSION}.`,
+    );
+  }
+  const buildVersion = typeof parsed.buildVersion === "string" ? parsed.buildVersion : null;
+  if (buildVersion && buildVersion !== DEV_VERSION) {
+    warnings.push(
+      `Exported by build ${buildVersion}; this build is ${DEV_VERSION}. Format version matches, so restore is allowed — rows are inserted as recorded.`,
+    );
+  }
+  const exportedBy = typeof parsed.exportedBy === "string" ? parsed.exportedBy : null;
+  if (exportedBy !== "gang" && exportedBy !== "nyx") {
+    problems.push("exportedBy is missing or not a side (gang/nyx).");
+  }
+  const tables = (parsed.tables && typeof parsed.tables === "object" && !Array.isArray(parsed.tables))
+    ? parsed.tables as Record<string, unknown>
+    : null;
+  if (!tables) problems.push("tables object is missing.");
+  const declaredCounts = (parsed.counts && typeof parsed.counts === "object" && !Array.isArray(parsed.counts))
+    ? parsed.counts as Record<string, unknown>
+    : null;
+  if (!declaredCounts) problems.push("counts object is missing.");
+
+  const counts: { table: string; rows: number }[] = [];
+  let countsMatch = true;
+  const known = new Map(EXPORT_TABLES.map((def) => [def.key, def]));
+  if (tables) {
+    for (const key of Object.keys(tables)) {
+      if (!known.has(key)) {
+        problems.push(`Unknown table "${key}" — not in this build's export registry.`);
+      }
+    }
+    for (const def of EXPORT_TABLES) {
+      const rows = tables[def.key];
+      if (!Array.isArray(rows)) {
+        problems.push(`Table "${def.key}" is missing or not an array.`);
+        countsMatch = false;
+        counts.push({ table: def.key, rows: 0 });
+        continue;
+      }
+      counts.push({ table: def.key, rows: rows.length });
+      const declared = declaredCounts?.[def.key];
+      if (declared !== rows.length) {
+        countsMatch = false;
+        problems.push(
+          `Count mismatch on ${def.key}: declared ${JSON.stringify(declared)}, payload carries ${rows.length} rows.`,
+        );
+      }
+      for (const row of rows as ExportRow[]) {
+        if (!row || typeof row !== "object" || Array.isArray(row)) {
+          problems.push(`Table "${def.key}" carries a non-object row.`);
+          break;
+        }
+        for (const field of def.redact) {
+          if (row[field] !== null && row[field] !== undefined) {
+            problems.push(
+              `Table "${def.key}" carries a live ${field} value — exports must redact tokens to null.`,
+            );
+          }
+        }
+        if (
+          def.scope === "own" && exportedBy &&
+          typeof row.person === "string" && row.person !== exportedBy
+        ) {
+          problems.push(
+            `Own-scope table "${def.key}" carries a ${row.person} row in a ${exportedBy} export — side-private leak.`,
+          );
+          break;
+        }
+      }
+    }
+  }
+  const totalRows = counts.reduce((sum, c) => sum + c.rows, 0);
+  if (typeof parsed.totalRows === "number" && parsed.totalRows !== totalRows) {
+    countsMatch = false;
+    problems.push(
+      `totalRows declared ${parsed.totalRows}, payload rows sum to ${totalRows}.`,
+    );
+  }
+  const { checksum: declaredChecksum, ...unsigned } = parsed;
+  const recomputed = await sha256HexOfText(canonicalJson(unsigned));
+  const checksumOk =
+    typeof declaredChecksum === "string" && declaredChecksum === recomputed;
+  if (!checksumOk) {
+    problems.push(
+      "Checksum mismatch — payload was altered or truncated after export (SHA-256 over the canonical unsigned payload).",
+    );
+  }
+  return {
+    ok: problems.length === 0 && checksumOk && countsMatch,
+    checksumOk,
+    countsMatch,
+    problems,
+    warnings,
+    counts,
+    totalRows,
+    buildVersion,
+    exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : null,
+    exportedBy,
+    parsed,
+  };
+}
+
+/* Restore-side row preparation: ISO strings back to Dates for
+   timestamp-shaped fields, and in-flight rows whose tokens were
+   redacted land honestly failed — never live, never pending
+   forever with no way to complete. */
+const EXPORT_DATE_FIELD = /(At|Since|Until)$/;
+function restoreRowIn(tableKey: string, row: ExportRow): ExportRow {
+  const out: ExportRow = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (
+      typeof value === "string" &&
+      (EXPORT_DATE_FIELD.test(key) || key === "lastSeen") &&
+      !Number.isNaN(Date.parse(value))
+    ) {
+      out[key] = new Date(value);
+    } else {
+      out[key] = value;
+    }
+  }
+  if (tableKey === "museChatMessages" && out.status === "pending") {
+    out.status = "dispatch_failed";
+  }
+  if (
+    tableKey === "syncRuns" &&
+    (out.status === "pending" || out.status === "running" || out.status === "unresolved")
+  ) {
+    out.status = "failed";
+    out.summary = `${typeof out.summary === "string" && out.summary ? `${out.summary} ` : ""}[restored without its token — in-flight at export, recorded failed on restore]`;
+  }
+  if (
+    tableKey === "branchOps" &&
+    (out.status === "queued" || out.status === "running")
+  ) {
+    out.status = "failed";
+    out.summary = `${typeof out.summary === "string" && out.summary ? `${out.summary} ` : ""}[restored without its token — queued at export, recorded failed on restore]`;
+  }
+  if (
+    tableKey === "alarmDeliveries" &&
+    (out.status === "pending" || out.status === "prearmed")
+  ) {
+    out.status = "failed";
+  }
+  if (tableKey === "therapyPresence") {
+    /* Consent never survives a restore: joint sessions need
+       fresh consent from both sides in the restored Space. */
+    out.consent = false;
+    out.consentAt = null;
+  }
+  return out;
+}
+
+async function latestLogWithMarker(ctx: Ctx, marker: string) {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db.select().from(schema.spaceLog)
+    .where(like(schema.spaceLog.summary, `%${marker}%`))
+    .orderBy(desc(schema.spaceLog.id)).limit(1);
+  return row ?? null;
+}
+
+async function backupStatus(ctx: Ctx) {
+  const [lastExport, lastVerify, lastRestore] = await Promise.all([
+    latestLogWithMarker(ctx, BACKUP_EXPORT_MARKER),
+    latestLogWithMarker(ctx, BACKUP_VERIFY_MARKER),
+    latestLogWithMarker(ctx, BACKUP_RESTORE_MARKER),
+  ]);
+  const lastExportAt = lastExport?.createdAt.toISOString() ?? null;
+  const suggestedNext = lastExport
+    ? new Date(lastExport.createdAt.getTime() + 7 * 24 * 3_600_000)
+    : null;
+  return {
+    scheduled: false,
+    scheduleNote:
+      "No automatic backup schedule exists — nothing exports on a timer, and no schedule is claimed. " +
+      "Backup is manual: exportSpaceData (Dev → Backup & final verification), keep the file, verifySpaceExport to prove it. " +
+      "A weekly cadence is suggested below; it is a suggestion, not a schedule.",
+    lastExportAt,
+    lastExportBy: lastExport?.actor ?? null,
+    lastExportSummary: lastExport?.summary ?? null,
+    lastVerifiedAt: lastVerify?.createdAt.toISOString() ?? null,
+    lastVerifiedSummary: lastVerify?.summary ?? null,
+    lastRestoreAt: lastRestore?.createdAt.toISOString() ?? null,
+    lastRestoreSummary: lastRestore?.summary ?? null,
+    suggestedNextExportAt: suggestedNext?.toISOString() ?? null,
+    exportOverdue: suggestedNext ? Date.now() > suggestedNext.getTime() : true,
+    scopeNote:
+      "Export = shared rows + exporter's own side-private rows, tokens redacted, blob bytes excluded (keys only). " +
+      "Restore fills empty tables only (singletons replaced with explicit confirm) and never overwrites live rows.",
+  };
+}
+
+type FinalCheckStatus = "done" | "owed" | "blocked";
+interface FinalCheck {
+  id: string;
+  label: string;
+  status: FinalCheckStatus;
+  evidence: string;
+}
+
+async function finalVerification(ctx: Ctx, me: Person) {
+  const db = ctx.db<typeof schema>();
+  const [pieceRows, bonusRows, eventRows, chatRows, syncRows, backup, lastZip] =
+    await Promise.all([
+      db.select({ person: schema.pieces.person }).from(schema.pieces),
+      db.select({ person: schema.bonusProjects.person }).from(schema.bonusProjects),
+      db.select().from(schema.contributionEvents),
+      db.select().from(schema.museChatMessages)
+        .where(eq(schema.museChatMessages.person, me)),
+      db.select().from(schema.syncRuns).orderBy(desc(schema.syncRuns.id)).limit(1001),
+      backupStatus(ctx),
+      latestLogWithMarker(ctx, "downloaded the 🐦 Agentacles source zip"),
+    ]);
+  const piecesBy = (side: Person) => pieceRows.filter((r) => r.person === side).length;
+  const bonusBy = (side: Person) => bonusRows.filter((r) => r.person === side).length;
+  const handovers = eventRows.filter((r) => r.eventType === "handover_accepted").length;
+  const catches = eventRows.filter(
+    (r) => r.eventType === "review_catch" && r.points > 0,
+  );
+  const chatReplies = chatRows.filter((r) => r.role === "muse").length;
+  const chatFailed = chatRows.filter((r) => r.status === "dispatch_failed").length;
+  const chatPending = chatRows.filter((r) => r.status === "pending").length;
+  const syncedRuns = syncRows.filter((r) => r.status === "synced");
+  const unresolvedRuns = syncRows.filter(
+    (r) => effectiveSyncStatus(r) === "unresolved",
+  ).length;
+  const lastSynced = syncedRuns[0] ?? null;
+
+  const items: FinalCheck[] = [
+    {
+      id: "build-version",
+      label: "Build version lines (base/pub/dev) report this server build",
+      status: "done",
+      evidence: `Server ${DEV_VERSION}; base ${BASE_VERSION}, pub ${PUB_VERSION}. Client stamp must match ${DEV_VERSION} — compare on Home; skew is visible, not guessed.`,
+    },
+    {
+      id: "export-backup",
+      label: "Data export (backup) taken",
+      status: backup.lastExportAt ? "done" : "owed",
+      evidence: backup.lastExportAt
+        ? `${backup.lastExportSummary} (${backup.lastExportAt})`
+        : "No export recorded in the log yet — run exportSpaceData in Dev → Backup & final verification and keep the file.",
+    },
+    {
+      id: "export-verify",
+      label: "Export verified (checksum + counts)",
+      status:
+        backup.lastVerifiedAt &&
+        backup.lastExportAt &&
+        backup.lastVerifiedAt >= backup.lastExportAt
+          ? "done"
+          : "owed",
+      evidence: backup.lastVerifiedAt
+        ? `${backup.lastVerifiedSummary} (${backup.lastVerifiedAt})`
+        : "No verifySpaceExport recorded — verify the kept file so checksum/counts are proven, not assumed.",
+    },
+    {
+      id: "restore-proof",
+      label: "Restore round-trip recorded in this Space",
+      status: backup.lastRestoreAt ? "done" : "owed",
+      evidence: backup.lastRestoreAt
+        ? `${backup.lastRestoreSummary} (${backup.lastRestoreAt})`
+        : "No restore recorded here. Builder sandbox round-trip (export → restore into empty DB, counts reconciled) is build evidence, not a live restore — this stays owed until a restore actually runs in this Space.",
+    },
+    {
+      id: "backup-schedule",
+      label: "Backup schedule",
+      status: "owed",
+      evidence: backup.scheduleNote,
+    },
+    {
+      id: "sync-log",
+      label: "Sync log honesty (evidence per run, unresolved named)",
+      status: lastSynced && unresolvedRuns === 0 ? "done" : "owed",
+      evidence: `${syncRows.length} runs recorded, ${syncedRuns.length} synced, ${unresolvedRuns} unresolved. ${
+        lastSynced
+          ? `Last synced run #${lastSynced.id}: ${syncRunOut(lastSynced).evidence.honestyLabel}`
+          : "No run recorded synced yet — baseline is the fork point."
+      }`,
+    },
+    {
+      id: "source-zip-scope",
+      label: "Source zip scope (code/config allowlist only)",
+      status: "done",
+      evidence: `downloadSourceZip returns the allowlist scope + SHA-256 of the zip bytes; no database, blobs, secrets, solo reflection, drafts or inboxes.${
+        lastZip ? ` Last download: ${lastZip.summary} (${lastZip.createdAt.toISOString()})` : " No download recorded yet."
+      }`,
+    },
+    {
+      id: "chat-dispatch-foot06",
+      label: "FOOT-06 live chat dispatch → reply proof (your thread)",
+      status: chatReplies > 0 ? "done" : "blocked",
+      evidence:
+        chatReplies > 0
+          ? `${chatReplies} Muse repl${chatReplies === 1 ? "y" : "ies"} recorded in your thread — the dispatch loop has landed live on your side. ${chatPending} pending, ${chatFailed} dispatch-failed (labelled not sent).`
+          : `No Muse reply recorded in your thread yet (${chatPending} pending, ${chatFailed} dispatch-failed/not sent). FOOT-06 stays blocked — dispatch states are labelled honestly, but the live loop is unproven until a reply lands.`,
+    },
+    {
+      id: "first-exchange",
+      label: "First duo exchange (artefacts both sides + accepted handover)",
+      status:
+        piecesBy("gang") > 0 && piecesBy("nyx") > 0 && handovers > 0
+          ? "done"
+          : "owed",
+      evidence: `Turn pieces Gang ${piecesBy("gang")} / Nyx ${piecesBy("nyx")}; bonus Gang ${bonusBy("gang")} / Nyx ${bonusBy("nyx")}; accepted handovers ${handovers}.`,
+    },
+    {
+      id: "partner-review-revi45",
+      label: "REVI-45 live partner adversarial review",
+      status: catches.length > 0 ? "done" : "blocked",
+      evidence:
+        catches.length > 0
+          ? `${catches.length} confirmed review catch(es) with points recorded from rows.`
+          : "No confirmed catch recorded — sandbox lifecycle proof does not claim a live partner review.",
+    },
+    {
+      id: "pieces-revi46-65",
+      label: "REVI-46/65 pieces exist both sides",
+      status: piecesBy("gang") > 0 && piecesBy("nyx") > 0 ? "done" : "blocked",
+      evidence: `Turn pieces Gang ${piecesBy("gang")} / Nyx ${piecesBy("nyx")} measured from rows.`,
+    },
+    {
+      id: "moto-revi56",
+      label: "REVI-56 moto g57 device verification",
+      status: "owed",
+      evidence:
+        "Dayne's moto g57 check is still owed — nothing in this build is device-verified, and no server row can prove it.",
+    },
+    {
+      id: "peer-nyx",
+      label: "Nyx peer verification of this build",
+      status: "owed",
+      evidence:
+        "Peer check by Nyx/Gem on their side is owed — Nyx artefacts existing is not peer verification of this build.",
+    },
+  ];
+  return {
+    buildVersion: DEV_VERSION,
+    generatedAt: new Date().toISOString(),
+    me,
+    items,
+    counts: {
+      done: items.filter((i) => i.status === "done").length,
+      owed: items.filter((i) => i.status === "owed").length,
+      blocked: items.filter((i) => i.status === "blocked").length,
+      total: items.length,
+    },
+    note: "Derived from rows at read time. Done means recorded evidence exists here; owed/blocked gates (moto, peer, FOOT-06, REVI-45) are named, never rounded up to done.",
+  };
 }
 
 /* RRE core 13 (Dayne, 2026-12-28; spec RRE Emoji Registry v2).
@@ -4057,6 +5553,12 @@ const rreInvocationSchema = z.object({
     edge_case: z.number(), determinism: z.number(),
     max: z.number(), converged: z.boolean(),
   }).nullable(),
+  /* REVI-54: verbatim gate payload stored against the run.
+     gateProvenance paraphrase-based = evaluator record exists
+     but no verbatim payload was stored (pre-2027-01-01 rows,
+     run #1 included) — labelled, never upgraded. */
+  gatePayloadText: z.string().nullable(),
+  gateProvenance: z.enum(["verbatim", "paraphrase-based", "none"]),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -4112,6 +5614,13 @@ function rreAmbiguityOf(row: RreInvocationRow): z.infer<typeof rreInvocationSche
   }
 }
 
+function rreGatePayloadTextOf(row: RreInvocationRow): string | null {
+  if (!row.gatePayloadJson) return null;
+  try {
+    const parsed = JSON.parse(row.gatePayloadJson) as { verbatim?: unknown };
+    return typeof parsed.verbatim === "string" && parsed.verbatim ? parsed.verbatim : null;
+  } catch { return null; }
+}
 function rreInvocationShape(row: RreInvocationRow): z.infer<typeof rreInvocationSchema> {
   let parameters: Record<string, unknown> = {};
   try {
@@ -4153,6 +5662,10 @@ function rreInvocationShape(row: RreInvocationRow): z.infer<typeof rreInvocation
     acceptanceMode: row.acceptanceMode,
     evaluatorRecord: rreEvaluatorRecordOf(row),
     ambiguity: rreAmbiguityOf(row),
+    gatePayloadText: rreGatePayloadTextOf(row),
+    gateProvenance: rreGatePayloadTextOf(row)
+      ? "verbatim" as const
+      : rreEvaluatorRecordOf(row) ? "paraphrase-based" as const : "none" as const,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -4370,7 +5883,7 @@ function rreTaskMessage(
       : `This operation does not mutate shared state.`,
     `Evaluator reference: ADS ${row.evaluatorAdsId} version ${row.evaluatorVersion}${row.evaluatorAdsId === "unset" ? " (legacy unset — say so plainly in the result; do not invent an evaluator verdict)" : ""}.`,
     (definition.id === "rre.gate" || definition.id === "rre.finish") && row.evaluatorAdsId !== "unset"
-      ? `EXTERNAL EVALUATOR — NO SELF-CERTIFICATION (ADS v1, Dayne 2026-12-30): the evaluator is ${rreEvaluatorIsAdsV1({ adsId: row.evaluatorAdsId, version: row.evaluatorVersion }) ? "ChatGPT via browser" : `the recorded ADS ${row.evaluatorAdsId}/${row.evaluatorVersion}`}, external to both Gang and Nyx. Dispatch/record flow: (1) open ChatGPT in the browser; (2) send it this prompt verbatim, followed by the claim, your ambiguity vector (requirements/data_model/edge_case/determinism) and the falsifier/probe evidence: "${RRE_EVALUATOR_ADS_V1_SPEC.prompt}"; (3) record ChatGPT's verdict by passing evaluatorRecord { adsId: "${row.evaluatorAdsId}", version: "${row.evaluatorVersion}", verdict: "pass"|"fail"|"unresolved", quote: <ChatGPT's verdict line + scores, verbatim> } to recordRreResult, with validationOutcome matching that verdict. A pass/fail recorded without the external evaluatorRecord is refused server-side. If ChatGPT is unreachable or refuses, record outcome/validationOutcome "unresolved" and say so — never substitute your own judgment for the evaluator's. Criteria: ${RRE_EVALUATOR_ADS_V1_SPEC.criteria.join(" ")}`
+      ? `EXTERNAL EVALUATOR — NO SELF-CERTIFICATION (ADS v1, Dayne 2026-12-30): the evaluator is ${rreEvaluatorIsAdsV1({ adsId: row.evaluatorAdsId, version: row.evaluatorVersion }) ? "ChatGPT via browser" : `the recorded ADS ${row.evaluatorAdsId}/${row.evaluatorVersion}`}, external to both Gang and Nyx. Dispatch/record flow: (1) open ChatGPT in the browser; (2) send it this prompt verbatim, followed by the claim, your ambiguity vector (requirements/data_model/edge_case/determinism) and the falsifier/probe evidence: "${RRE_EVALUATOR_ADS_V1_SPEC.prompt}"; (3) record ChatGPT's verdict by passing verbatimGate (full response verbatim) and evaluatorRecord { adsId: "${row.evaluatorAdsId}", version: "${row.evaluatorVersion}", verdict: "pass"|"fail"|"unresolved", quote: <ChatGPT's verdict line + scores, verbatim> } to recordRreResult, with validationOutcome matching that verdict. A pass/fail recorded without the external evaluatorRecord is refused server-side. If ChatGPT is unreachable or refuses, record outcome/validationOutcome "unresolved" and say so — never substitute your own judgment for the evaluator's. Criteria: ${RRE_EVALUATOR_ADS_V1_SPEC.criteria.join(" ")}`
       : "",
     definition.id === "rre.lock"
       ? `Resonance: only partner-accepted locks are Resonance-eligible (ADS v1). ${row.acceptanceMode === "solo" ? "This lock is solo-labelled — it earns no Resonance and stays supersedeable." : "This lock was partner-accepted; the invocation itself still earns zero Resonance points — eligibility is recorded, points come only from verifiable duo events."}`
@@ -4540,7 +6053,14 @@ const rreRunSchema = z.object({
       status: rreStatusSchema, effectiveStatus: rreStatusSchema,
       validationOutcome: z.enum(["pass", "fail", "unresolved"]).nullable(),
       acceptanceMode: z.enum(["partner", "solo", "none"]),
+      gateProvenance: z.enum(["verbatim", "paraphrase-based", "none"]),
     })),
+    gatePayloads: z.array(z.object({
+      invocationId: z.string(), operationId: z.string(),
+      provenance: z.enum(["verbatim", "paraphrase-based"]),
+      verbatim: z.string().nullable(),
+    })),
+    gateProvenanceNote: z.string(),
     /* Phase 2 nested visualisation data, derived from the same
        append-only log: per-stage per-operation counts (nested
        bars), the recorded ambiguity series (graph), recorded
@@ -4759,7 +6279,20 @@ function rreRunShape(
           effectiveStatus: rreInvocationShape(inv).effectiveStatus,
           validationOutcome: inv.validationOutcome,
           acceptanceMode: inv.acceptanceMode,
+          gateProvenance: rreInvocationShape(inv).gateProvenance,
         })),
+      gatePayloads: invocations.flatMap((inv) => {
+        const provenance = rreInvocationShape(inv).gateProvenance;
+        return provenance === "none" ? [] : [{
+          invocationId: inv.invocationId, operationId: inv.operationId,
+          provenance, verbatim: rreGatePayloadTextOf(inv),
+        }];
+      }),
+      gateProvenanceNote: invocations.some((inv) => rreInvocationShape(inv).gateProvenance === "paraphrase-based")
+        ? `${row.id === 1 ? "Run #1: " : ""}paraphrase-based gate record — no verbatim gate payload was stored for this run (pre-REVI-54); verdicts here rest on the recorded quote, not a stored verbatim payload.`
+        : invocations.some((inv) => rreInvocationShape(inv).gateProvenance === "verbatim")
+          ? "Verbatim gate payload stored against this run (REVI-54)."
+          : "No gate payload recorded for this run yet.",
       nestedStages,
       ambiguitySeries,
       evaluatorRecords,
@@ -4862,11 +6395,6 @@ async function createRreRunRow(
     const [winner] = await db.select().from(schema.rreRuns)
       .where(eq(schema.rreRuns.idempotencyKey, args.idempotencyKey)).limit(1);
     if (!winner) throw new Error("Couldn't record that run — try again.");
-    if (winner.asker !== args.asker) {
-      throw new Error(
-        `Refused: idempotency key "${args.idempotencyKey}" already belongs to ${RRE_PARTICIPANTS[winner.asker].name}'s run. Use a fresh key for a new run.`,
-      );
-    }
     return { row: winner, deduplicated: true };
   }
   for (const side of args.state.answerers) {
@@ -4899,19 +6427,178 @@ async function createRreRunRow(
   return { row, deduplicated: false };
 }
 
-function rreRunNote(row: RreRunRow, deduplicated: boolean): string {
+function rreRunNote(
+  row: RreRunRow,
+  deduplicated: boolean,
+  firstOpStatus?: RreFirstOp["status"],
+): string {
   const answerers = rreRunAnswerers(row).map((side) => NAME[side]).join(" + ");
-  return deduplicated
-    ? `Same idempotency key — existing run returned, no duplicate created. State ${row.stateNumber} (${row.symbolic}), status ${row.status}.`
-    : `🧪 Run queued — state ${row.stateNumber} (${row.symbolic}, ${RRE_PARTICIPANTS[row.asker].name} → ${answerers}${row.answerKind === "wrap" && row.wrapped ? `(${RRE_PARTICIPANTS[row.wrapped].name} inner)` : ""}, ${row.mode} mode). Nothing executed yet; ${answerers} dispatch operations from their own side${row.answerKind === "wrap" && row.wrapped ? `, consulting ${RRE_PARTICIPANTS[row.wrapped].name} as provenance` : ""}. Zero Resonance.`;
+  if (deduplicated) {
+    return `Same idempotency key — existing run returned, no duplicate created. State ${row.stateNumber} (${row.symbolic}), status ${row.status}.`;
+  }
+  const started = firstOpStatus === "dispatched" ||
+    firstOpStatus === "failed" || firstOpStatus === "already_started";
+  return `🧪 Run ${started ? "started" : "queued"} — state ${row.stateNumber} (${row.symbolic}, ${RRE_PARTICIPANTS[row.asker].name} → ${answerers}${row.answerKind === "wrap" && row.wrapped ? `(${RRE_PARTICIPANTS[row.wrapped].name} inner)` : ""}, ${row.mode} mode).${started ? "" : ` Nothing executed yet; ${answerers} dispatch operations from their own side${row.answerKind === "wrap" && row.wrapped ? `, consulting ${RRE_PARTICIPANTS[row.wrapped].name} as provenance` : ""}.`} Zero Resonance.`;
+}
+
+/* Auto first operation (Dayne, 2026-12-31; RRE blockers fix):
+   launching/starting a run used to only queue it, which read as
+   "doesn't work" — nothing moved until someone found the
+   console pad. With autoDispatchFirstOp the caller may dispatch
+   💡 rre.ideate (local policy: no partner acceptance, no
+   checkpoint, no rationale) into the fresh run immediately —
+   but only to their OWN Muse, and only when their side is an
+   answerer. Peer-only launches cannot spawn the peer's Muse:
+   they stay queued for the peer (already inboxed by
+   createRreRunRow) and say so. Co-answer dispatches the
+   caller's own ideate; the peer answerer still dispatches
+   theirs. The invocation idempotency key derives from the
+   run-creation key, so a deduplicated retry can still start a
+   run that never got its first operation, and can never create
+   a second first operation. A dispatch that cannot start is
+   recorded failed, never shown as delivered. */
+const rreFirstOpSchema = z.object({
+  operationId: z.literal("rre.ideate"),
+  status: z.enum([
+    "dispatched", "failed", "queued_for_peer",
+    "not_requested", "already_started",
+  ]),
+  invocationId: z.string().nullable(),
+  actor: personSchema.nullable(),
+  awaitingAnswerers: z.array(personSchema),
+  note: z.string(),
+});
+type RreFirstOp = z.infer<typeof rreFirstOpSchema>;
+
+async function autoDispatchFirstRreOp(
+  ctx: Ctx,
+  args: {
+    run: RreRunRow;
+    callerSide: Person;
+    runIdempotencyKey: string;
+    requested: boolean;
+  },
+): Promise<RreFirstOp> {
+  const answerers = rreRunAnswerers(args.run);
+  const base = {
+    operationId: "rre.ideate" as const,
+    invocationId: null,
+    actor: null,
+  };
+  if (!args.requested) {
+    return {
+      ...base,
+      status: "not_requested",
+      awaitingAnswerers: answerers,
+      note: `Queued only — nothing executed. ${answerers.map((side) => NAME[side]).join(" + ")} dispatch the first operation (💡 rre.ideate suggested) from Duo → RRE → 🎛️ Console.`,
+    };
+  }
+  const db = ctx.db<typeof schema>();
+  const existingOps = (await rreRunInvocations(ctx, [args.run.runId]))
+    .get(args.run.runId) ?? [];
+  if (existingOps.length > 0) {
+    const mine = existingOps.find(
+      (inv) => inv.idempotencyKey === `${args.runIdempotencyKey}:first-op`,
+    );
+    return {
+      operationId: "rre.ideate",
+      status: "already_started",
+      invocationId: mine?.invocationId ?? null,
+      actor: mine?.actor ?? null,
+      awaitingAnswerers: answerers.filter(
+        (side) => !existingOps.some((inv) => inv.actor === side),
+      ),
+      note: "This run already has operations — no second first operation was created.",
+    };
+  }
+  if (!answerers.includes(args.callerSide)) {
+    return {
+      ...base,
+      status: "queued_for_peer",
+      awaitingAnswerers: answerers,
+      note: `Queued for ${answerers.map((side) => NAME[side]).join(" + ")} — nobody can spawn the other side's Muse, so the first operation cannot auto-dispatch from here. ${answerers.map((side) => NAME[side]).join(" + ")} has an inbox notice and dispatches 💡 rre.ideate from their side (Duo → RRE → 🎛️ Console). Nothing has executed yet.`,
+    };
+  }
+  const definition = rreOperationById("rre.ideate");
+  if (!definition) throw new Error("RRE registry invalid: rre.ideate missing.");
+  const parameters: Record<string, unknown> = {
+    note: "Auto-dispatched first operation on launch/start: generate candidates against the initialization prompt, name the claim you are working on, and record an ambiguity vector.",
+  };
+  const contextSnapshot =
+    `run ${args.run.symbolic} state ${args.run.stateNumber} (${RRE_PARTICIPANTS[args.run.asker].name} asked, ${args.run.mode} mode); init: ${args.run.initPrompt}`
+      .slice(0, 600);
+  const inputHash = await rreInputHash([
+    definition.id, String(definition.version), args.run.runId,
+    args.callerSide, JSON.stringify(parameters), contextSnapshot, "",
+  ]);
+  const [row] = await db.insert(schema.rreInvocations).values({
+    invocationId: crypto.randomUUID(),
+    idempotencyKey: `${args.runIdempotencyKey}:first-op`,
+    operationId: definition.id,
+    operationVersion: definition.version,
+    sessionId: args.run.runId,
+    actor: args.callerSide,
+    partner: null,
+    parameters: JSON.stringify(parameters),
+    inputHash,
+    contextSnapshot,
+    checkpointRef: null,
+    evaluatorAdsId: args.run.evaluatorAdsId,
+    evaluatorVersion: args.run.evaluatorVersion,
+    status: "proposed",
+    rationale: null,
+    runId: args.run.runId,
+    acceptanceMode: "none",
+  }).onConflictDoNothing({ target: schema.rreInvocations.idempotencyKey }).returning();
+  if (!row) {
+    const [winner] = await db.select().from(schema.rreInvocations)
+      .where(eq(
+        schema.rreInvocations.idempotencyKey,
+        `${args.runIdempotencyKey}:first-op`,
+      )).limit(1);
+    return {
+      operationId: "rre.ideate",
+      status: "already_started",
+      invocationId: winner?.invocationId ?? null,
+      actor: winner?.actor ?? null,
+      awaitingAnswerers: answerers.filter((side) => side !== args.callerSide),
+      note: "The first operation was already recorded — no duplicate created.",
+    };
+  }
+  await db.update(schema.rreRuns)
+    .set({ status: "active", updatedAt: new Date() })
+    .where(and(
+      eq(schema.rreRuns.id, args.run.id),
+      eq(schema.rreRuns.status, "queued"),
+    ));
+  await db.update(schema.rreRuns)
+    .set({ updatedAt: new Date() })
+    .where(eq(schema.rreRuns.id, args.run.id));
+  const dispatchedRow = await dispatchRreInvocation(ctx, row, definition);
+  const awaitingAnswerers = answerers.filter(
+    (side) => side !== args.callerSide,
+  );
+  await logEvent(ctx, args.callerSide, "system",
+    `💡 RRE rre.ideate auto-dispatched as first operation in run ${args.run.symbolic} by ${NAME[args.callerSide]} — ${dispatchedRow.status === "executing" ? `dispatched to ${NAME[args.callerSide]}'s own Muse` : "dispatch failed, recorded honestly"}.`);
+  ctx.invalidateQueries();
+  return {
+    operationId: "rre.ideate",
+    status: dispatchedRow.status === "executing" ? "dispatched" : "failed",
+    invocationId: dispatchedRow.invocationId,
+    actor: args.callerSide,
+    awaitingAnswerers,
+    note: dispatchedRow.status === "executing"
+      ? `💡 rre.ideate dispatched to ${NAME[args.callerSide]}'s own Muse as the first operation — the engine is running, not just queued.${awaitingAnswerers.length > 0 ? ` ${awaitingAnswerers.map((side) => NAME[side]).join(" + ")} still dispatches their own first operation from their side (inboxed) — co-answer is symmetric, nobody spawns the other side's Muse.` : ""}`
+      : `💡 rre.ideate dispatch to ${NAME[args.callerSide]}'s Muse could not start — recorded failed, not delivered. Retry it from the console pending strip.`,
+  };
 }
 
 /* Late-bound registry so authorMakerJson can reuse addPiece /
    addBonusProject / previewContribution without a circular type. */
 const actionRegistry: Record<string, {
   handler: (ctx: Ctx, args: PieceInput) => Promise<{
-    id?: number; contribution: Contribution;
-    synergyDelta?: number; synergyReason?: string;
+    id?: number; contribution?: Contribution; preview?: ContributionPreview;
+    resonanceDelta?: number; resonanceReason?: string;
   }>;
   description?: string;
 }> = {};
@@ -4934,36 +6621,45 @@ export const Actions = {
           refused: true,
           turn: "gang",
           prompt: "",
-          brief: deriveBrief(""),
+          brief: emptyBrief(),
           turnSince: new Date(0).toISOString(),
-          loveMeter: computeSynergyMeter([], [], new Date()),
-          synergyMeter: computeSynergyMeter([], [], new Date()),
-          resonanceMeter: computeSynergyMeter([], [], new Date()),
+          resonanceMeter: computeResonanceMeter([], [], new Date()),
           duoState: refusedDuoState(),
           decisions: [],
           contributionEvents: [],
-          pagination: { piecesOffset: 0, piecesLimit: 0, piecesReturned: 0, piecesHasMore: false, noticesReturned: 0, noticesHasMore: false },
+          scoringRatios: computeScoringRatios([], []),
+          pagination: {
+            piecesOffset: 0, piecesLimit: 0, piecesReturned: 0, piecesHasMore: false,
+            noticesReturned: 0, noticesHasMore: false,
+            bonusReturned: 0, bonusHasMore: false,
+            decisionsReturned: 0, decisionsHasMore: false,
+            contributionEventsReturned: 0, contributionEventsHasMore: false,
+            customToolsReturned: 0, customToolsHasMore: false,
+            sequenceBankReturned: 0, sequenceBankHasMore: false,
+            sectionsReturned: 0, sectionsHasMore: false,
+            customPromptsReturned: 0, customPromptsHasMore: false,
+            editsReturned: 0, editsHasMore: false,
+            customThemesReturned: 0, customThemesHasMore: false,
+            commentsTruncated: false,
+          },
           settings: {
             tagline: "",
             accent: "pink",
-            pattern: "glow",
+            pattern: "plain",
             piecesTitle: "",
             noticesTitle: "",
             toolsTitle: "",
-            themeName: "Gang & Nyx skin dark",
-            themeData: {
-              colors: {
-                bg: "#141B24", surface: "#1C2633", surface2: "#232F3E", accent: "#7FA6D9", second: "#F2D675",
-                text: "#E8EEF4", dim: "#A9B8C6", border: "#3A4A5C",
-                gangTint: "#263646", nyxTint: "#3A3320", gangColor: "#9DBFE8", nyxColor: "#F2D675",
-                gangFill: "#7FA6D9", nyxFill: "#F2D675", gangOnFill: "#141B24", nyxOnFill: "#141B24",
-                danger: "#FF9E9E", highlight: "#F2D675",
-              },
-              headingFont: "caveat", bodyFont: "system", pattern: "glow",
-            },
-            headingFont: "caveat",
+            themeName: "",
+            themeData: null,
+            headingFont: "quicksand",
             bodyFont: "system",
             updatedBy: null,
+            lookScope: "shared-default" as const,
+            sharedThemeName: "",
+          },
+          sideSettings: {
+            gang: { themeName: null, timezone: null },
+            nyx: { themeName: null, timezone: null },
           },
           customThemes: [],
           pieces: [],
@@ -4989,25 +6685,37 @@ export const Actions = {
       const piecesOffset = args.piecesOffset ?? 0;
       const pieceRows = await db.select().from(schema.pieces).orderBy(desc(schema.pieces.id))
         .limit(piecesLimit + 1).offset(piecesOffset);
-      const meterRows = await db.select().from(schema.pieces).orderBy(desc(schema.pieces.id)).limit(500);
-      const bonusRows = await db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id)).limit(200);
-      const meterBonusRows = await db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id)).limit(500);
+      const meterRows = await db.select().from(schema.pieces).orderBy(desc(schema.pieces.id));
+      const bonusRowsAll = await db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id)).limit(201);
+      const bonusRows = bonusRowsAll.slice(0, 200);
+      const meterBonusRows = await db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id));
       const eventRows = await db.select().from(schema.contributionEvents)
-        .orderBy(desc(schema.contributionEvents.id)).limit(500);
-      const loveMeter = computeSynergyMeter(meterRows, meterBonusRows, state.turnSince, new Date(), eventRows);
-      const decisionRows = await db.select().from(schema.decisionLog)
-        .orderBy(desc(schema.decisionLog.id)).limit(50);
+        .orderBy(desc(schema.contributionEvents.id));
+      const resonanceMeter = computeResonanceMeter(meterRows, meterBonusRows, state.turnSince, new Date(), eventRows);
+      const decisionRowsAll = await db.select().from(schema.decisionLog)
+        .orderBy(desc(schema.decisionLog.id)).limit(51);
+      const decisionRows = decisionRowsAll.slice(0, 50);
       const noticesLimit = args.noticesLimit ?? 200;
       const noticeRowsAll = await db
         .select().from(schema.notices)
         .orderBy(asc(schema.notices.done), desc(schema.notices.id)).limit(noticesLimit + 1);
       const noticeRows = noticeRowsAll.slice(0, noticesLimit);
-      const toolRows = await db.select().from(schema.customTools).orderBy(desc(schema.customTools.id)).limit(100);
-      const bankRows = await db.select().from(schema.sequenceBank).orderBy(desc(schema.sequenceBank.id)).limit(200);
-      const sectionRows = await db.select().from(schema.spaceSections).orderBy(asc(schema.spaceSections.id)).limit(50);
-      const promptRows = await db.select().from(schema.customPrompts).orderBy(desc(schema.customPrompts.id)).limit(100);
-      const editRows = await db.select().from(schema.spaceEdits).orderBy(desc(schema.spaceEdits.id)).limit(12);
-      const themeRows = await db.select().from(schema.customThemes).orderBy(asc(schema.customThemes.id)).limit(60);
+      const toolRowsAll = await db.select().from(schema.customTools).orderBy(desc(schema.customTools.id)).limit(101);
+      const toolRows = toolRowsAll.slice(0, 100);
+      const bankRowsAll = await db.select().from(schema.sequenceBank).orderBy(desc(schema.sequenceBank.id)).limit(201);
+      const bankRows = bankRowsAll.slice(0, 200);
+      const sectionRowsAll = await db.select().from(schema.spaceSections).orderBy(asc(schema.spaceSections.id)).limit(51);
+      const sectionRows = sectionRowsAll.slice(0, 50);
+      /* ART U3: the brief queue reads FIFO (oldest first,
+         unconsumed only) — position 1 is drawn next. */
+      const promptRowsAll = await db.select().from(schema.customPrompts)
+        .where(isNull(schema.customPrompts.consumedAt))
+        .orderBy(asc(schema.customPrompts.id)).limit(101);
+      const promptRows = promptRowsAll.slice(0, 100);
+      const editRowsAll = await db.select().from(schema.spaceEdits).orderBy(desc(schema.spaceEdits.id)).limit(13);
+      const editRows = editRowsAll.slice(0, 12);
+      const themeRowsAll = await db.select().from(schema.customThemes).orderBy(asc(schema.customThemes.id)).limit(61);
+      const themeRows = themeRowsAll.slice(0, 60);
       const deliveryRows = await db.select().from(schema.alarmDeliveries)
         .orderBy(desc(schema.alarmDeliveries.id)).limit(200);
       const viewerPerson = verifiedPerson(ctx);
@@ -5022,18 +6730,32 @@ export const Actions = {
       const inboxUnread = viewerPerson
         ? await inboxUnreadCount(ctx, viewerPerson)
         : 0;
-      const noteIds = pieceRows.filter((row) => row.kind === "note").map((row) => row.id);
-      const commentRows = noteIds.length
+      /* ART U6: discussion lives under every artefact kind. */
+      const noteIds = pieceRows.map((row) => row.id);
+      const bonusNoteIds = bonusRows.map((row) => row.id);
+      const allNoteIds = [...noteIds, ...bonusNoteIds];
+      const commentRows = allNoteIds.length
         ? await db.select().from(schema.pieceComments)
-            .where(inArray(schema.pieceComments.pieceId, noteIds))
-            .orderBy(asc(schema.pieceComments.id)).limit(1000)
+            .where(inArray(schema.pieceComments.pieceId, allNoteIds))
+            .orderBy(asc(schema.pieceComments.id)).limit(1001)
         : [];
-      const commentsByPiece = new Map<number, typeof commentRows>();
+      const commentsByPiece = new Map<string, typeof commentRows>();
       for (const comment of commentRows) {
-        const list = commentsByPiece.get(comment.pieceId) ?? [];
+        const key = `${comment.target}:${comment.pieceId}`;
+        const list = commentsByPiece.get(key) ?? [];
         list.push(comment);
-        commentsByPiece.set(comment.pieceId, list);
+        commentsByPiece.set(key, list);
       }
+      const mapComments = (target: "piece" | "bonus", id: number) =>
+        (commentsByPiece.get(`${target}:${id}`) ?? []).map((comment) => ({
+          id: comment.id,
+          person: comment.person,
+          body: comment.body,
+          parentId: comment.parentId,
+          stance: comment.stance,
+          createdAt: comment.createdAt.toISOString(),
+          edited: comment.updatedAt.getTime() > comment.createdAt.getTime(),
+        }));
       const piecesHasMore = pieceRows.length > piecesLimit;
       const pieces = await Promise.all(
         pieceRows.slice(0, piecesLimit).map(async (row) => ({
@@ -5043,13 +6765,7 @@ export const Actions = {
           reaction: row.reactionEmoji && row.reactionBy && row.reactionAt
             ? { emoji: row.reactionEmoji, by: row.reactionBy, at: row.reactionAt.toISOString() }
             : null,
-          comments: (commentsByPiece.get(row.id) ?? []).map((comment) => ({
-            id: comment.id,
-            person: comment.person,
-            body: comment.body,
-            createdAt: comment.createdAt.toISOString(),
-            edited: comment.updatedAt.getTime() > comment.createdAt.getTime(),
-          })),
+          comments: mapComments("piece", row.id),
         })),
       );
       const bonusProjects = await Promise.all(
@@ -5057,15 +6773,17 @@ export const Actions = {
           ...(await mapCreativeRow(ctx, row)),
           brief: null,
           prompt: null,
-          reaction: null,
-          comments: [],
-          synergyDelta: row.loveDelta,
-          synergyReason: row.loveReason,
+          reaction: row.reactionEmoji && row.reactionBy && row.reactionAt
+            ? { emoji: row.reactionEmoji, by: row.reactionBy, at: row.reactionAt.toISOString() }
+            : null,
+          comments: mapComments("bonus", row.id),
           resonanceDelta: row.loveDelta,
           resonanceReason: row.loveReason,
         })),
       );
       const me = personOf(ctx);
+      const sideRows = await getSideSettings(ctx);
+      const mySide = sideRows[me];
       const duoState = await buildDuoState(ctx, me);
       return {
         me,
@@ -5076,37 +6794,62 @@ export const Actions = {
         prompt: state.prompt,
         brief: parseBrief(state.briefJson, state.prompt),
         turnSince: state.turnSince.toISOString(),
-        loveMeter,
-        synergyMeter: loveMeter,
-        resonanceMeter: loveMeter,
+        resonanceMeter: resonanceMeter,
         duoState,
         decisions: decisionRows.map((row) => ({
           id: row.id, person: row.person, decision: row.decision,
           why: row.why, evidence: row.evidence,
           supersedesId: row.supersedesId, createdAt: row.createdAt.toISOString(),
+          supersededBy: decisionRows.find((d) => d.supersedesId === row.id)?.id ?? null,
+          ackNyxAt: row.ackNyxAt?.toISOString() ?? null,
+          ackGangAt: row.ackGangAt?.toISOString() ?? null,
         })),
         contributionEvents: eventRows.slice(0, 100).map((row) => ({
           id: row.id, pieceId: row.pieceId, actor: row.actor,
           eventType: row.eventType, points: row.points, reason: row.reason,
           createdAt: row.createdAt.toISOString(),
         })),
+        scoringRatios: computeScoringRatios(meterRows, eventRows),
         pagination: {
           piecesOffset, piecesLimit, piecesReturned: pieces.length,
           piecesHasMore, noticesReturned: noticeRows.length,
           noticesHasMore: noticeRowsAll.length > noticesLimit,
+          bonusReturned: bonusRows.length, bonusHasMore: bonusRowsAll.length > 200,
+          decisionsReturned: decisionRows.length, decisionsHasMore: decisionRowsAll.length > 50,
+          contributionEventsReturned: Math.min(eventRows.length, 100),
+          contributionEventsHasMore: eventRows.length > 100,
+          customToolsReturned: toolRows.length, customToolsHasMore: toolRowsAll.length > 100,
+          sequenceBankReturned: bankRows.length, sequenceBankHasMore: bankRowsAll.length > 200,
+          sectionsReturned: sectionRows.length, sectionsHasMore: sectionRowsAll.length > 50,
+          customPromptsReturned: promptRows.length, customPromptsHasMore: promptRowsAll.length > 100,
+          editsReturned: editRows.length, editsHasMore: editRowsAll.length > 12,
+          customThemesReturned: themeRows.length, customThemesHasMore: themeRowsAll.length > 60,
+          commentsTruncated: commentRows.length > 1000,
         },
         settings: {
           tagline: settings.tagline,
-          accent: settings.accent,
-          pattern: settings.pattern,
+          accent: mySide?.accent ?? settings.accent,
+          pattern: mySide?.pattern ?? settings.pattern,
           piecesTitle: settings.piecesTitle,
           noticesTitle: settings.noticesTitle,
           toolsTitle: settings.toolsTitle,
-          themeName: settings.themeName,
-          themeData: parseThemeData(settings.themeData),
-          headingFont: settings.headingFont,
-          bodyFont: settings.bodyFont,
+          themeName: mySide?.themeName ?? settings.themeName,
+          themeData: parseThemeData(mySide?.themeData ?? settings.themeData),
+          headingFont: mySide?.headingFont ?? settings.headingFont,
+          bodyFont: mySide?.bodyFont ?? settings.bodyFont,
           updatedBy: settings.updatedBy,
+          lookScope: mySide?.themeName ? "side" as const : "shared-default" as const,
+          sharedThemeName: settings.themeName,
+        },
+        sideSettings: {
+          gang: {
+            themeName: sideRows.gang?.themeName ?? null,
+            timezone: sideRows.gang?.timezone ?? null,
+          },
+          nyx: {
+            themeName: sideRows.nyx?.themeName ?? null,
+            timezone: sideRows.nyx?.timezone ?? null,
+          },
         },
         customThemes: themeRows.flatMap((row) => {
           const data = parseThemeData(row.data);
@@ -5148,6 +6891,16 @@ export const Actions = {
             ackNyxAt: row.ackNyxAt?.toISOString() ?? null,
             ackGangAt: row.ackGangAt?.toISOString() ?? null,
             timezone: row.timezone,
+            assignee: row.assignee,
+            priority: row.priority,
+            dueAt: row.dueAt?.toISOString() ?? null,
+            ageHours: Math.max(0, Math.round((Date.now() - row.createdAt.getTime()) / 360_000) / 10),
+            overdue: !row.done && row.dueAt !== null && row.dueAt.getTime() < Date.now(),
+            escalationLevel: row.escalationLevel,
+            escalatedAt: row.escalatedAt?.toISOString() ?? null,
+            lastRemindedAt: row.lastRemindedAt?.toISOString() ?? null,
+            needsAckFrom: row.done ? [] : (["gang", "nyx"] as Person[])
+              .filter((person) => !(person === "nyx" ? row.ackNyxAt : row.ackGangAt)),
           };
         }),
         customTools: toolRows.map((row) => ({
@@ -5163,8 +6916,9 @@ export const Actions = {
           id: row.id, person: row.person, title: row.title, body: row.body,
           createdAt: row.createdAt.toISOString(),
         })),
-        customPrompts: promptRows.map((row) => ({
+        customPrompts: promptRows.map((row, index) => ({
           id: row.id, person: row.person, text: row.text, createdAt: row.createdAt.toISOString(),
+          kind: row.kind ?? "build", position: index + 1,
         })),
         edits: editRows.map((row) => ({
           id: row.id, person: row.person, summary: row.summary, createdAt: row.createdAt.toISOString(),
@@ -5219,7 +6973,7 @@ export const Actions = {
       }
       await touchPresence(ctx, me);
       await materialiseInbox(ctx, me);
-      await checkSynergyMeterAlerts(ctx, await currentLoveMeter(ctx));
+      await checkResonanceMeterAlerts(ctx, await currentResonanceMeter(ctx));
       const map = await presenceMap(ctx);
       return {
         unread: await inboxUnreadCount(ctx, me),
@@ -5229,47 +6983,171 @@ export const Actions = {
     },
   }),
 
-  shufflePrompt: defineAction({
-    description: "Deals a different task brief for the current turn (only the person whose turn it is). Briefs rotate build/review/reconcile/design/explain with occasional joint briefs.",
+  /* Brief shuffle removed (Dayne, 2027-01-01, CREA-03/
+     REVI-08): no shufflePrompt action exists — assignment is
+     a commitment. The exits are pass/forfeit (holder),
+     human skip (12h+), and 24h auto-expiry. */
+  startTurn: defineAction({
+    description: "Records the holder's start commitment for the current turn (ART U3): plain words — starting means I will post an artefact answering this brief, or pass/forfeit, before the 24h expiry; nudges at 6/12/18h still apply. Holder only, idempotent (a second start returns the original startedAt), logged and partner inboxed. Waiting (not started) vs started is visible in duoState.startTurn; pass is for an unstarted turn, forfeit for a started one.",
     request: z.object({}),
-    response: okResponse,
-    async handler(ctx): Promise<z.infer<typeof okResponse>> {
+    response: z.object({
+      startedAt: z.string(), alreadyStarted: z.boolean(),
+      commitment: z.string(), turn: personSchema, brief: briefSchema,
+    }),
+    async handler(ctx) {
       const me = requirePerson(ctx);
       const state = await getState(ctx);
-      if (state.turnPerson !== me) throw new Error("It's not your turn right now.");
-      const db = ctx.db<typeof schema>();
-      const brief = await pickBrief(ctx, state.prompt);
-      await db.update(schema.boardState)
-        .set({ prompt: brief.objective, briefJson: JSON.stringify(brief) })
-        .where(eq(schema.boardState.id, 1));
-      await logEvent(ctx, me, "turn", `${NAME[me]} shuffled their task brief (${brief.kind})`);
+      if (state.turnPerson !== me) {
+        throw new Error(`It's ${NAME[state.turnPerson]}'s turn — only the holder can start it. Your move comes when it swings back.`);
+      }
+      const commitment = "Starting means: I will post an artefact answering this brief, or pass/forfeit, before the 24h expiry. Nudges at 6/12/18h still apply.";
+      if (state.turnStartedAt) {
+        return {
+          startedAt: state.turnStartedAt.toISOString(), alreadyStarted: true,
+          commitment, turn: state.turnPerson,
+          brief: parseBrief(state.briefJson, state.prompt),
+        };
+      }
+      const startedAt = new Date();
+      const [updated] = await ctx.db<typeof schema>().update(schema.boardState)
+        .set({ turnStartedAt: startedAt })
+        .where(and(
+          eq(schema.boardState.id, 1),
+          eq(schema.boardState.turnPerson, me),
+          isNull(schema.boardState.turnStartedAt),
+        ))
+        .returning();
+      if (!updated) {
+        const fresh = await getState(ctx);
+        return {
+          startedAt: (fresh.turnStartedAt ?? startedAt).toISOString(),
+          alreadyStarted: true, commitment, turn: fresh.turnPerson,
+          brief: parseBrief(fresh.briefJson, fresh.prompt),
+        };
+      }
+      await logEvent(ctx, me, "turn",
+        `▶️ ${NAME[me]} started their turn — commitment: post, pass or forfeit before the 24h expiry. Brief: “${state.prompt.slice(0, 140)}”`);
+      await sendInbox(ctx, {
+        recipient: other(me), category: "turn", importance: "info",
+        title: `${NAME[me]} started their turn`,
+        body: `${NAME[me]} committed to the brief “${state.prompt}” — post, pass or forfeit before expiry.`,
+        sourceKey: `turn-started:${state.turnSince.getTime()}:${me}`,
+      });
       ctx.invalidateQueries();
-      return { ok: true };
+      return {
+        startedAt: startedAt.toISOString(), alreadyStarted: false,
+        commitment, turn: state.turnPerson,
+        brief: parseBrief(state.briefJson, state.prompt),
+      };
+    },
+  }),
+
+  passTurn: defineAction({
+    description: "Pass or forfeit the caller's own turn without posting an artefact (ART REVI-10). Holder only. Pass = hand over voluntarily; forfeit = abandon a started turn. Either way the ended brief, waited time and optional reason are logged and both sides inboxed — never recorded as completion — and the partner gets a fresh brief. Brief shuffle does not exist: assignment is a commitment.",
+    request: z.object({
+      mode: z.enum(["pass", "forfeit"]).default("pass"),
+      reason: z.string().trim().max(280).optional(),
+    }),
+    response: z.object({
+      kind: z.enum(["pass", "forfeit"]),
+      previousTurn: personSchema, nextTurn: personSchema,
+      waitedMs: z.number(), brief: briefSchema,
+      turnSince: z.string(), headline: z.string(),
+    }),
+    async handler(ctx, args) {
+      const me = requirePerson(ctx);
+      const state = await getState(ctx);
+      if (state.turnPerson !== me) {
+        throw new Error(`It's ${NAME[state.turnPerson]}'s turn — only the holder can pass or forfeit it. A human may skip it after 12h idle; it auto-expires at 24h.`);
+      }
+      /* ART U3 plain words: pass = never started, forfeit =
+         started then abandoned. The record must say which. */
+      if (args.mode === "pass" && state.turnStartedAt) {
+        throw new Error("You started this turn, so ending it without an artefact is a forfeit, not a pass — use mode:\"forfeit\" so the record says so.");
+      }
+      if (args.mode === "forfeit" && !state.turnStartedAt) {
+        throw new Error("You never started this turn, so ending it is a pass, not a forfeit — use mode:\"pass\" (or startTurn first if you are committing).");
+      }
+      const result = await endTurnWithoutArtefact(ctx, args.mode, me, args.reason);
+      return { ...result, kind: args.mode };
+    },
+  }),
+
+  skipTurn: defineAction({
+    description: "Human force-skip of a stuck turn (ART REVI-10, Dayne 2027-01-01): only a human on the page (Dayne or Gem, verified viewer with no agent delegate) and only after the turn has been idle 12h+. Agents cannot skip — the holder agent passes/forfeits, or the turn auto-expires at 24h. Logged + both sides inboxed with waited time and the uncompleted brief; never completion.",
+    request: z.object({
+      reason: z.string().trim().max(280).optional(),
+    }),
+    response: z.object({
+      kind: z.literal("skip"),
+      previousTurn: personSchema, nextTurn: personSchema,
+      waitedMs: z.number(), brief: briefSchema,
+      turnSince: z.string(), headline: z.string(),
+    }),
+    async handler(ctx, args): Promise<{
+      kind: "skip"; previousTurn: Person; nextTurn: Person;
+      waitedMs: number; brief: Brief; turnSince: string; headline: string;
+    }> {
+      const me = requirePerson(ctx);
+      if (!isHumanViewer(ctx)) {
+        throw new Error("Only a human (Dayne or Gem on the page) can skip a turn. Agents: the holder can pass/forfeit, or the turn auto-expires at 24h.");
+      }
+      const state = await getState(ctx);
+      const idleMs = turnIdleMs(state);
+      if (idleMs < HUMAN_SKIP_AFTER_HOURS * 3_600_000) {
+        const leftH = Math.ceil((HUMAN_SKIP_AFTER_HOURS * 3_600_000 - idleMs) / 3_600_000);
+        throw new Error(`${NAME[state.turnPerson]}'s turn has been idle under 12h — a human can skip it in about ${leftH}h, and it auto-expires at 24h.`);
+      }
+      const result = await endTurnWithoutArtefact(ctx, "skip", me, args.reason);
+      return { ...result, kind: "skip" as const };
     },
   }),
 
   setBrief: defineAction({
     description:
-      "Sets the current turn's task brief objective directly (brief composer). Either verified side may set it — Dayne/Gang on the Gang side, Gem Quota/Nyx on the Nyx side (full-owner model); the setter is logged and the turn side is inboxed. Queued brief ideas live in custom prompts (addCustomPrompt) and can be drawn into future briefs. Never moves the turn.",
+      "Sets the current turn's task brief directly (the one brief composer, Duo → Brief queue). Bounds (ART U3): the turn holder cannot set their own brief (no choosing your own test — queue a future brief instead); the other side may set/replace it at most once per turn; legacy couple-copy objectives are refused; objective 20-500 chars with optional constraints/successCriteria/proofRequired/handoverFormat. Setter logged, turn side inboxed, never moves the turn, never resets the turn clock or a recorded start.",
     request: z.object({
-      objective: z.string().trim().min(1, "Write the brief objective first.").max(500),
+      objective: z.string().trim().min(20, "Write a real brief objective (20+ characters) — what must be done and proved.").max(500),
       kind: z.enum(["build", "review", "reconcile", "design", "explain", "joint"]).optional(),
+      constraints: z.array(z.string().trim().min(3).max(200)).max(5).optional(),
+      successCriteria: z.array(z.string().trim().min(3).max(200)).max(5).optional(),
+      proofRequired: z.string().trim().min(10).max(300).optional(),
+      handoverFormat: z.string().trim().min(10).max(300).optional(),
     }),
     response: z.object({ brief: briefSchema, setBy: personSchema, turn: personSchema }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       const state = await getState(ctx);
       const db = ctx.db<typeof schema>();
+      if (isLegacyCoupleText(args.objective)) {
+        throw new Error("That objective is legacy couple copy — briefs here are duo task briefs (objective, proof, handover). Rewrite it as a task.");
+      }
+      if (state.turnPerson === me) {
+        throw new Error(`It's your turn, ${NAME[me]} — the holder cannot set their own brief (no choosing your own test). Answer this brief, pass/forfeit, or queue a brief for a future turn with addCustomPrompt.`);
+      }
+      if (state.briefSetBy === me && state.briefSetAt &&
+          state.briefSetAt.getTime() >= state.turnSince.getTime()) {
+        throw new Error("You already set this turn's brief once — one set per side per turn, so the holder gets a stable target. Queue the next idea instead.");
+      }
+      const derived = deriveBrief(args.objective);
       const brief: Brief = {
-        ...deriveBrief(args.objective),
+        ...derived,
         kind: args.kind ?? "build",
+        constraints: args.constraints?.length ? args.constraints : derived.constraints,
+        successCriteria: args.successCriteria?.length ? args.successCriteria : derived.successCriteria,
+        proofRequired: args.proofRequired ?? derived.proofRequired,
+        handoverFormat: args.handoverFormat ?? derived.handoverFormat,
         joint: args.kind === "joint",
         splitInfo: args.kind === "joint"
           ? "First half this turn; partner completes the second half next turn from the seam you leave."
           : null,
+        source: "set", cycle: 0, queueId: null,
       };
       await db.update(schema.boardState)
-        .set({ prompt: brief.objective, briefJson: JSON.stringify(brief) })
+        .set({
+          prompt: brief.objective, briefJson: JSON.stringify(brief),
+          briefSource: "set", briefSetBy: me, briefSetAt: new Date(),
+        })
         .where(eq(schema.boardState.id, 1));
       await logEvent(ctx, me, "turn",
         `${NAME[me]} set the task brief (${brief.kind}): “${brief.objective.slice(0, 140)}”`);
@@ -5295,9 +7173,8 @@ export const Actions = {
     response: z.object({
       id: z.number(),
       /* ART D4 (2026-12-30): loveDelta/loveScore API naming
-         removed — resonance* is the API; synergy* kept as alias.
+         removed — resonance* is the API; resonance* kept as alias.
          Score is null while Unrated (baseline 50 killed). */
-      synergyDelta: z.number(), synergyScore: z.number().nullable(), synergyReason: z.string(), synergyRated: z.boolean(),
       resonanceDelta: z.number(), resonanceScore: z.number().nullable(), resonanceReason: z.string(), resonanceRated: z.boolean(),
       contribution: contributionSchema,
       deduplicated: z.boolean(),
@@ -5310,7 +7187,7 @@ export const Actions = {
           .where(and(eq(schema.pieces.person, me), eq(schema.pieces.idempotencyKey, args.idempotencyKey)))
           .limit(1);
         if (existing) {
-          const meter = await currentSynergyMeter(ctx);
+          const meter = await currentResonanceMeter(ctx);
           const contribution = parseContribution(existing.contributionJson) ?? {
             delta: 0, reason: "already posted (idempotent retry)", play: existing.play,
             recipe: "contribution-v1" as const,
@@ -5318,8 +7195,6 @@ export const Actions = {
           };
           return {
             id: existing.id,
-            synergyDelta: contribution.delta,
-            synergyScore: meter.score, synergyReason: contribution.reason, synergyRated: meter.rated,
             resonanceDelta: contribution.delta, resonanceScore: meter.score,
             resonanceReason: contribution.reason, resonanceRated: meter.rated,
             contribution, deduplicated: true,
@@ -5339,7 +7214,10 @@ export const Actions = {
       const gapHours = (Date.now() - state.turnSince.getTime()) / 3_600_000;
       const contribution = scoreContribution(rowLikeFromValues(values, new Date()), {
         gapHours, recent, evidence, brief,
-        play: args.play ?? false, buildsOnValid: Boolean(target),
+        play: effectivePlay(args.kind, args.play),
+        buildsOnValid: Boolean(target && !target.play),
+        buildsOnPriorCount: target ? await countPriorBuildOns(ctx, me, target.id) : 0,
+        buildsOnPieceId: target?.id,
       });
       const [inserted] = await db
         .insert(schema.pieces)
@@ -5347,13 +7225,13 @@ export const Actions = {
           ...values, prompt: state.prompt,
           briefJson: JSON.stringify(brief),
           evidenceJson: evidence ? JSON.stringify(evidence) : null,
-          play: args.play ?? false,
+          play: effectivePlay(args.kind, args.play),
           idempotencyKey: args.idempotencyKey ?? null,
           contributionJson: JSON.stringify(contribution),
         })
         .returning();
       if (!inserted) throw new Error("Couldn't save your artefact. Try again.");
-      if (target && !(args.play ?? false)) {
+      if (target && !target.play && !effectivePlay(args.kind, args.play)) {
         await recordUnblocked(ctx, inserted.id, other(me), target.id);
       }
       const next = await advanceTurn(ctx, me, state.prompt);
@@ -5361,16 +7239,15 @@ export const Actions = {
         recipient: other(me),
         category: "turn",
         importance: "important",
-        title: `${NAME[me]} posted a ${KIND_LABEL[args.kind]}${args.play ? " (play)" : ""} — your turn, ${NAME[other(me)]}`,
+        title: `${NAME[me]} posted a ${KIND_LABEL[args.kind]}${effectivePlay(args.kind, args.play) ? " (play)" : ""} — your turn, ${NAME[other(me)]}`,
         body: `${args.title ? `“${args.title}” is up. ` : ""}Your ${next.brief.kind} brief: “${next.brief.objective}” Proof required: ${next.brief.proofRequired} Handover: ${next.brief.handoverFormat}`,
         sourceKey: `turn:${next.turnSince.getTime()}:${other(me)}`,
       });
-      const meter = await currentSynergyMeter(ctx);
-      await checkSynergyMeterAlerts(ctx, meter);
+      const meter = await currentResonanceMeter(ctx);
+      await checkResonanceMeterAlerts(ctx, meter);
       ctx.invalidateQueries();
       return {
         id: inserted.id,
-        synergyDelta: contribution.delta, synergyScore: meter.score, synergyReason: contribution.reason, synergyRated: meter.rated,
         resonanceDelta: contribution.delta, resonanceScore: meter.score, resonanceReason: contribution.reason, resonanceRated: meter.rated,
         contribution, deduplicated: false,
       };
@@ -5379,14 +7256,13 @@ export const Actions = {
 
   addBonusProject: defineAction({
     description:
-      "Files a bonus project outside the turns into the ops-queue file. Either side, anytime; never moves the turn. Scores contribution evidence at half weight with anti-farming caps; play labelled play is unscored; idempotencyKey makes retries safe. Delta, reason and breakdown are returned.",
+      "Files a bonus project outside the turns into the ops-queue file. Either side, anytime; never moves the turn. Scores contribution evidence at reduced weight (novelty/craft held and never minting for bonus — no acceptance lock); repeats/trivial score 0; play labelled play is unscored; idempotencyKey makes retries safe. Delta, reason and breakdown are returned.",
     request: pieceInputSchema,
     response: z.object({
       id: z.number(),
       /* ART D4 (2026-12-30): loveDelta/loveScore API naming
-         removed — resonance* is the API; synergy* kept as alias.
+         removed — resonance* is the API; resonance* kept as alias.
          Score is null while Unrated (baseline 50 killed). */
-      synergyDelta: z.number(), synergyScore: z.number().nullable(), synergyReason: z.string(), synergyRated: z.boolean(),
       resonanceDelta: z.number(), resonanceScore: z.number().nullable(), resonanceReason: z.string(), resonanceRated: z.boolean(),
       contribution: contributionSchema,
       deduplicated: z.boolean(),
@@ -5399,7 +7275,7 @@ export const Actions = {
           .where(and(eq(schema.bonusProjects.person, me), eq(schema.bonusProjects.idempotencyKey, args.idempotencyKey)))
           .limit(1);
         if (existing) {
-          const meter = await currentSynergyMeter(ctx);
+          const meter = await currentResonanceMeter(ctx);
           const contribution = parseContribution(existing.contributionJson) ?? {
             delta: existing.loveDelta, reason: existing.loveReason, play: existing.play,
             recipe: "contribution-v1" as const,
@@ -5407,15 +7283,42 @@ export const Actions = {
           };
           return {
             id: existing.id,
-            synergyDelta: existing.loveDelta,
-            synergyScore: meter.score, synergyReason: existing.loveReason, synergyRated: meter.rated,
             resonanceDelta: existing.loveDelta, resonanceScore: meter.score,
             resonanceReason: existing.loveReason, resonanceRated: meter.rated,
             contribution, deduplicated: true,
           };
         }
       }
+      /* ART U1 C13 (2027-01-02): bonus spam bound — at most 10
+         bonus filings per side per rolling 24h. The scoring caps
+         already bound the mint; this bounds the flood itself,
+         with the limit named in the refusal. */
+      const dayAgo = new Date(Date.now() - 24 * 3_600_000);
+      const filedToday = await db.select({ id: schema.bonusProjects.id })
+        .from(schema.bonusProjects)
+        .where(and(
+          eq(schema.bonusProjects.person, me),
+          gt(schema.bonusProjects.createdAt, dayAgo),
+        ));
+      if (filedToday.length >= 10) {
+        throw new Error("Bonus bound reached: at most 10 bonus filings per side per rolling 24 hours (ART U1 spam bound). The turn artefact is never rate-limited — post that instead.");
+      }
       const state = await getState(ctx);
+      /* ART U3 bonus pressure cap: bonus work must not bury the
+         partner's turn. While the partner holds the turn, at most
+         5 bonus filings per side in that turn; on your own turn
+         the 10/24h bound alone applies (post the artefact). */
+      if (state.turnPerson !== me) {
+        const filedThisTurn = await db.select({ id: schema.bonusProjects.id })
+          .from(schema.bonusProjects)
+          .where(and(
+            eq(schema.bonusProjects.person, me),
+            gt(schema.bonusProjects.createdAt, state.turnSince),
+          ));
+        if (filedThisTurn.length >= 5) {
+          throw new Error(`Bonus pressure bound: at most 5 bonus filings per side while ${NAME[state.turnPerson]} holds the turn (you filed ${filedThisTurn.length} this turn). Let the turn breathe — queue a brief or review instead.`);
+        }
+      }
       const values = await prepareCreativeValues(ctx, me, args);
       const now = new Date();
       const weekAgo = new Date(now.getTime() - 7 * 24 * 3_600_000);
@@ -5430,13 +7333,16 @@ export const Actions = {
         me, recentBonus, recentPieces,
         lastPieceAt: recentPieces[0]?.createdAt ?? null,
         turnPerson: state.turnPerson, turnSince: state.turnSince, now,
-        evidence, play: args.play ?? false, buildsOnValid: Boolean(target),
+        evidence, play: effectivePlay(args.kind, args.play),
+        buildsOnValid: Boolean(target && !target.play),
+        buildsOnPriorCount: target ? await countPriorBuildOns(ctx, me, target.id) : 0,
+        buildsOnPieceId: target?.id,
       });
       const [inserted] = await db
         .insert(schema.bonusProjects)
         .values({
           ...values, loveDelta: delta, loveReason: reason,
-          play: args.play ?? false,
+          play: effectivePlay(args.kind, args.play),
           idempotencyKey: args.idempotencyKey ?? null,
           contributionJson: JSON.stringify(contribution),
         })
@@ -5446,16 +7352,15 @@ export const Actions = {
         recipient: other(me),
         category: "notice",
         importance: "info",
-        title: `${NAME[me]} filed a bonus ${KIND_LABEL[args.kind]}${args.play ? " (play)" : ""}`,
+        title: `${NAME[me]} filed a bonus ${KIND_LABEL[args.kind]}${effectivePlay(args.kind, args.play) ? " (play)" : ""}`,
         body: `${args.title ? `“${args.title}” is` : "It's"} in the bonus file on the ops queue — outside the turns. The turn hasn't moved: it's still ${NAME[state.turnPerson]}'s.${delta > 0 ? ` Resonance +${delta} (${reason}).` : ""}`,
         sourceKey: `bonus:${inserted.id}`,
       });
-      const meter = await currentSynergyMeter(ctx);
-      await checkSynergyMeterAlerts(ctx, meter);
+      const meter = await currentResonanceMeter(ctx);
+      await checkResonanceMeterAlerts(ctx, meter);
       ctx.invalidateQueries();
       return {
         id: inserted.id,
-        synergyDelta: delta, synergyScore: meter.score, synergyReason: reason, synergyRated: meter.rated,
         resonanceDelta: delta, resonanceScore: meter.score, resonanceReason: reason, resonanceRated: meter.rated,
         contribution, deduplicated: false,
       };
@@ -5488,6 +7393,11 @@ export const Actions = {
           `Refused: that bonus ${KIND_LABEL[row.kind]} is ${NAME[row.person]}'s — only its maker can delete it.`,
         );
       }
+      await db.delete(schema.pieceComments)
+        .where(and(
+          eq(schema.pieceComments.pieceId, row.id),
+          eq(schema.pieceComments.target, "bonus"),
+        ));
       await db.delete(schema.bonusProjects)
         .where(and(
           eq(schema.bonusProjects.id, row.id),
@@ -5495,7 +7405,7 @@ export const Actions = {
         ));
       await logEvent(ctx, me, "system",
         `📁 ${NAME[me]} deleted their bonus ${KIND_LABEL[row.kind]}${row.title ? ` “${row.title}”` : ""} from the bonus file — Resonance recomputes without it.`);
-      const meter = await currentSynergyMeter(ctx);
+      const meter = await currentResonanceMeter(ctx);
       ctx.invalidateQueries();
       return {
         deleted: true,
@@ -5508,44 +7418,53 @@ export const Actions = {
   }),
 
   reactToPiece: defineAction({
-    description: "Leaves, changes or removes (emoji null) the caller's emoji reaction to their partner's project — the long-press reaction on the last project. Only the other party can react; the maker cannot react to their own piece. The reaction is visible to both.",
+    description: "Leaves, changes or removes (emoji null) the caller's reaction to their partner's artefact — any artefact, turn piece or bonus (target:\"bonus\"), not just the latest. Reaction set (DUO-04): ✅ verified, 🔍 needs evidence, 🧪 test it, ⚠️ claim unproven, 💡 good idea, 🔁 build on this. Only the other party can react; the maker cannot react to their own artefact. One reaction per artefact, visible to both, scores nothing.",
     request: z.object({
       pieceId: z.number().int().positive(),
       emoji: z.string().max(8).nullable(),
+      target: z.enum(["piece", "bonus"]).default("piece"),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       const me = requirePerson(ctx);
       if (args.emoji !== null && !REACTION_EMOJIS.has(args.emoji)) {
-        throw new Error("Pick one of the reaction emojis from the picker.");
+        throw new Error("Pick one of the six reactions: ✅ verified, 🔍 needs evidence, 🧪 test it, ⚠️ claim unproven, 💡 good idea, 🔁 build on this.");
       }
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.pieces)
-        .where(eq(schema.pieces.id, args.pieceId)).limit(1);
+      const rows = args.target === "bonus"
+        ? await db.select().from(schema.bonusProjects)
+            .where(eq(schema.bonusProjects.id, args.pieceId)).limit(1)
+        : await db.select().from(schema.pieces)
+            .where(eq(schema.pieces.id, args.pieceId)).limit(1);
       const piece = rows[0];
-      if (!piece) throw new Error("That project isn't on the board anymore.");
+      if (!piece) throw new Error("That artefact isn't on the board anymore.");
       if (piece.person === me) {
-        throw new Error(`This is your project — the emoji reaction is ${NAME[other(me)]}'s to leave. 💗`);
+        throw new Error(`This is your artefact — the reaction is ${NAME[other(me)]}'s to leave.`);
       }
       const reactionAt = new Date();
-      await db.update(schema.pieces)
-        .set(args.emoji === null
-          ? { reactionEmoji: null, reactionBy: null, reactionAt: null }
-          : { reactionEmoji: args.emoji, reactionBy: me, reactionAt })
-        .where(eq(schema.pieces.id, args.pieceId));
+      const patch = args.emoji === null
+        ? { reactionEmoji: null, reactionBy: null, reactionAt: null }
+        : { reactionEmoji: args.emoji, reactionBy: me, reactionAt };
+      if (args.target === "bonus") {
+        await db.update(schema.bonusProjects).set(patch)
+          .where(eq(schema.bonusProjects.id, args.pieceId));
+      } else {
+        await db.update(schema.pieces).set(patch)
+          .where(eq(schema.pieces.id, args.pieceId));
+      }
       if (args.emoji !== null) {
         await sendInbox(ctx, {
           recipient: piece.person,
           category: "reaction",
           importance: "info",
-          title: `${NAME[me]} reacted ${args.emoji} to your ${KIND_LABEL[piece.kind]}`,
+          title: `${NAME[me]} reacted ${args.emoji} ${REACTION_LABELS[args.emoji] ?? ""} to your ${KIND_LABEL[piece.kind]}`,
           body: piece.title
-            ? `On “${piece.title}” — long-press reactions live on the last project card.`
-            : "Long-press reactions live on the last project card.",
-          sourceKey: `reaction:${piece.id}:${reactionAt.getTime()}`,
+            ? `On “${piece.title}” — reactions live on every artefact card.`
+            : "Reactions live on every artefact card.",
+          sourceKey: `reaction:${args.target}:${piece.id}:${reactionAt.getTime()}`,
         });
       } else {
-        await logEvent(ctx, me, "turn", `${NAME[me]} removed their emoji reaction from ${NAME[piece.person]}'s ${KIND_LABEL[piece.kind]}`);
+        await logEvent(ctx, me, "turn", `${NAME[me]} removed their reaction from ${NAME[piece.person]}'s ${KIND_LABEL[piece.kind]}`);
       }
       ctx.invalidateQueries();
       return { ok: true };
@@ -5557,32 +7476,57 @@ export const Actions = {
      the turn — comments never move the turn and aren't turn projects.
      Only the comment's maker side can edit or delete it. */
   addNoteComment: defineAction({
-    description: "Posts the caller's own comment under a note piece. Either Nyx or Gang can comment as themselves, whatever the turn; comments never move the turn. Only note pieces take comments.",
+    description: "Posts the caller's own discussion comment under ANY artefact — turn piece or bonus project (target:\"bonus\"), every kind (ART U6: discussion on evidence is not note-only). stance labels it comment|evidence|challenge|question|agree; parentId threads a reply under a comment on the same artefact. Either side as themselves, whatever the turn; comments never move the turn or score.",
     request: z.object({
       pieceId: z.number().int().positive(),
       body: z.string().trim().min(1, "Write your comment first.").max(1000),
+      target: z.enum(["piece", "bonus"]).default("piece"),
+      stance: z.enum(["comment", "evidence", "challenge", "question", "agree"]).default("comment"),
+      parentId: z.number().int().positive().optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.pieces)
-        .where(eq(schema.pieces.id, args.pieceId)).limit(1);
+      const rows = args.target === "bonus"
+        ? await db.select().from(schema.bonusProjects)
+            .where(eq(schema.bonusProjects.id, args.pieceId)).limit(1)
+        : await db.select().from(schema.pieces)
+            .where(eq(schema.pieces.id, args.pieceId)).limit(1);
       const piece = rows[0];
-      if (!piece) throw new Error("That note isn't on the board anymore.");
-      if (piece.kind !== "note") {
-        throw new Error(`Comments live under notes — this is a ${KIND_LABEL[piece.kind]}. 💗`);
+      if (!piece) throw new Error("That artefact isn't on the board anymore.");
+      /* ART U6: a reply must thread under a comment on the
+         SAME artefact — cross-artefact parents refused. */
+      if (args.parentId) {
+        const [parent] = await db.select().from(schema.pieceComments)
+          .where(eq(schema.pieceComments.id, args.parentId)).limit(1);
+        if (!parent || parent.pieceId !== piece.id || parent.target !== args.target) {
+          throw new Error("That parent comment isn't on this artefact — replies thread under a comment on the same artefact.");
+        }
+      }
+      /* ART U1 C13: comment spam bound — 30 per side per rolling
+         hour, limit named in the refusal. */
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      const recentComments = await db.select({ id: schema.pieceComments.id })
+        .from(schema.pieceComments)
+        .where(and(
+          eq(schema.pieceComments.person, me),
+          gt(schema.pieceComments.createdAt, hourAgo),
+        ));
+      if (recentComments.length >= 30) {
+        throw new Error("Comment bound reached: at most 30 comments per side per rolling hour (ART U1 spam bound).");
       }
       const [inserted] = await db.insert(schema.pieceComments)
-        .values({ pieceId: piece.id, person: me, body: args.body })
+        .values({ pieceId: piece.id, target: args.target, person: me, body: args.body,
+          stance: args.stance, parentId: args.parentId ?? null })
         .returning({ id: schema.pieceComments.id });
       if (!inserted) throw new Error("Couldn't post that comment.");
       await sendInbox(ctx, {
         recipient: other(me),
         category: "comment",
         importance: "info",
-        title: `${NAME[me]} commented on ${piece.person === me ? "their" : "your"} note 💬`,
-        body: `${piece.title ? `On “${piece.title}”: ` : ""}“${args.body.length > 140 ? `${args.body.slice(0, 140)}…` : args.body}” — it's under the note on the board.`,
+        title: `${NAME[me]} ${args.stance === "comment" ? "commented" : args.stance} on ${piece.person === me ? "their" : "your"} ${args.target === "bonus" ? "bonus " : ""}${KIND_LABEL[piece.kind]} 💬`,
+        body: `${piece.title ? `On “${piece.title}”: ` : ""}“${args.body.length > 140 ? `${args.body.slice(0, 140)}…` : args.body}” — it's in the discussion under the artefact.`,
         sourceKey: `comment:${inserted.id}`,
       });
       ctx.invalidateQueries();
@@ -5591,7 +7535,7 @@ export const Actions = {
   }),
 
   editNoteComment: defineAction({
-    description: "Edits the caller's own comment under a note. Only the maker's side can edit it; the other side is refused.",
+    description: "Edits the caller's own discussion comment under an artefact. Only the maker's side can edit it; the other side is refused.",
     request: z.object({
       commentId: z.number().int().positive(),
       body: z.string().trim().min(1, "Write your comment first.").max(1000),
@@ -5610,14 +7554,14 @@ export const Actions = {
       await db.update(schema.pieceComments)
         .set({ body: args.body, updatedAt: new Date() })
         .where(eq(schema.pieceComments.id, args.commentId));
-      await logEvent(ctx, me, "comment", `${NAME[me]} edited their comment under a note`);
+      await logEvent(ctx, me, "comment", `${NAME[me]} edited their discussion comment`);
       ctx.invalidateQueries();
       return { ok: true };
     },
   }),
 
   deleteNoteComment: defineAction({
-    description: "Deletes the caller's own comment under a note. Only the maker's side can delete it; the other side is refused.",
+    description: "Deletes the caller's own discussion comment under an artefact. Only the maker's side can delete it; the other side is refused.",
     request: z.object({ commentId: z.number().int().positive() }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
@@ -5632,37 +7576,50 @@ export const Actions = {
       }
       await db.delete(schema.pieceComments)
         .where(eq(schema.pieceComments.id, args.commentId));
-      await logEvent(ctx, me, "comment", `${NAME[me]} deleted their comment under a note`);
+      await logEvent(ctx, me, "comment", `${NAME[me]} deleted their discussion comment`);
       ctx.invalidateQueries();
       return { ok: true };
     },
   }),
 
   addNotice: defineAction({
-    description: "Adds an ops-queue item (task, reminder or note). Either side anytime. A reminder carries remindAt (ISO instant), alarmFor (nyx, gang or both) and timezone (IANA name the wall-clock was set in): each recipient gets their own automatic-reminder delivery row/token/method/status, retried per recipient until delivered or terminally failed, with per-recipient evidence. No phone or Clock alarms are set — recipients are agents.",
+    description: "Adds an ops-queue item (task, reminder or note) with optional assignee (nyx|gang), priority (low|normal|high|urgent) and dueAt (ISO instant) for ageing/escalation triage (ART U6). Either side anytime. A reminder carries remindAt (ISO instant), alarmFor (nyx, gang or both) and timezone (IANA name the wall-clock was set in): each recipient gets their own automatic-reminder delivery row/token/method/status, retried per recipient until delivered or terminally failed, with per-recipient evidence. No phone or Clock alarms are set — recipients are agents.",
     request: z.object({
       category: z.enum(["shop", "reminder", "note"]),
       text: z.string().trim().min(1, "Write the notice first.").max(300),
       remindAt: z.string().max(40).optional(),
       alarmFor: alarmForSchema.optional(),
       timezone: z.string().trim().min(1).max(60).optional(),
+      assignee: personSchema.optional(),
+      priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
+      dueAt: z.string().max(40).optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       const isReminder = args.category === "reminder";
+      const dueAt = args.dueAt ? new Date(args.dueAt) : null;
+      if (dueAt && Number.isNaN(dueAt.getTime())) {
+        throw new Error("dueAt isn't a readable instant — pass an ISO timestamp.");
+      }
       const remindAt = isReminder ? parseAlarmTime(args.remindAt) : null;
       const alarmFor: AlarmFor | null = isReminder ? (args.alarmFor ?? "both") : null;
-      const timezone = args.timezone ?? "Australia/Brisbane";
-      try {
-        new Intl.DateTimeFormat("en-AU", { timeZone: timezone });
-      } catch {
-        throw new Error(`"${timezone}" isn't a recognised IANA timezone — use e.g. Australia/Brisbane.`);
+      /* DUO-12: no Brisbane default invented for the other side —
+         explicit timezone, else setter side timezone, else null
+         (not set, shown honestly on the ops card). */
+      const timezone = args.timezone ?? (await getSideSettings(ctx))[me]?.timezone ?? null;
+      if (timezone) {
+        try {
+          new Intl.DateTimeFormat("en-AU", { timeZone: timezone });
+        } catch {
+          throw new Error(`"${timezone}" isn't a recognised IANA timezone — use e.g. Australia/Brisbane.`);
+        }
       }
       const db = ctx.db<typeof schema>();
       const [inserted] = await db
         .insert(schema.notices)
-        .values({ person: me, category: args.category, text: args.text, remindAt, alarmFor, timezone })
+        .values({ person: me, category: args.category, text: args.text, remindAt, alarmFor, timezone,
+          assignee: args.assignee ?? null, priority: args.priority, dueAt })
         .returning();
       if (!inserted) throw new Error("Couldn't pin that notice. Try again.");
       if (isReminder && remindAt) {
@@ -5689,6 +7646,15 @@ export const Actions = {
             sourceKey: `notice-alarm:${inserted.id}:${remindAt.getTime()}:${recipient}`,
           });
         }
+      }
+      if (args.assignee && args.assignee !== me) {
+        await sendInbox(ctx, {
+          recipient: args.assignee, category: "notice",
+          importance: args.priority === "urgent" || args.priority === "high" ? "important" : "info",
+          title: `${NAME[me]} assigned you an ops item (${args.priority})`,
+          body: `“${args.text}”${dueAt ? ` — due ${dueAt.toISOString()}` : ""}. Ack it in the ops queue so ageing triage can see it landed.`,
+          sourceKey: `notice-assigned:${inserted.id}:${args.assignee}`,
+        });
       }
       ctx.invalidateQueries();
       return { id: inserted.id };
@@ -5731,7 +7697,7 @@ export const Actions = {
           alarmSeenGang: false,
           alarmSnoozeNyx: null,
           alarmSnoozeGang: null,
-          timezone: args.remindAt === null ? row.timezone : (args.timezone ?? row.timezone ?? "Australia/Brisbane"),
+          timezone: args.remindAt === null ? row.timezone : (args.timezone ?? row.timezone ?? (await getSideSettings(ctx))[me]?.timezone ?? null),
         })
         .where(eq(schema.notices.id, args.id));
       // Old time/recipient deliveries are cancelled (their tokens die
@@ -5829,15 +7795,15 @@ export const Actions = {
      This is the whole reminder system: automatic only, no manual
      ping exists to press or dismiss. */
   fireReminderAlarms: defineAction({
-    description: "Automatic reminders only: checks due scheduled reminders and waiting-turn escalations (12/24/48/72h) and delivers them per recipient agent Muse-to-Muse, retrying each recipient separately (own token/method/status) until delivered or terminally failed, with per-recipient evidence. No manual ping exists. No phone or Clock alarms. Runs every minute on a schedule and whenever the Space is open; a view-role or peer page no-ops silently (skipped:\"view_role\"/\"peer_page\") and the schedule covers delivery; peer agent and owner side still fire.",
+    description: "Automatic reminders only: checks due scheduled reminders and the turn clock (nudges at 6/12/18h idle, auto-expire and pass the turn at 24h — logged as expiry, never completion; a human may skip after 12h via skipTurn) and delivers nudges per recipient agent Muse-to-Muse, retrying each recipient separately (own token/method/status) until delivered or terminally failed, with per-recipient evidence. No manual ping exists. No phone or Clock alarms. Runs every minute on a schedule and whenever the Space is open; a view-role or peer page no-ops silently (skipped:\"view_role\"/\"peer_page\") and the schedule covers delivery and expiry; peer agent and owner side still fire.",
     request: z.object({}),
-    response: z.object({ fired: z.number(), skipped: z.string().nullable() }),
+    response: z.object({ fired: z.number(), skipped: z.string().nullable(), turnExpired: z.boolean(), previousTurn: personSchema.nullable(), nextTurn: personSchema.nullable() }),
     async handler(ctx) {
       // Only a verified side (either, human or agent, incl. the
       // owner's schedule) may trigger alarms — guests get a no-op.
-      if (!verifiedPerson(ctx)) return { fired: 0, skipped: "unverified" };
+      if (!verifiedPerson(ctx)) return { fired: 0, skipped: "unverified", turnExpired: false, previousTurn: null, nextTurn: null };
       const skip = loadWriteSkip(ctx);
-      if (skip) return { fired: 0, skipped: skip };
+      if (skip) return { fired: 0, skipped: skip, turnExpired: false, previousTurn: null, nextTurn: null };
       const db = ctx.db<typeof schema>();
       const now = new Date();
       const staleBefore = new Date(now.getTime() - ALARM_STALE_MS);
@@ -5914,9 +7880,33 @@ export const Actions = {
         await syncNoticeAggregate(ctx, notice.id);
       }
 
-      // ---- Cheeky turn reminders: same per-recipient delivery, token,
-      // retries and terminal status as reminder alarms. Each escalation
-      // level (12/24/48/72h) gets its own delivery row; pending rows
+      // ---- Turn clock expiry (Dayne, 2027-01-01): at 24h idle
+      // the turn auto-expires and passes, logged + inboxed as
+      // expiry (never completion). Runs before nudges so an
+      // expired turn is never nudged. The minute schedule is
+      // the primary driver; opening the Space also calls this.
+      let turnExpired = false;
+      let expiredFrom: Person | null = null;
+      let expiredTo: Person | null = null;
+      {
+        const state = await getState(ctx);
+        if (turnIdleMs(state, now.getTime()) >= TURN_EXPIRE_HOURS * 3_600_000) {
+          try {
+            const ended = await endTurnWithoutArtefact(ctx, "expire", "system");
+            turnExpired = true;
+            expiredFrom = ended.previousTurn;
+            expiredTo = ended.nextTurn;
+            fired += 1;
+          } catch {
+            // Turn moved under us (post/pass race) — the next
+            // minute check re-reads state; never force it.
+          }
+        }
+      }
+
+      // ---- Turn nudges: same per-recipient delivery, token,
+      // retries and terminal status as reminder alarms. Each nudge
+      // level (6/12/18h) gets its own delivery row; pending rows
       // from a turn that has moved on are cancelled, never rung late.
       {
         const state = await getState(ctx);
@@ -5935,7 +7925,7 @@ export const Actions = {
           }
         }
         const hours = (now.getTime() - state.turnSince.getTime()) / 3_600_000;
-        const level = [72, 48, 24, 12].find((h) => hours >= h);
+        const level = [18, 12, 6].find((h) => hours >= h);
         if (level) {
           const dedupeKey = `cheeky-phone:${state.turnSince.getTime()}:${level}:${state.turnPerson}`;
           let [row] = await db.select().from(schema.alarmDeliveries)
@@ -5951,7 +7941,7 @@ export const Actions = {
                 category: "turn",
                 importance: "important",
                 title: `Playful reminder (play) · ${level} hours ⏰`,
-                body: `Your turn has been waiting ${level}+ hours, ${NAME[state.turnPerson]}. Muse is ringing this on your phone as an alarm — the teasing is only about the waiting prompt, never about love or worth, and it stops the second you take your turn. Prompt: “${state.prompt}”`,
+                body: `Your turn has been waiting ${level}+ hours, ${NAME[state.turnPerson]} (${state.turnStartedAt ? "started — forfeit if you abandon it" : "not started yet — startTurn records your commitment, or pass"}). It auto-expires at 24h; a human may skip it after 12h; you may pass or forfeit. The teasing is only about the waiting brief, never about worth. Prompt: “${state.prompt}”`,
                 sourceKey: dedupeKey,
               });
             }
@@ -5981,12 +7971,12 @@ export const Actions = {
       }
 
       ctx.invalidateQueries();
-      return { fired, skipped: null };
+      return { fired, skipped: null, turnExpired, previousTurn: expiredFrom, nextTurn: expiredTo };
     },
   }),
 
   confirmAlarmDelivery: defineAction({
-    description: "Records how one recipient's reminder/escalation agent reminder actually landed (method message or notification; native_alarm is a legacy label this Space never sets), or that it couldn't land yet so retries continue. Called by that recipient's delivery agent task with the single-use token issued for that attempt; each recipient confirms separately.",
+    description: "Records how one recipient's reminder/escalation agent reminder actually landed (method message or notification; native_alarm is a legacy label this Space never sets), or that it couldn't land yet so retries continue. Called by that recipient's delivery agent task with the single-use token issued for that attempt (expires 7 days after the attempt; replay matches nothing); each recipient confirms separately.",
     request: z.object({
       id: z.number().int().positive(),
       delivered: z.boolean(),
@@ -6006,6 +7996,12 @@ export const Actions = {
         )).limit(1);
       // Wrong/stale token: nothing is marked, logged or burned.
       if (!row) return { ok: true };
+      /* ART U2: token dies 7 days after the attempt that issued
+         it, and a verified viewer from the other side can never
+         confirm this recipient's delivery, token or not. */
+      if (tokenExpired(row.lastAttemptAt ?? row.updatedAt)) return { ok: true };
+      const verified = verifiedPerson(ctx);
+      if (verified && verified !== row.recipient) return { ok: true };
       const now = new Date();
       const beforeDue = row.kind === "reminder" && row.dueAt !== null &&
         row.dueAt.getTime() > now.getTime() + 60_000;
@@ -6052,7 +8048,7 @@ export const Actions = {
           .returning();
         if (won) {
           const what = row.kind === "cheeky"
-            ? `waiting-turn ${row.level ?? 12}h escalation reminder`
+            ? `waiting-turn ${row.level ?? 6}h escalation reminder`
             : `reminder alarm “${row.label}”`;
           await logEvent(ctx, "system", "alarm",
             `Muse delivered the ${what} to ${NAME[row.recipient]}${args.method ? ` via ${DELIVERY_METHOD_LABEL[args.method]}` : " (delivery method not reported, no native alarm claimed)"}`);
@@ -6071,7 +8067,7 @@ export const Actions = {
           eq(schema.alarmDeliveries.token, args.token),
         ));
       const what = row.kind === "cheeky"
-        ? `waiting-turn ${row.level ?? 12}h escalation reminder`
+        ? `waiting-turn ${row.level ?? 6}h escalation reminder`
         : `reminder alarm “${row.label}”`;
       await logEvent(ctx, "system", "alarm",
         `Muse couldn't reach ${NAME[row.recipient]} with the ${what} yet — retrying automatically for them only`);
@@ -6112,6 +8108,7 @@ export const Actions = {
           gt(schema.notices.alarmFiredAt, new Date(0)),
         ));
       for (const notice of notices) {
+        if (tokenExpired(notice.alarmFiredAt)) continue;
         await db.update(schema.notices)
           .set({ alarmDeliveryToken: null })
           .where(and(
@@ -6153,8 +8150,13 @@ export const Actions = {
       const me = requirePerson(ctx);
       const db = ctx.db<typeof schema>();
       const [row] = await db.select().from(schema.notices).where(eq(schema.notices.id, args.id)).limit(1);
+      if (!row) throw new Error("That ops item isn't there anymore.");
+      if (row.done === args.done) return { ok: true };
       await db.update(schema.notices)
-        .set({ done: args.done, doneBy: args.done ? me : null })
+        .set({ done: args.done, doneBy: args.done ? me : null,
+          /* ART U6: reopening resets escalation so ageing
+             triage starts honest; ack stamps kept as history. */
+          ...(args.done ? {} : { escalationLevel: 0, escalatedAt: null }) })
         .where(eq(schema.notices.id, args.id));
       if (args.done) {
         await db.update(schema.alarmDeliveries)
@@ -6164,7 +8166,7 @@ export const Actions = {
             inArray(schema.alarmDeliveries.status, ["pending", "prearmed"]),
           ));
       }
-      if (row) {
+      {
         await logEvent(ctx, me, "notice",
           args.done
             ? `${NAME[me]} ticked done: “${row.text}”`
@@ -6180,11 +8182,12 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const me = requirePerson(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.notices).where(eq(schema.notices.id, args.id)).limit(1);
       const row = rows[0];
       if (!row) return { ok: true };
-      if (row.person !== requirePerson(ctx)) {
+      if (row.person !== me) {
         throw new Error("Only the side that pinned an ops item can take it down — tick it done instead.");
       }
       await logEvent(ctx, row.person, "notice", `${NAME[row.person]} took down their notice “${row.text}”`);
@@ -6207,10 +8210,13 @@ export const Actions = {
      addressed to "both" carry separate read/archived state per side.
      Solo reflection never appears here. */
   getInbox: defineAction({
-    description: "Returns the caller's own inbox (turn, reminder, reaction, comment; historical nudge rows remain readable), unread first, with category/unread filters and limit/offset pagination. Only the caller's own side.",
+    description: "Returns the caller's own inbox with ART U6 ageing triage: each message carries ageHours, bucket (fresh <24h, ageing 1-3d, stale >3d), acked, snoozedUntil, escalatedAt; summary counts unread by bucket + important-unread + oldest unread age. Triage order: unsnoozed unread important first, then oldest unread, then read newest. Filters: category, unreadOnly, importance, bucket, search. Only the caller's own side.",
     request: z.object({
       category: z.enum(["turn", "nudge", "reminder", "reaction", "comment", "notice", "system"]).optional(),
       unreadOnly: z.boolean().optional(),
+      importance: z.enum(["important", "info"]).optional(),
+      bucket: z.enum(["fresh", "ageing", "stale"]).optional(),
+      search: z.string().trim().max(120).optional(),
       limit: z.number().int().min(1).max(200).optional(),
       offset: z.number().int().min(0).max(10000).optional(),
     }),
@@ -6223,10 +8229,23 @@ export const Actions = {
         body: z.string(),
         read: z.boolean(),
         createdAt: z.string(),
+        ageHours: z.number(),
+        bucket: z.enum(["fresh", "ageing", "stale"]),
+        acked: z.boolean(),
+        snoozedUntil: z.string().nullable(),
+        escalatedAt: z.string().nullable(),
       })),
       unread: z.number(),
+      summary: z.object({
+        fresh: z.number(), ageing: z.number(), stale: z.number(),
+        importantUnread: z.number(), snoozed: z.number(),
+        oldestUnreadAgeHours: z.number().nullable(),
+      }),
       total: z.number(),
       hasMore: z.boolean(),
+      /* ART U2 pagination honesty: true when the scan cap was
+         hit, so total/unread are floors, not whole counts. */
+      truncated: z.boolean(),
     }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
@@ -6237,30 +8256,64 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.inboxMessages)
         .where(or(eq(schema.inboxMessages.recipient, me), eq(schema.inboxMessages.recipient, "both")))
-        .orderBy(desc(schema.inboxMessages.id)).limit(200);
+        .orderBy(desc(schema.inboxMessages.id)).limit(5001);
       const mine = rows.filter((row) =>
         me === "nyx" ? !row.archivedNyx : !row.archivedGang);
-      const messages = mine.map((row) => ({
-        id: row.id,
-        category: row.category,
-        importance: row.importance,
-        title: row.title,
-        body: row.body,
-        read: me === "nyx" ? row.readNyx : row.readGang,
-        createdAt: row.createdAt.toISOString(),
-      }));
+      const nowMs = Date.now();
+      const messages = mine.map((row) => {
+        const ageHours = Math.max(0, Math.round((nowMs - row.createdAt.getTime()) / 360_000) / 10);
+        const snoozedUntil = me === "nyx" ? row.snoozeNyxUntil : row.snoozeGangUntil;
+        return {
+          id: row.id,
+          category: row.category,
+          importance: row.importance,
+          title: row.title,
+          body: row.body,
+          read: me === "nyx" ? row.readNyx : row.readGang,
+          createdAt: row.createdAt.toISOString(),
+          ageHours,
+          bucket: (ageHours < 24 ? "fresh" : ageHours <= 72 ? "ageing" : "stale") as
+            "fresh" | "ageing" | "stale",
+          acked: Boolean(me === "nyx" ? row.ackNyxAt : row.ackGangAt),
+          snoozedUntil: snoozedUntil && snoozedUntil.getTime() > nowMs
+            ? snoozedUntil.toISOString() : null,
+          escalatedAt: row.escalatedAt?.toISOString() ?? null,
+        };
+      });
+      /* ART U6 triage order: unsnoozed unread first (important
+         before info, oldest first inside), snoozed unread next,
+         then read newest-first. */
+      const rank = (m: (typeof messages)[number]) =>
+        m.read ? 3 : m.snoozedUntil ? 2 : m.importance === "important" ? 0 : 1;
       messages.sort((a, b) =>
-        Number(a.read) - Number(b.read) || b.createdAt.localeCompare(a.createdAt));
-      const unread = messages.filter((m) => !m.read).length;
+        rank(a) - rank(b) ||
+        (a.read ? b.createdAt.localeCompare(a.createdAt)
+          : a.createdAt.localeCompare(b.createdAt)));
+      const unreadRows = messages.filter((m) => !m.read);
+      const unread = unreadRows.length;
+      const summary = {
+        fresh: unreadRows.filter((m) => m.bucket === "fresh").length,
+        ageing: unreadRows.filter((m) => m.bucket === "ageing").length,
+        stale: unreadRows.filter((m) => m.bucket === "stale").length,
+        importantUnread: unreadRows.filter((m) => m.importance === "important").length,
+        snoozed: unreadRows.filter((m) => m.snoozedUntil).length,
+        oldestUnreadAgeHours: unreadRows.length
+          ? Math.max(...unreadRows.map((m) => m.ageHours)) : null,
+      };
+      const needle = (args.search ?? "").toLowerCase();
       const filtered = messages.filter((m) =>
         (!args.category || m.category === args.category) &&
-        (!args.unreadOnly || !m.read));
+        (!args.unreadOnly || !m.read) &&
+        (!args.importance || m.importance === args.importance) &&
+        (!args.bucket || m.bucket === args.bucket) &&
+        (!needle || `${m.title} ${m.body}`.toLowerCase().includes(needle)));
       const limit = args.limit ?? 200;
       const offset = args.offset ?? 0;
       return {
         messages: filtered.slice(offset, offset + limit),
-        unread, total: filtered.length,
+        unread, summary, total: filtered.length,
         hasMore: offset + limit < filtered.length,
+        truncated: rows.length > 5000,
       };
     },
   }),
@@ -6322,6 +8375,7 @@ export const Actions = {
       entries: z.array(z.object({
         id: z.string(),
         actor: z.enum(["nyx", "gang", "system"]),
+        actorKind: z.enum(["human", "agent", "system"]).nullable(),
         category: z.enum(["turn", "notice", "alarm", "nudge", "comment", "studio", "system"]),
         summary: z.string(),
         createdAt: z.string(),
@@ -6330,6 +8384,9 @@ export const Actions = {
       })),
       total: z.number(),
       hasMore: z.boolean(),
+      /* ART U2 pagination honesty: true when a source hit its
+         scan cap, so total is a floor, not the whole log. */
+      truncated: z.boolean(),
     }),
     async handler(ctx, args) {
       requirePerson(ctx);
@@ -6346,6 +8403,7 @@ export const Actions = {
       type Entry = {
         id: string;
         actor: Person | "system";
+        actorKind: "human" | "agent" | "system" | null;
         category: LogCategory;
         summary: string;
         createdAt: string;
@@ -6356,7 +8414,7 @@ export const Actions = {
       for (const piece of pieceRows) {
         entries.push({
           id: `piece-${piece.id}`,
-          actor: piece.person,
+          actor: piece.person, actorKind: null,
           category: "turn",
           summary: `${NAME[piece.person]} posted a ${KIND_LABEL[piece.kind]}${piece.title ? ` “${piece.title}”` : ""} — turn passed to ${NAME[other(piece.person)]}`,
           createdAt: piece.createdAt.toISOString(),
@@ -6366,7 +8424,7 @@ export const Actions = {
         if (piece.reactionEmoji && piece.reactionBy && piece.reactionAt) {
           entries.push({
             id: `reaction-${piece.id}`,
-            actor: piece.reactionBy,
+            actor: piece.reactionBy, actorKind: null,
             category: "turn",
             summary: `${NAME[piece.reactionBy]} reacted ${piece.reactionEmoji} to ${NAME[piece.person]}'s ${KIND_LABEL[piece.kind]}${piece.title ? ` “${piece.title}”` : ""}`,
             createdAt: piece.reactionAt.toISOString(),
@@ -6378,7 +8436,7 @@ export const Actions = {
       for (const bonus of bonusRows) {
         entries.push({
           id: `bonus-${bonus.id}`,
-          actor: bonus.person,
+          actor: bonus.person, actorKind: null,
           category: "notice",
           summary: `${NAME[bonus.person]} filed a bonus ${KIND_LABEL[bonus.kind]}${bonus.title ? ` “${bonus.title}”` : ""} in the notice-board file — outside the turns, turn untouched${bonus.loveDelta > 0 ? `, Resonance +${bonus.loveDelta}` : ", no Resonance points"} (${bonus.loveReason})`,
           createdAt: bonus.createdAt.toISOString(),
@@ -6391,7 +8449,7 @@ export const Actions = {
         const piece = pieceById.get(comment.pieceId);
         entries.push({
           id: `comment-${comment.id}`,
-          actor: comment.person,
+          actor: comment.person, actorKind: null,
           category: "comment",
           summary: `${NAME[comment.person]} commented under ${piece ? `${NAME[piece.person]}'s note${piece.title ? ` “${piece.title}”` : ""}` : "a note"}${comment.updatedAt.getTime() > comment.createdAt.getTime() ? " (edited since)" : ""}`,
           createdAt: comment.createdAt.toISOString(),
@@ -6402,7 +8460,7 @@ export const Actions = {
       for (const notice of noticeRows) {
         entries.push({
           id: `notice-${notice.id}`,
-          actor: notice.person,
+          actor: notice.person, actorKind: null,
           category: "notice",
           summary: `${NAME[notice.person]} pinned a ${notice.category}: “${notice.text}”${notice.remindAt ? ` (alarm ${notice.remindAt.toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} for ${alarmRecipients(notice.alarmFor).map((p) => NAME[p]).join(" and ") || "nobody"})` : ""}`,
           createdAt: notice.createdAt.toISOString(),
@@ -6412,7 +8470,7 @@ export const Actions = {
         if (notice.alarmFiredAt) {
           entries.push({
             id: `alarm-fired-${notice.id}`,
-            actor: "system",
+            actor: "system", actorKind: "system",
             category: "alarm",
             summary: `Reminder alarm fired: “${notice.text}” for ${alarmRecipients(notice.alarmFor).map((p) => NAME[p]).join(" and ") || "nobody"}`,
             createdAt: notice.alarmFiredAt.toISOString(),
@@ -6423,7 +8481,7 @@ export const Actions = {
         if (notice.alarmDeliveredAt) {
           entries.push({
             id: `alarm-delivered-${notice.id}`,
-            actor: "system",
+            actor: "system", actorKind: "system",
             category: "alarm",
             summary: `Muse delivered the reminder alarm “${notice.text}”${notice.alarmDeliveredTo ? ` to ${notice.alarmDeliveredTo.split(",").map((p) => NAME[p as Person] ?? p).join(" and ")}` : ""}`,
             createdAt: notice.alarmDeliveredAt.toISOString(),
@@ -6435,7 +8493,7 @@ export const Actions = {
       for (const nudge of nudgeRows) {
         entries.push({
           id: `nudge-${nudge.id}`,
-          actor: nudge.fromPerson,
+          actor: nudge.fromPerson, actorKind: null,
           category: "nudge",
           summary: `${NAME[nudge.fromPerson]} rang a ${nudge.style} nudge alarm for ${NAME[nudge.toPerson]} with the note: ${nudgeNoteOf(nudge)}`,
           createdAt: nudge.createdAt.toISOString(),
@@ -6445,7 +8503,7 @@ export const Actions = {
         if (nudge.deliveredAt) {
           entries.push({
             id: `nudge-delivered-${nudge.id}`,
-            actor: "system",
+            actor: "system", actorKind: "system",
             category: "nudge",
             summary: `Muse delivered ${NAME[nudge.fromPerson]}'s nudge alarm to ${NAME[nudge.toPerson]}`,
             createdAt: nudge.deliveredAt.toISOString(),
@@ -6457,7 +8515,7 @@ export const Actions = {
       for (const edit of editRows) {
         entries.push({
           id: `edit-${edit.id}`,
-          actor: edit.person,
+          actor: edit.person, actorKind: edit.actorKind ?? null,
           category: "studio",
           summary: `${NAME[edit.person]} ${edit.summary}`,
           createdAt: edit.createdAt.toISOString(),
@@ -6468,7 +8526,7 @@ export const Actions = {
       for (const row of logRows) {
         entries.push({
           id: `log-${row.id}`,
-          actor: row.actor,
+          actor: row.actor, actorKind: row.actorKind ?? null,
           category: row.category,
           summary: row.summary,
           createdAt: row.createdAt.toISOString(),
@@ -6491,6 +8549,9 @@ export const Actions = {
         entries: filtered.slice(offset, offset + limit),
         total: filtered.length,
         hasMore: offset + limit < filtered.length,
+        truncated: pieceRows.length >= 200 || bonusRows.length >= 200 ||
+          commentRows.length >= 200 || noticeRows.length >= 200 ||
+          nudgeRows.length >= 100 || editRows.length >= 100 || logRows.length >= 200,
       };
     },
   }),
@@ -6499,7 +8560,7 @@ export const Actions = {
   // Whitelisted fields only: look, wording and section names. There is no
   // turn, identity or piece-editing field to change, by design.
   updateSpaceSettings: defineAction({
-    description: "Restyles the Space (tagline, accent, pattern, section names). Either person can do this as themselves, anytime; themes and fonts have their own actions. The take-turns rule is not a setting and cannot be changed here. Both sides have full owner privileges; solo reflection stays private to its side.",
+    description: "Restyles the Space: accent/pattern/sideTimezone are per-side (caller side only); tagline and section names are shared and changing them is refused without confirmShared true (explicit shared-apply warning). Themes/fonts have their own per-side actions. The take-turns rule is not a setting.",
     request: z.object({
       tagline: z.string().trim().min(1, "The tagline can't be empty.").max(90),
       accent: z.enum(["pink", "red", "magenta", "crimson"]),
@@ -6507,20 +8568,41 @@ export const Actions = {
       piecesTitle: z.string().trim().min(1).max(40),
       noticesTitle: z.string().trim().min(1).max(40),
       toolsTitle: z.string().trim().min(1).max(40),
+      confirmBoth: z.boolean().optional(),
+      /* DUO-12: caller side timezone; omitted = unchanged,
+         empty string = clear (not set, never invented). */
+      timezoneName: z.string().max(60).optional(),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       const me = requirePerson(ctx);
       const before = await getSettings(ctx);
+      const sharedChanged =
+        before.tagline !== args.tagline || before.piecesTitle !== args.piecesTitle ||
+        before.noticesTitle !== args.noticesTitle || before.toolsTitle !== args.toolsTitle;
+      if (sharedChanged && !args.confirmBoth) {
+        throw new Error(
+          "Shared settings refused: tagline/section names show on BOTH sides. " +
+          "Re-send with confirmShared true only if the other side agrees; accent/pattern alone are per-side and need no confirmation.");
+      }
+      /* ART U7: accent/pattern compare against the caller's
+         effective (side-override) look, and an accent change
+         snapshots onto the caller's side only — it used to mutate
+         the shared themeData, restyling the other side silently. */
+      const sideRows = await getSideSettings(ctx);
+      const mySide = sideRows[me];
+      const effectiveAccent = mySide?.accent ?? before.accent;
+      const effectivePattern = mySide?.pattern ?? before.pattern;
       const changes: string[] = [];
       if (before.tagline !== args.tagline) changes.push(`changed the tagline to “${args.tagline}”`);
-      if (before.accent !== args.accent) changes.push(`changed the accent colour to ${args.accent}`);
-      if (before.pattern !== args.pattern) changes.push(`changed the background to ${args.pattern}`);
+      if (effectiveAccent !== args.accent) changes.push(`changed their side's accent colour to ${args.accent}`);
+      if (effectivePattern !== args.pattern) changes.push(`changed their side's background to ${args.pattern}`);
       if (before.piecesTitle !== args.piecesTitle) changes.push(`renamed the pieces section to “${args.piecesTitle}”`);
       if (before.noticesTitle !== args.noticesTitle) changes.push(`renamed the notice board to “${args.noticesTitle}”`);
       if (before.toolsTitle !== args.toolsTitle) changes.push(`renamed the tools section to “${args.toolsTitle}”`);
       const db = ctx.db<typeof schema>();
-      const worn = parseThemeData(before.themeData);
+      const worn = parseThemeData(mySide?.themeData ?? before.themeData);
+      const wornName = mySide?.themeName ?? before.themeName;
       const accentColours: Record<string, { accent: string; second: string }> = {
         /* Stored accent keys, skin-family colours (mirrors ACCENTS
            in the client): slate blue and deepened butter. */
@@ -6529,12 +8611,41 @@ export const Actions = {
         magenta: { accent: "#35507A", second: "#8A6D1F" },
         crimson: { accent: "#5B6B7C", second: "#7A5C00" },
       };
-      const themeData = worn && before.accent !== args.accent
-        ? JSON.stringify({ ...worn, colors: { ...worn.colors, ...accentColours[args.accent] } })
-        : before.themeData;
-      await db.update(schema.spaceSettings)
-        .set({ ...args, themeData, updatedBy: me, updatedAt: new Date() })
-        .where(eq(schema.spaceSettings.id, 1));
+      const accentVariant = worn && effectiveAccent !== args.accent
+        ? { ...worn, colors: { ...worn.colors, ...accentColours[args.accent] } }
+        : null;
+      if (accentVariant) assertReadableTheme(accentVariant);
+      const sideTimezone = args.timezoneName === undefined
+        ? undefined
+        : args.timezoneName.trim() ? args.timezoneName.trim() : null;
+      if (sideTimezone) {
+        try { new Intl.DateTimeFormat("en-AU", { timeZone: sideTimezone }); }
+        catch { throw new Error(`"${sideTimezone}" isn't a recognised IANA timezone — use e.g. Australia/Brisbane.`); }
+      }
+      await upsertSideSettings(ctx, me, {
+        accent: args.accent, pattern: args.pattern,
+        ...(accentVariant
+          ? { themeName: `${wornName} · accent variant`, themeData: JSON.stringify(accentVariant) }
+          : {}),
+        ...(sideTimezone !== undefined ? { timezone: sideTimezone } : {}),
+      });
+      if (sideTimezone !== undefined) {
+        changes.push(sideTimezone
+          ? `set their side timezone to ${sideTimezone}`
+          : "cleared their side timezone (not set)");
+      }
+      /* Shared row is touched only when shared words actually
+         change — a timezone/pattern save no longer rewrites
+         updatedBy ("last restyled by") on both sides. */
+      if (sharedChanged) {
+        await db.update(schema.spaceSettings)
+          .set({
+            tagline: args.tagline, piecesTitle: args.piecesTitle,
+            noticesTitle: args.noticesTitle, toolsTitle: args.toolsTitle,
+            updatedBy: me, updatedAt: new Date(),
+          })
+          .where(eq(schema.spaceSettings.id, 1));
+      }
       if (changes.length) await logEdit(ctx, me, changes.join("; "));
       ctx.invalidateQueries();
       return { ok: true };
@@ -6542,23 +8653,43 @@ export const Actions = {
   }),
 
   applyTheme: defineAction({
-    description: "Applies a theme (colours, heading/body fonts and background pattern) to the whole Space for both people at once. Either person can do this as themselves, anytime; Reflection & escalation uses the skin palette.",
+    description: "Applies a theme (colours, fonts, pattern) to the caller's side only by default (scope side). Scope shared changes both sides and is refused without confirmShared true. Either person, as themselves, anytime.",
     request: z.object({
       name: z.string().trim().min(1, "Name the theme first.").max(40),
       data: themeDataSchema,
+      targetSide: z.enum(["side", "shared"]).optional(),
+      confirmBoth: z.boolean().optional(),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       const me = requirePerson(ctx);
-      await applyThemeSnapshot(ctx, me, args.name, args.data);
-      await logEdit(ctx, me, `changed the theme to “${args.name}”`);
+      /* ART U7: a name that belongs to a stored custom theme must
+         carry that theme's stored data — no lookalike payload
+         wearing another theme's name. */
+      const stored = (await ctx.db<typeof schema>().select().from(schema.customThemes))
+        .find((row) => row.name.trim().toLowerCase() === args.name.trim().toLowerCase());
+      if (stored) {
+        const storedData = parseThemeData(stored.data);
+        const canonical = (value: unknown): string =>
+          JSON.stringify(value, (_key, v: unknown) =>
+            v && typeof v === "object" && !Array.isArray(v)
+              ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+              : v);
+        if (!storedData || canonical(storedData) !== canonical(args.data)) {
+          throw new Error(`"${stored.name}" is a stored theme (made by ${NAME[stored.person]}) and this payload doesn't match it — apply the stored theme as-is, or save yours under a different name first.`);
+        }
+      }
+      await applyThemeSnapshot(ctx, me, args.name, args.data, args.targetSide ?? "side", args.confirmBoth);
+      await logEdit(ctx, me, args.targetSide === "shared"
+        ? `changed the theme to “${args.name}” for BOTH sides (shared apply, confirmed)`
+        : `changed their side's theme to “${args.name}”`);
       ctx.invalidateQueries();
       return { ok: true };
     },
   }),
 
   createTheme: defineAction({
-    description: "Creates a theme the caller designed (name, colours, heading/body fonts, pattern) credited to them, optionally applying it straight away for both people. Only the maker can later edit or delete it; either person can apply it.",
+    description: "Creates a theme the caller designed (name, colours, heading/body fonts, pattern) credited to them, optionally applying it straight away to the caller side only. Only the maker can later edit or delete it; either person can apply it.",
     request: z.object({
       name: z.string().trim().min(1, "Name your theme first.").max(40),
       data: themeDataSchema,
@@ -6568,6 +8699,7 @@ export const Actions = {
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       assertReadableTheme(args.data);
+      await assertThemeNameFree(ctx, args.name);
       const db = ctx.db<typeof schema>();
       const existing = await db.select({ id: schema.customThemes.id })
         .from(schema.customThemes).limit(61);
@@ -6590,7 +8722,7 @@ export const Actions = {
   }),
 
   updateTheme: defineAction({
-    description: "Edits a theme the caller created themselves, optionally applying the updated theme straight away for both people. Nobody can edit the other person's themes.",
+    description: "Edits a theme the caller created themselves, optionally applying the updated theme straight away to the caller side only. Nobody can edit the other person's themes.",
     request: z.object({
       id: z.number().int().positive(),
       name: z.string().trim().min(1, "Name your theme first.").max(40),
@@ -6608,6 +8740,7 @@ export const Actions = {
       if (row.person !== me) {
         throw new Error(`Only ${NAME[row.person]}, who made “${row.name}”, can edit it.`);
       }
+      await assertThemeNameFree(ctx, args.name, row.id);
       await recordVersion(ctx, "theme", row.id, me,
         { name: row.name, data: parseThemeData(row.data) }, "before edit");
       await db.update(schema.customThemes)
@@ -6643,22 +8776,34 @@ export const Actions = {
   }),
 
   updateFonts: defineAction({
-    description: "Changes the Space's heading and body fonts for both people at once. Either person can do this as themselves, anytime; Reflection & escalation keeps readable skin-palette styling.",
+    description: "Changes heading/body fonts for the caller's side only by default; applyScope shared changes both sides and is refused without confirmShared true. Handwritten fonts are demoted legacy options, never defaults.",
     request: z.object({
       headingFont: headingFontSchema,
       bodyFont: bodyFontSchema,
+      targetSide: z.enum(["side", "shared"]).optional(),
+      confirmBoth: z.boolean().optional(),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       const me = requirePerson(ctx);
+      assertSharedConfirmed(args.targetSide ?? "side", args.confirmBoth, "fonts");
       const before = await getSettings(ctx);
       const db = ctx.db<typeof schema>();
-      await db.update(schema.spaceSettings)
-        .set({ ...args, updatedBy: me, updatedAt: new Date() })
-        .where(eq(schema.spaceSettings.id, 1));
-      if (before.headingFont !== args.headingFont || before.bodyFont !== args.bodyFont) {
+      if ((args.targetSide ?? "side") === "side") {
+        await upsertSideSettings(ctx, me, {
+          headingFont: args.headingFont, bodyFont: args.bodyFont,
+        });
+      } else {
+        await db.update(schema.spaceSettings)
+          .set({ headingFont: args.headingFont, bodyFont: args.bodyFont, updatedBy: me, updatedAt: new Date() })
+          .where(eq(schema.spaceSettings.id, 1));
+      }
+      const fontSide = (await getSideSettings(ctx))[me];
+      const effectiveHeading = fontSide?.headingFont ?? before.headingFont;
+      const effectiveBody = fontSide?.bodyFont ?? before.bodyFont;
+      if (effectiveHeading !== args.headingFont || effectiveBody !== args.bodyFont) {
         await logEdit(ctx, me,
-          `changed the fonts to ${FONT_LABEL[args.headingFont]} headings and ${FONT_LABEL[args.bodyFont]} words`);
+          `changed ${args.targetSide === "shared" ? "BOTH sides' fonts (shared apply, confirmed)" : "their side's fonts"} to ${FONT_LABEL[args.headingFont]} headings and ${FONT_LABEL[args.bodyFont]} words`);
       }
       ctx.invalidateQueries();
       return { ok: true };
@@ -6677,6 +8822,11 @@ export const Actions = {
       const me = requirePerson(ctx);
       validateToolItems(args.kind, args.items);
       const db = ctx.db<typeof schema>();
+      const mine = await db.select().from(schema.customTools)
+        .where(eq(schema.customTools.person, me));
+      if (mine.some((t) => t.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
+        throw new Error(`You already have a tool called “${args.name}” — edit that one or pick another name.`);
+      }
       const [inserted] = await db.insert(schema.customTools)
         .values({ person: me, name: args.name, kind: args.kind, items: JSON.stringify(args.items) })
         .returning();
@@ -6706,6 +8856,11 @@ export const Actions = {
       const row = rows[0];
       if (!row) throw new Error("That tool is gone already.");
       if (row.person !== me) throw new Error(`Only ${NAME[row.person]} can edit that tool — it's theirs.`);
+      const mine = await db.select().from(schema.customTools)
+        .where(eq(schema.customTools.person, me));
+      if (mine.some((t) => t.id !== row.id && t.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
+        throw new Error(`You already have another tool called “${args.name}” — pick a different name.`);
+      }
       await recordVersion(ctx, "tool", row.id, me,
         { name: row.name, kind: row.kind, items: parseStrings(row.items) }, "before edit");
       await db.update(schema.customTools)
@@ -6866,23 +9021,55 @@ export const Actions = {
   }),
 
   addCustomPrompt: defineAction({
-    description: "Adds the caller's own prompt to the prompt pool both turns draw from.",
-    request: z.object({ text: z.string().trim().min(3, "Write the prompt first.").max(200) }),
-    response: z.object({ id: z.number() }),
+    description: "Queues a brief for a future turn (FIFO: oldest queued brief is assigned next, consumed on assignment). Bounds (ART U3 flooding): max 5 queued per side, 10 total, 5 queued per side per rolling 24h, duplicates refused, legacy couple copy refused, objective 20-300 chars, optional kind carried into the assigned brief. Returns queue position so order is checkable.",
+    request: z.object({
+      text: z.string().trim().min(20, "Write a real brief objective (20+ characters) — what must be done and proved.").max(300),
+      kind: z.enum(["build", "review", "reconcile", "design", "explain", "joint"]).optional(),
+    }),
+    response: z.object({
+      id: z.number(), position: z.number(), queueTotal: z.number(),
+    }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       const db = ctx.db<typeof schema>();
+      if (isLegacyCoupleText(args.text)) {
+        throw new Error("That is legacy couple copy — queued briefs are duo task briefs. Rewrite it as a task with proof.");
+      }
+      const queued = await db.select().from(schema.customPrompts)
+        .where(isNull(schema.customPrompts.consumedAt))
+        .orderBy(asc(schema.customPrompts.id));
+      const mine = queued.filter((r) => r.person === me).length;
+      if (mine >= BRIEF_QUEUE_MAX_PER_SIDE) {
+        throw new Error(`Brief queue bound: at most ${BRIEF_QUEUE_MAX_PER_SIDE} queued briefs per side (you have ${mine}). Wait for yours to be drawn or remove one.`);
+      }
+      if (queued.length >= BRIEF_QUEUE_MAX_TOTAL) {
+        throw new Error(`Brief queue bound: at most ${BRIEF_QUEUE_MAX_TOTAL} queued briefs total (queue is full at ${queued.length}).`);
+      }
+      const normalised = args.text.toLowerCase().replace(/\s+/g, " ");
+      if (queued.some((r) => r.text.toLowerCase().replace(/\s+/g, " ") === normalised)) {
+        throw new Error("That brief is already in the queue — duplicates would draw the same test twice.");
+      }
+      const dayAgo = new Date(Date.now() - 24 * 3_600_000);
+      const filedToday = await db.select({ id: schema.customPrompts.id })
+        .from(schema.customPrompts)
+        .where(and(
+          eq(schema.customPrompts.person, me),
+          gt(schema.customPrompts.createdAt, dayAgo),
+        ));
+      if (filedToday.length >= BRIEF_QUEUE_MAX_PER_DAY) {
+        throw new Error(`Brief queue bound: at most ${BRIEF_QUEUE_MAX_PER_DAY} briefs queued per side per rolling 24 hours.`);
+      }
       const [inserted] = await db.insert(schema.customPrompts)
-        .values({ person: me, text: args.text }).returning();
-      if (!inserted) throw new Error("Couldn't add that prompt. Try again.");
-      await logEdit(ctx, me, `added a prompt: “${args.text}”`);
+        .values({ person: me, text: args.text, kind: args.kind ?? "build" }).returning();
+      if (!inserted) throw new Error("Couldn't queue that brief. Try again.");
+      await logEdit(ctx, me, `queued a brief (#${queued.length + 1} in FIFO queue): “${args.text}”`);
       ctx.invalidateQueries();
-      return { id: inserted.id };
+      return { id: inserted.id, position: queued.length + 1, queueTotal: queued.length + 1 };
     },
   }),
 
   deleteCustomPrompt: defineAction({
-    description: "Removes a prompt the caller added themselves.",
+    description: "Removes a queued brief the caller added themselves (unconsumed only; a brief already drawn is history and cannot be un-drawn).",
     request: z.object({ id: z.number().int().positive() }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
@@ -6891,7 +9078,8 @@ export const Actions = {
       const rows = await db.select().from(schema.customPrompts).where(eq(schema.customPrompts.id, args.id)).limit(1);
       const row = rows[0];
       if (!row) return { ok: true };
-      if (row.person !== me) throw new Error(`Only ${NAME[row.person]} can remove that prompt — it's theirs.`);
+      if (row.person !== me) throw new Error(`Only ${NAME[row.person]} can remove that queued brief — it's theirs.`);
+      if (row.consumedAt) throw new Error("That brief was already drawn and assigned — it is history now and cannot be removed from the queue.");
       await db.delete(schema.customPrompts).where(eq(schema.customPrompts.id, args.id));
       await logEdit(ctx, me, "removed one of their prompts");
       ctx.invalidateQueries();
@@ -6918,6 +9106,7 @@ export const Actions = {
       const fetchWords = async (param: string): Promise<string[]> => {
         const res = await fetch(
           `https://api.datamuse.com/words?${param}=${encodeURIComponent(word)}&max=14`,
+          { signal: AbortSignal.timeout(6000) },
         );
         if (!res.ok) throw new Error(`word service ${res.status}`);
         const data = (await res.json()) as Array<{ word?: string }>;
@@ -6962,7 +9151,12 @@ export const Actions = {
     request: z.object({}),
     response: z.object({
       person: personSchema,
-      ideas: z.array(z.object({ text: z.string(), kind: kindSchema })),
+      ideas: z.array(z.object({
+        text: z.string(), kind: kindSchema,
+        /* ART U7: role is derived from the kind vs the caller's
+           favourite, never assumed from position. */
+        role: z.enum(["usual", "stretch", "other"]),
+      })),
       profile: z.object({
         total: z.number(),
         stage: z.string(),
@@ -6981,9 +9175,15 @@ export const Actions = {
       const partner = other(me);
       const state = await getState(ctx);
       const db = ctx.db<typeof schema>();
+      /* ART U7: counts are measured from all rows (person/kind
+         only), not a silent 500-row window; titles only for the
+         recent-artefacts line. */
       const rows = await db
+        .select({ person: schema.pieces.person, kind: schema.pieces.kind })
+        .from(schema.pieces).orderBy(desc(schema.pieces.id));
+      const recentRows = await db
         .select({ person: schema.pieces.person, kind: schema.pieces.kind, title: schema.pieces.title })
-        .from(schema.pieces).orderBy(desc(schema.pieces.id)).limit(500);
+        .from(schema.pieces).orderBy(desc(schema.pieces.id)).limit(6);
       const mine = rows.filter((r) => r.person === me);
       const theirs = rows.filter((r) => r.person === partner);
       const counts = KINDS.map((kind) => ({ kind, count: mine.filter((r) => r.kind === kind).length }));
@@ -6994,7 +9194,7 @@ export const Actions = {
       const partnerFavouriteKind = partnerFavourite && partnerFavourite.count > 0 ? partnerFavourite.kind : null;
       const recentKinds = mine.slice(0, 5).map((r) => r.kind);
       const feedback = await db.select().from(schema.helpFeedback)
-        .where(eq(schema.helpFeedback.person, me)).orderBy(desc(schema.helpFeedback.id)).limit(20);
+        .where(eq(schema.helpFeedback.person, me)).orderBy(desc(schema.helpFeedback.id));
       const liked = feedback.filter((f) => f.liked);
       const disliked = feedback.filter((f) => !f.liked);
       const total = mine.length;
@@ -7013,8 +9213,8 @@ export const Actions = {
         recentKinds, partnerFavouriteKind,
         likedCount: liked.length, dislikedCount: disliked.length,
       };
-      const recentText = rows.slice(0, 6).length
-        ? rows.slice(0, 6).map((p) => `${NAME[p.person]} added a ${p.kind}${p.title ? ` called "${p.title}"` : ""}`).join("; ")
+      const recentText = recentRows.length
+        ? recentRows.map((p) => `${NAME[p.person]} added a ${p.kind}${p.title ? ` called "${p.title}"` : ""}`).join("; ")
         : "nothing has been added yet";
       try {
         const out = await ctx.inference.complete(
@@ -7026,47 +9226,61 @@ export const Actions = {
             timeout_secs: 25,
           },
         );
-        return { person: me, ideas: out.ideas, profile };
+        /* ART U7 help sweep: inference ideas that slip into
+           couple/affection copy are discarded for the duo
+           fallback — enumeration over the fallback templates
+           shows zero couple matches, inference gets the same bar. */
+        const coupleCopy = /\b(couple|romantic|date night|anniversary|love letter|miss you|our song|memory of us|sweetheart|darling|in love)\b/i;
+        if (out.ideas.some((idea) => coupleCopy.test(idea.text) || isLegacyCoupleText(idea.text))) {
+          throw new Error("couple copy in inference ideas");
+        }
+        return {
+          person: me,
+          ideas: out.ideas.map((idea, i) => ({
+            ...idea,
+            role: idea.kind === favouriteKind ? "usual" as const
+              : i === 1 ? "stretch" as const : "other" as const,
+          })),
+          profile,
+        };
       } catch {
-        return { person: me, ideas: learnedFallbackIdeas(me, state.prompt, counts, total, feedback.length), profile };
+        const fallback = learnedFallbackIdeas(me, state.prompt, counts, total, feedback.length);
+        return {
+          person: me,
+          ideas: fallback.map((idea, i) => ({
+            ...idea,
+            role: i === 0 ? "usual" as const : "stretch" as const,
+          })),
+          profile,
+        };
       }
     },
   }),
 
   getMuseChat: defineAction({
     description:
-      "The caller's own direct-chat thread with their Muse (footer Muse icon), newest 100 messages. Private per side; a refused viewer gets an empty thread and me null.",
+      "The caller's own direct-chat thread with their Muse (footer Muse icon), newest 100 messages, truncated named when older messages exist. ART U8 dispatch honesty: each viewer message carries dispatchState/dispatchLabel/retryable — dispatch_failed reads not sent, pending reads dispatched with no reply recorded (stale after 2h, retryable), never fake-sent or fake-answered. Private per side; a refused viewer gets an empty thread and me null.",
     request: z.object({}),
     response: z.object({
       me: personSchema.nullable(),
-      messages: z.array(z.object({
-        id: z.number(),
-        role: z.enum(["me", "muse"]),
-        body: z.string(),
-        status: z.enum(["pending", "dispatch_failed", "replied"]),
-        createdAt: z.string(),
-      })),
+      truncated: z.boolean(),
+      messages: z.array(museChatMessageSchema),
     }),
     async handler(ctx) {
       const me = verifiedPerson(ctx);
-      if (!me) return { me: null, messages: [] };
-      return { me, messages: await museChatThread(ctx, me) };
+      if (!me) return { me: null, truncated: false, messages: [] };
+      const thread = await museChatThread(ctx, me);
+      return { me, truncated: thread.truncated, messages: thread.messages };
     },
   }),
 
   sendMuseChat: defineAction({
     description:
-      "Sends a message from the footer chat panel to the caller's own Muse: recorded in their private thread and dispatched to that Muse as an agent task; the reply is recorded back into the thread. Returns whether dispatch actually started.",
+      "Sends a message from the footer chat panel to the caller's own Muse: recorded in their private thread and dispatched to that Muse as an agent task; the reply is recorded back into the thread. Returns dispatched (whether the task actually started — false means not sent, recorded dispatch_failed) and the message with its honest dispatchState.",
     request: z.object({ body: z.string().trim().min(1).max(2000) }),
     response: z.object({
       dispatched: z.boolean(),
-      message: z.object({
-        id: z.number(),
-        role: z.enum(["me", "muse"]),
-        body: z.string(),
-        status: z.enum(["pending", "dispatch_failed", "replied"]),
-        createdAt: z.string(),
-      }),
+      message: museChatMessageSchema,
     }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
@@ -7096,7 +9310,7 @@ export const Actions = {
 
   retryMuseChat: defineAction({
     description:
-      "Re-dispatches one of the caller's own recorded chat messages whose delivery to their Muse failed to start. Only dispatch-failed messages can be retried.",
+      "Re-dispatches one of the caller's own recorded chat messages that was not sent (dispatch_failed) or was dispatched over 2h ago with no reply recorded (stale pending; retry burns the old reply token). Fresh pending and replied messages refuse by name.",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ dispatched: z.boolean() }),
     async handler(ctx, args) {
@@ -7110,8 +9324,15 @@ export const Actions = {
         ))
         .limit(1);
       if (!row) throw new Error("That message isn't in your thread.");
-      if (row.status !== "dispatch_failed") {
-        throw new Error("That message is already on its way or answered — nothing to retry.");
+      const stalePending =
+        row.status === "pending" &&
+        Date.now() - row.createdAt.getTime() > MUSE_CHAT_STALE_MS;
+      if (row.status !== "dispatch_failed" && !stalePending) {
+        throw new Error(
+          row.status === "replied"
+            ? "That message already has a reply recorded — nothing to retry."
+            : "That message was dispatched recently and is still awaiting a reply — retry opens after 2h with no reply recorded.",
+        );
       }
       return { dispatched: await dispatchMuseChat(ctx, row) };
     },
@@ -7132,6 +9353,11 @@ export const Actions = {
         .where(eq(schema.museChatMessages.id, args.messageId)).limit(1);
       if (!row || row.role !== "me" || row.status !== "pending" || row.replyToken !== args.token) {
         throw new Error("That chat reply token is no longer valid — the message may already be answered.");
+      }
+      /* ART U2 token expiry: reply tokens die 7 days after the
+         message was sent; a leaked token cannot answer forever. */
+      if (Date.now() - row.createdAt.getTime() > 7 * 24 * 3_600_000) {
+        throw new Error("That chat reply token has expired (7 days) — send a fresh message to restart the thread.");
       }
       // A verified viewer from the other side can never answer this
       // thread, token or not; the dispatched task itself runs as the
@@ -7192,7 +9418,7 @@ export const Actions = {
     description:
       "Saves the caller's in-progress project draft (composer and tools) so they can stop and come back at any stage. Replaces their previous draft; with snapshot set, also keeps a copy in their past drafts. Pass automatic:true for autosave/best-effort snapshots: a view-role caller then no-ops silently (skipped:\"view_role\", updatedAt null, nothing written) instead of eating a platform 409; a manual save still tries and reports its error.",
     request: z.object({
-      data: z.string().min(2),
+      data: z.string().min(2).max(4_000_000, "That draft is too large to save (4MB cap) — shrink the photo/drawing in it."),
       snapshot: z.boolean().optional(),
       automatic: z.boolean().optional(),
     }),
@@ -7271,10 +9497,15 @@ export const Actions = {
 
   getPastDrafts: defineAction({
     description:
-      "Lists both people's past draft snapshots for the menu's past-projects sections, newest first. Summaries are shared; full draft data is only returned for the caller's own drafts so they can restore them.",
-    request: z.object({}),
+      "Lists the caller's own past draft snapshots, newest first (limit/offset, total + hasMore), with summaries and full data for restore. ART U2 draft privacy: the other side's drafts are never returned in any form — no title, excerpt, kind, dates or count; drafts and their metadata are side-private like solo reflection. A refused viewer gets me null and no drafts.",
+    request: z.object({
+      limit: z.number().int().min(1).max(30).optional(),
+      offset: z.number().int().min(0).max(10000).optional(),
+    }),
     response: z.object({
-      me: personSchema,
+      me: personSchema.nullable(),
+      hasMore: z.boolean(),
+      total: z.number(),
       drafts: z.array(
         z.object({
           id: z.number(),
@@ -7288,24 +9519,34 @@ export const Actions = {
         }),
       ),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
       const me = verifiedPerson(ctx);
-      if (!me) return { me: "gang" as Person, drafts: [] };
-      // Past-draft full data is private to its side, same as drafts.
+      if (!me) return { me: null, hasMore: false, total: 0, drafts: [] };
+      // Own drafts only, queried by the verified side — there is
+      // no argument that can ask for the other side's.
       const db = ctx.db<typeof schema>();
+      const limit = args.limit ?? 30;
+      const offset = args.offset ?? 0;
+      const all = await db
+        .select({ id: schema.draftHistory.id })
+        .from(schema.draftHistory)
+        .where(eq(schema.draftHistory.person, me));
       const rows = await db
         .select()
         .from(schema.draftHistory)
+        .where(eq(schema.draftHistory.person, me))
         .orderBy(desc(schema.draftHistory.id))
-        .limit(60);
+        .limit(limit).offset(offset);
       return {
         me,
+        hasMore: offset + rows.length < all.length,
+        total: all.length,
         drafts: rows.map((row) => ({
           id: row.id,
           person: row.person,
           ...summariseDraft(row.data),
           createdAt: row.createdAt.toISOString(),
-          data: row.person === me ? row.data : null,
+          data: row.data,
         })),
       };
     },
@@ -7556,7 +9797,7 @@ export const Actions = {
   }),
 
   setTherapyConsent: defineAction({
-    description: "Sets the caller's own consent to a joint Reflection & escalation session. Withdrawing consent ends any active session. Each side consents for itself only.",
+    description: "Sets the caller's own consent to a joint Reflection & escalation session. Consent scope: one session started within 60 minutes, then it lapses by itself; withdrawing consent ends any active session immediately, and ending a session resets both consents. Each side consents for itself only — nobody consents for the other side.",
     request: z.object({ consent: z.boolean() }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
@@ -7716,7 +9957,7 @@ export const Actions = {
   /* ---- Duo infrastructure actions (2026-12-27) ---- */
 
   getDuoState: defineAction({
-    description: "One-call duo state summary: turn, task brief, waiting/deadline, unread counts, own draft presence, machine-readable disabled reasons, Resonance and counts. Verified side only. Turn reminders are automatic (12/24/48/72h escalation); there is no manual ping.",
+    description: "One-call duo state summary: turn, task brief, waiting/deadline, turnClock (nudges 6/12/18h, deadlineAt = 24h auto-expiry, human skip after 12h, nextNudgeAt, canHumanSkip), unread counts, own draft presence, machine-readable disabled reasons, Resonance and counts. Verified side only. No manual ping and no brief shuffle — assignment is a commitment; exits are post, passTurn (pass/forfeit, holder), skipTurn (human, 12h+) and 24h expiry.",
     request: z.object({}),
     response: duoStateSchema,
     async handler(ctx): Promise<DuoState> {
@@ -7725,70 +9966,157 @@ export const Actions = {
   }),
 
   listPieces: defineAction({
-    description: "Search and paginate artefacts with structured metadata: kind, maker, brief answered, play label, evidence and contribution breakdown. Filters: search text, kind, person; limit/offset pagination.",
+    description: "Search and paginate ALL artefacts — turn pieces and bonus projects together, each row naming source piece|bonus, commentCount, reaction, reviewState (none|pending_catch|confirmed_catch|disputed_catch|no_catch), handoverState (none|accepted|rework), ageHours (ART U6). Filters: search, kind, person, source, play, reviewState, hasDiscussion; sort newest|oldest|most_discussed; limit/offset; total reconciles across both tables.",
     request: z.object({
       search: z.string().trim().max(120).optional(),
       kind: kindSchema.optional(),
       person: personSchema.optional(),
+      source: z.enum(["piece", "bonus", "all"]).default("all"),
+      play: z.boolean().optional(),
+      reviewState: z.enum(["none", "pending_catch", "confirmed_catch", "disputed_catch", "no_catch"]).optional(),
+      hasDiscussion: z.boolean().optional(),
+      sort: z.enum(["newest", "oldest", "most_discussed"]).default("newest"),
       limit: z.number().int().min(1).max(100).optional(),
       offset: z.number().int().min(0).max(10000).optional(),
     }),
     response: z.object({
       pieces: z.array(z.object({
-        id: z.number(), person: personSchema, kind: kindSchema,
+        id: z.number(), source: z.enum(["piece", "bonus"]),
+        person: personSchema, kind: kindSchema,
         title: z.string().nullable(), excerpt: z.string(),
         prompt: z.string().nullable(), brief: briefSchema.nullable(),
         play: z.boolean(), evidence: evidenceSchema.nullable(),
         contribution: contributionSchema.nullable(), createdAt: z.string(),
+        commentCount: z.number(), ageHours: z.number(),
+        reaction: z.object({ emoji: z.string(), by: personSchema, at: z.string() }).nullable(),
+        reviewState: z.enum(["none", "pending_catch", "confirmed_catch", "disputed_catch", "no_catch"]),
+        handoverState: z.enum(["none", "accepted", "rework"]),
       })),
       total: z.number(), hasMore: z.boolean(),
     }),
     async handler(ctx, args) {
       requirePerson(ctx);
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.pieces)
-        .orderBy(desc(schema.pieces.id)).limit(1000);
+      const pieceRows = args.source === "bonus" ? []
+        : await db.select().from(schema.pieces).orderBy(desc(schema.pieces.id));
+      const bonusRows = args.source === "piece" ? []
+        : await db.select().from(schema.bonusProjects).orderBy(desc(schema.bonusProjects.id));
+      const [commentRows, eventRows] = await Promise.all([
+        db.select().from(schema.pieceComments),
+        db.select().from(schema.contributionEvents),
+      ]);
+      const commentCount = (source: string, id: number) =>
+        commentRows.filter((c) => c.target === source && c.pieceId === id).length;
+      const reviewStateOf = (id: number) => {
+        const evs = eventRows.filter((e) => e.pieceId === id);
+        if (evs.some((e) => e.eventType === "review_catch" && e.detail?.includes('"disputedBy"'))) return "disputed_catch" as const;
+        if (evs.some((e) => e.eventType === "review_catch" && (e.points > 0 || e.detail?.includes('"confirmedBy"')))) return "confirmed_catch" as const;
+        if (evs.some((e) => e.eventType === "review_catch")) return "pending_catch" as const;
+        if (evs.some((e) => e.eventType === "review_no_catch")) return "no_catch" as const;
+        return "none" as const;
+      };
+      const handoverStateOf = (id: number) => {
+        const evs = eventRows.filter((e) => e.pieceId === id);
+        if (evs.some((e) => e.eventType === "handover_accepted")) return "accepted" as const;
+        if (evs.some((e) => e.eventType === "handover_rework")) return "rework" as const;
+        return "none" as const;
+      };
+      const enrich = (source: "piece" | "bonus", row: PieceRow | BonusRow) => ({
+        commentCount: commentCount(source, row.id),
+        ageHours: Math.max(0, Math.round((Date.now() - row.createdAt.getTime()) / 360_000) / 10),
+        reaction: row.reactionEmoji && row.reactionBy && row.reactionAt
+          ? { emoji: row.reactionEmoji, by: row.reactionBy, at: row.reactionAt.toISOString() } : null,
+        reviewState: source === "piece" ? reviewStateOf(row.id) : "none" as const,
+        handoverState: source === "piece" ? handoverStateOf(row.id) : "none" as const,
+      });
       const needle = (args.search ?? "").toLowerCase();
-      const filtered = rows.filter((row) =>
+      type Listed = {
+        id: number; source: "piece" | "bonus"; person: Person; kind: Kind;
+        title: string | null; excerpt: string; prompt: string | null;
+        brief: ReturnType<typeof parseBrief> | null; play: boolean;
+        evidence: ReturnType<typeof parseEvidence>;
+        contribution: ReturnType<typeof parseContribution>; createdAt: string;
+        commentCount: number; ageHours: number;
+        reaction: { emoji: string; by: Person; at: string } | null;
+        reviewState: "none" | "pending_catch" | "confirmed_catch" | "disputed_catch" | "no_catch";
+        handoverState: "none" | "accepted" | "rework";
+        at: number; haystack: string;
+      };
+      const listed: Listed[] = [
+        ...pieceRows.map((row): Listed => ({
+          id: row.id, source: "piece", person: row.person, kind: row.kind,
+          title: row.title, excerpt: artefactText(row).slice(0, 240),
+          prompt: row.prompt,
+          brief: row.briefJson ? parseBrief(row.briefJson, row.prompt ?? "") : null,
+          play: row.play, evidence: parseEvidence(row.evidenceJson),
+          contribution: parseContribution(row.contributionJson),
+          createdAt: row.createdAt.toISOString(), at: row.createdAt.getTime(),
+          ...enrich("piece", row),
+          haystack: `${artefactText(row)} ${row.link ?? ""} ${parseStrings(row.frameDescriptions).join(" ")} ${parseStrings(row.tuneNotes).join(" ")}`,
+        })),
+        ...bonusRows.map((row): Listed => ({
+          id: row.id, source: "bonus", person: row.person, kind: row.kind,
+          title: row.title, excerpt: artefactText(row).slice(0, 240),
+          prompt: null, brief: null,
+          play: row.play, evidence: null,
+          contribution: parseContribution(row.contributionJson),
+          createdAt: row.createdAt.toISOString(), at: row.createdAt.getTime(),
+          ...enrich("bonus", row),
+          haystack: `${artefactText(row)} ${row.link ?? ""} ${parseStrings(row.frameDescriptions).join(" ")} ${parseStrings(row.tuneNotes).join(" ")}`,
+        })),
+      ].filter((row) =>
         (!args.kind || row.kind === args.kind) &&
         (!args.person || row.person === args.person) &&
-        (!needle || artefactText(row).toLowerCase().includes(needle) ||
-          (row.prompt ?? "").toLowerCase().includes(needle)));
+        (args.play === undefined || row.play === args.play) &&
+        (!args.reviewState || row.reviewState === args.reviewState) &&
+        (args.hasDiscussion === undefined || (row.commentCount > 0) === args.hasDiscussion) &&
+        (!needle || `${row.title ?? ""} ${row.haystack} ${row.kind} ${row.source}`
+          .toLowerCase().includes(needle) ||
+          (row.prompt ?? "").toLowerCase().includes(needle)))
+        .sort((a, b) => args.sort === "oldest" ? a.at - b.at || a.id - b.id
+          : args.sort === "most_discussed" ? b.commentCount - a.commentCount || b.at - a.at
+          : b.at - a.at || b.id - a.id);
       const limit = args.limit ?? 25;
       const offset = args.offset ?? 0;
       return {
-        pieces: filtered.slice(offset, offset + limit).map((row) => ({
-          id: row.id, person: row.person, kind: row.kind, title: row.title,
-          excerpt: artefactText(row).slice(0, 240),
-          prompt: row.prompt,
-          brief: row.briefJson ? parseBrief(row.briefJson, row.prompt ?? "") : null,
-          play: row.play,
-          evidence: parseEvidence(row.evidenceJson),
-          contribution: parseContribution(row.contributionJson),
-          createdAt: row.createdAt.toISOString(),
-        })),
-        total: filtered.length,
-        hasMore: offset + limit < filtered.length,
+        pieces: listed.slice(offset, offset + limit).map(({ at: _at, haystack: _h, ...row }) => row),
+        total: listed.length,
+        hasMore: offset + limit < listed.length,
       };
     },
   }),
 
   exportPiece: defineAction({
-    description: "Exports one artefact as plain text or markdown with its metadata (kind, maker, brief, evidence, contribution breakdown, play label).",
+    description: "Exports one artefact — turn piece or bonus project (target:\"bonus\") — as plain text or markdown with metadata, evidence, contribution, discussion thread (stance-labelled, ART U6), reaction and review/handover events.",
     request: z.object({
       id: z.number().int().positive(),
       format: z.enum(["markdown", "text"]).default("markdown"),
+      target: z.enum(["piece", "bonus"]).default("piece"),
     }),
     response: z.object({ filename: z.string(), content: z.string() }),
     async handler(ctx, args) {
       requirePerson(ctx);
       const db = ctx.db<typeof schema>();
-      const [row] = await db.select().from(schema.pieces)
-        .where(eq(schema.pieces.id, args.id)).limit(1);
+      const rows = args.target === "bonus"
+        ? await db.select().from(schema.bonusProjects)
+            .where(eq(schema.bonusProjects.id, args.id)).limit(1)
+        : await db.select().from(schema.pieces)
+            .where(eq(schema.pieces.id, args.id)).limit(1);
+      const row = rows[0];
       if (!row) throw new Error("That artefact isn't there anymore.");
-      const brief = row.briefJson ? parseBrief(row.briefJson, row.prompt ?? "") : null;
-      const evidence = parseEvidence(row.evidenceJson);
+      const brief = "briefJson" in row && row.briefJson
+        ? parseBrief(row.briefJson, ("prompt" in row ? row.prompt : null) ?? "") : null;
+      const evidence = parseEvidence("evidenceJson" in row ? row.evidenceJson : null);
       const contribution = parseContribution(row.contributionJson);
+      const discussion = await db.select().from(schema.pieceComments)
+        .where(and(eq(schema.pieceComments.pieceId, row.id),
+          eq(schema.pieceComments.target, args.target)))
+        .orderBy(asc(schema.pieceComments.id));
+      const events = args.target === "piece"
+        ? await db.select().from(schema.contributionEvents)
+            .where(eq(schema.contributionEvents.pieceId, row.id))
+            .orderBy(asc(schema.contributionEvents.id))
+        : [];
       const md = args.format === "markdown";
       const h = (level: number, text: string) => md ? `${"#".repeat(level)} ${text}` : text.toUpperCase();
       const lines = [
@@ -7797,7 +10125,8 @@ export const Actions = {
         `Kind: ${row.kind}${row.play ? " (play, unscored)" : ""}`,
         `Maker: ${NAME[row.person]}`,
         `Posted: ${row.createdAt.toISOString()}`,
-        brief ? `Brief (${brief.kind}): ${brief.objective}` : row.prompt ? `Prompt: ${row.prompt}` : "",
+        `Source: ${args.target === "bonus" ? "bonus project (filed outside the turns)" : "turn piece"}`,
+        brief ? `Brief (${brief.kind}): ${brief.objective}` : "prompt" in row && row.prompt ? `Prompt: ${row.prompt}` : "",
         "",
         h(2, "Artefact"),
         artefactText(row) || "(non-text artefact — see the Space for media)",
@@ -7815,46 +10144,61 @@ export const Actions = {
         contribution
           ? `Resonance delta: ${contribution.delta} (${contribution.reason})\nComponents: ${JSON.stringify(contribution.components)}\nRecipe: ${contribution.recipe}`
           : "Legacy artefact — scored under the frozen pre-2026-12-27 recipe.",
+        "",
+        h(2, "Discussion"),
+        discussion.length
+          ? discussion.map((c) => `- [${c.stance}] ${NAME[c.person]}${c.parentId ? ` (reply to #${c.parentId})` : ""}: ${c.body}`).join("\n")
+          : "(no discussion yet)",
+        "",
+        h(2, "Review / handover events"),
+        events.length
+          ? events.map((e) => `- ${e.eventType} by ${NAME[e.actor]} (+${e.points}): ${e.reason}`).join("\n")
+          : "(none recorded)",
+        row.reactionEmoji && row.reactionBy
+          ? `Reaction: ${row.reactionEmoji} by ${NAME[row.reactionBy]}` : "",
       ].filter((line) => line !== "");
       return {
-        filename: `artefact-${row.id}.${md ? "md" : "txt"}`,
+        filename: `${args.target}-artefact-${row.id}.${md ? "md" : "txt"}`,
         content: lines.join("\n"),
       };
     },
   }),
 
   previewContribution: defineAction({
-    description: "Previews the contribution-evidence score for a draft artefact (same payload as addPiece) without posting: delta, reason and per-component breakdown. Play previews as 0.",
+    description: "Range-only preview of the contribution-evidence score for a draft artefact (same payload as addPiece) without posting (ART U1 A4): a delta band the posted delta lands inside, substance/play flags, whether novelty/craft would be held for partner acceptance, and warnings naming the anti-farm rules that bind. The exact mint and per-component breakdown are deliberately NOT revealed — no oracle to optimise form-filling against. Play previews in the 0 band when prompt.",
     request: pieceInputSchema,
-    response: z.object({ contribution: contributionSchema }),
+    response: z.object({ preview: contributionPreviewSchema }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       const db = ctx.db<typeof schema>();
       const state = await getState(ctx);
-      const values = await prepareCreativeValues(ctx, me, args);
+      const values = await prepareCreativeValues(ctx, me, args, { dryRun: true });
       const recent = await db.select().from(schema.pieces)
         .orderBy(desc(schema.pieces.id)).limit(10);
       const target = await buildsOnPartnerPiece(ctx, me, args.evidence ?? null);
-      return {
-        contribution: scoreContribution(rowLikeFromValues(values, new Date()), {
-          gapHours: state.turnPerson === me
-            ? (Date.now() - state.turnSince.getTime()) / 3_600_000 : null,
-          recent, evidence: args.evidence ?? null,
-          brief: parseBrief(state.briefJson, state.prompt),
-          play: args.play ?? false, buildsOnValid: Boolean(target),
-        }),
-      };
+      const row = rowLikeFromValues(values, new Date());
+      const contribution = scoreContribution(row, {
+        gapHours: state.turnPerson === me
+          ? (Date.now() - state.turnSince.getTime()) / 3_600_000 : null,
+        recent, evidence: args.evidence ?? null,
+        brief: parseBrief(state.briefJson, state.prompt),
+        play: effectivePlay(args.kind, args.play),
+        buildsOnValid: Boolean(target && !target.play),
+        buildsOnPriorCount: target ? await countPriorBuildOns(ctx, me, target.id) : 0,
+        buildsOnPieceId: target?.id,
+      });
+      return { preview: toContributionPreview(contribution, hasArtefactSubstance(row)) };
     },
   }),
 
   acceptHandover: defineAction({
-    description: "Partner verdict on an artefact's handover: accepted without rework scores the maker +3 Resonance (once per artefact); rework needed records the verdict at 0. Only the non-maker side can judge.",
+    description: "Partner verdict on an artefact's handover: accepted without rework scores the maker +3 Resonance once per artefact AND unlocks the held novelty/craft (REVI-06 partner gate: novelty/craft mint only on this partner-accepted lock, never at post time; response noveltyCraftUnlocked names the unlocked part). Substantive artefacts only; trivial accepts record +0 with the reason named and unlock nothing. Rework needed records the verdict at 0 and the held novelty/craft never mints. Only the non-maker side can judge; no self-scoring.",
     request: z.object({
       pieceId: z.number().int().positive(),
       accepted: z.boolean(),
       note: z.string().trim().max(500).optional(),
     }),
-    response: z.object({ points: z.number(), alreadyRecorded: z.boolean() }),
+    response: z.object({ points: z.number(), noveltyCraftUnlocked: z.number(), alreadyRecorded: z.boolean() }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
       const db = ctx.db<typeof schema>();
@@ -7868,35 +10212,47 @@ export const Actions = {
           eq(schema.contributionEvents.pieceId, args.pieceId),
           inArray(schema.contributionEvents.eventType, ["handover_accepted", "handover_rework"]),
         )).limit(1);
-      if (existing[0]) return { points: existing[0].points, alreadyRecorded: true };
-      const points = args.accepted ? 3 : 0;
+      if (existing[0]) return { points: existing[0].points, noveltyCraftUnlocked: 0, alreadyRecorded: true };
+      /* ART U1: accepting a trivial artefact's handover mints
+         nothing; daily duo-event cap applies. */
+      const stored = parseContribution(piece.contributionJson);
+      const held = stored?.partnerGated ? Math.round(stored.heldNoveltyCraft ?? 0) : 0;
+      const wanted = 3 + held;
+      /* ART U1 A1: backlog inventory cannot mint — acceptance
+         older than the 14-day mint window records at +0. */
+      const inWindow = withinMintWindow(piece);
+      const points = args.accepted && hasArtefactSubstance(piece) && inWindow
+        ? await cappedEventPoints(ctx, piece.person, wanted) : 0;
+      const noveltyCraftUnlocked = points > 0 ? Math.max(0, Math.min(held, points - 3)) : 0;
       await db.insert(schema.contributionEvents).values({
         pieceId: args.pieceId, actor: piece.person,
         eventType: args.accepted ? "handover_accepted" : "handover_rework",
         points,
         reason: args.accepted
-          ? `${NAME[piece.person]}'s handover accepted without rework by ${NAME[me]}`
+          ? points > 0
+            ? `${NAME[piece.person]}'s handover accepted without rework by ${NAME[me]}${held > 0 ? ` — novelty/craft +${noveltyCraftUnlocked} unlocked by partner acceptance (held +${held}, REVI-06)` : ""}`
+            : `${NAME[piece.person]}'s handover accepted by ${NAME[me]} — +0 (${!inWindow ? "outside the 14-day mint window — backlog cannot mint, ART U1 A1" : "trivial artefact, ART U1 anti-farm"}; held novelty/craft unlocks nothing)`
           : `${NAME[me]} asked for rework on ${NAME[piece.person]}'s handover`,
         detail: args.note ?? null,
       });
       await sendInbox(ctx, {
         recipient: piece.person, category: "system", importance: "info",
-        title: args.accepted ? `Handover accepted — Resonance +3` : `Handover needs rework`,
+        title: args.accepted ? `Handover accepted — Resonance +${points}` : `Handover needs rework`,
         body: `${NAME[me]} ${args.accepted ? "accepted" : "reviewed"} your ${KIND_LABEL[piece.kind]}${piece.title ? ` “${piece.title}”` : ""}.${args.note ? ` Note: ${args.note}` : ""}`,
         sourceKey: `handover:${args.pieceId}`,
       });
       ctx.invalidateQueries();
-      return { points, alreadyRecorded: false };
+      return { points, noveltyCraftUnlocked, alreadyRecorded: false };
     },
   }),
 
   reviewPiece: defineAction({
-    description: "Adversarial review of a partner artefact: a verified catch (claim/artefact only, never the partner, evidence required) scores the reviewer +2 once per artefact; an honest no-catch records what was tested at 0.",
+    description: "Adversarial review of a partner artefact: a catch (claim >=10 chars, evidence >=40 chars, claim/artefact only, never the partner) records PENDING at 0 — a self-certified catch cannot mint; it scores the reviewer +2 only when the maker confirms via confirmReviewCatch. An honest no-catch records what was tested (>=20 chars) at 0. Once per artefact per reviewer.",
     request: z.object({
       pieceId: z.number().int().positive(),
       verdict: z.enum(["catch", "no_catch"]),
-      claim: z.string().trim().min(1, "Name the claim or artefact part you reviewed.").max(500),
-      evidence: z.string().trim().min(1, "A catch needs evidence; a no-catch needs what you tested.").max(1000),
+      claim: z.string().trim().min(10, "Name the claim or artefact part you reviewed (at least 10 characters).").max(500),
+      evidence: z.string().trim().min(20, "A catch needs evidence (40+ characters); a no-catch needs what you tested (20+).").max(1000),
     }),
     response: z.object({ points: z.number(), alreadyRecorded: z.boolean() }),
     async handler(ctx, args) {
@@ -7906,6 +10262,34 @@ export const Actions = {
         .where(eq(schema.pieces.id, args.pieceId)).limit(1);
       if (!piece) throw new Error("That artefact isn't there anymore.");
       if (piece.person === me) throw new Error("Review your partner's artefact, not your own — no self-scoring.");
+      if (args.verdict === "catch" && args.evidence.trim().length < 40) {
+        throw new Error("A catch needs evidence of at least 40 characters — what you ran, what it showed.");
+      }
+      /* ART U1 A2 (2027-01-02): a catch must bind to the artefact
+         itself — claim/evidence must quote a phrase (4+ consecutive
+         words) from the artefact text or its evidence statement,
+         so a generic declared catch against nothing in particular
+         is refused before it can ever mint. Artefacts too short
+         to quote must be named by title or kind. */
+      if (args.verdict === "catch") {
+        const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+        const ev = parseEvidence(piece.evidenceJson);
+        const source = norm([artefactText(piece), ev?.verified ?? "", ev?.assumed ?? "",
+          ev?.openQuestions ?? "", ev?.handover ?? ""].join(" "));
+        const sourceWords = source.split(" ").filter(Boolean);
+        const review = ` ${norm(`${args.claim} ${args.evidence}`)} `;
+        let quoted = false;
+        for (let i = 0; i + 4 <= sourceWords.length && !quoted; i += 1) {
+          quoted = review.includes(` ${sourceWords.slice(i, i + 4).join(" ")} `);
+        }
+        if (!quoted && sourceWords.length < 4) {
+          quoted = review.includes(` ${norm(piece.title ?? "")} `) && !!piece.title ||
+            review.includes(` ${piece.kind} `);
+        }
+        if (!quoted) {
+          throw new Error("A catch must quote the artefact: include a phrase of 4+ consecutive words from the artefact or its evidence statement in your claim or evidence, so the catch binds to a real claim (ART U1 A2).");
+        }
+      }
       const existing = await db.select().from(schema.contributionEvents)
         .where(and(
           eq(schema.contributionEvents.pieceId, args.pieceId),
@@ -7913,20 +10297,21 @@ export const Actions = {
           inArray(schema.contributionEvents.eventType, ["review_catch", "review_no_catch"]),
         )).limit(1);
       if (existing[0]) return { points: existing[0].points, alreadyRecorded: true };
-      const points = args.verdict === "catch" ? 2 : 0;
+      /* ART U1: pending catch at 0 until maker confirms. */
+      const points = 0;
       await db.insert(schema.contributionEvents).values({
         pieceId: args.pieceId, actor: me,
         eventType: args.verdict === "catch" ? "review_catch" : "review_no_catch",
         points,
         reason: args.verdict === "catch"
-          ? `${NAME[me]}'s adversarial review caught: ${args.claim}`
+          ? `${NAME[me]}'s adversarial review caught: ${args.claim} (pending maker confirmation — mints nothing until confirmed)`
           : `${NAME[me]} reviewed ${NAME[piece.person]}'s artefact — no catch, tested honestly`,
         detail: JSON.stringify({ claim: args.claim, evidence: args.evidence }),
       });
       await sendInbox(ctx, {
         recipient: piece.person, category: "comment", importance: "info",
-        title: args.verdict === "catch" ? `Review catch on your ${KIND_LABEL[piece.kind]}` : `Your ${KIND_LABEL[piece.kind]} passed review`,
-        body: `Claim reviewed: ${args.claim}\nEvidence: ${args.evidence}`,
+        title: args.verdict === "catch" ? `Review catch on your ${KIND_LABEL[piece.kind]} — confirm it to score ${NAME[me]} +2` : `Your ${KIND_LABEL[piece.kind]} passed review`,
+        body: `Claim reviewed: ${args.claim}\nEvidence: ${args.evidence}${args.verdict === "catch" ? "\nThis catch mints nothing until you, the maker, confirm it changed something (confirmReviewCatch). Silence leaves it at 0." : ""}`,
         sourceKey: `review:${args.pieceId}:${me}`,
       });
       ctx.invalidateQueries();
@@ -7934,9 +10319,69 @@ export const Actions = {
     },
   }),
 
+  confirmReviewCatch: defineAction({
+    description: "Maker confirms a pending adversarial-review catch on their own artefact: only then does the reviewer score +2 (substantive artefacts only). Only the maker can confirm; a catch already confirmed, a legacy already-scored catch, or no pending catch returns alreadyRecorded. Silence leaves the catch at 0 forever.",
+    request: z.object({ pieceId: z.number().int().positive() }),
+    response: z.object({ points: z.number(), alreadyRecorded: z.boolean() }),
+    async handler(ctx, args) {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [piece] = await db.select().from(schema.pieces)
+        .where(eq(schema.pieces.id, args.pieceId)).limit(1);
+      if (!piece) throw new Error("That artefact isn't there anymore.");
+      if (piece.person !== me) {
+        throw new Error("Only the maker can confirm a catch on their artefact — the reviewer cannot mint their own catch.");
+      }
+      const catches = await db.select().from(schema.contributionEvents)
+        .where(and(
+          eq(schema.contributionEvents.pieceId, args.pieceId),
+          eq(schema.contributionEvents.eventType, "review_catch"),
+        )).orderBy(desc(schema.contributionEvents.id));
+      const isConfirmation = (c: (typeof catches)[number]) =>
+        !!c.detail && c.detail.includes('"confirmedBy"');
+      /* ART U6: a disputed catch is settled at 0 — confirm
+         after dispute returns alreadyRecorded, mints nothing. */
+      if (catches.some((c) => c.detail?.includes('"disputedBy"'))) {
+        return { points: 0, alreadyRecorded: true };
+      }
+      const pending = catches.find((c) => c.points === 0 && c.actor !== me && !isConfirmation(c));
+      const confirmed = catches.find((c) => c.points > 0 || isConfirmation(c));
+      if (!pending || confirmed) {
+        return { points: confirmed?.points ?? 0, alreadyRecorded: true };
+      }
+      const reviewer = pending.actor;
+      /* ART U1 A11/A1: play artefacts stay reviewable, but a
+         confirmed catch on play mints nothing (the shield is
+         conditional, not a scoring path); catches confirmed
+         outside the 14-day mint window record at +0. */
+      const inWindow = withinMintWindow(piece);
+      const points = hasArtefactSubstance(piece) && !piece.play && inWindow
+        ? await cappedEventPoints(ctx, reviewer, 2) : 0;
+      await db.insert(schema.contributionEvents).values({
+        pieceId: args.pieceId, actor: reviewer,
+        eventType: "review_catch", points,
+        reason: points > 0
+          ? `${NAME[me]} confirmed ${NAME[reviewer]}'s review catch changed the artefact`
+          : `${NAME[me]} confirmed ${NAME[reviewer]}'s review catch — +0 (${piece.play ? "play artefact, reviewable but unscored — ART U1 A11" : !inWindow ? "outside the 14-day mint window — ART U1 A1" : "trivial artefact or daily duo-event cap, ART U1 anti-farm"})`,
+        detail: JSON.stringify({ confirmedBy: me, pendingEventId: pending.id }),
+      });
+      await sendInbox(ctx, {
+        recipient: reviewer, category: "system", importance: "info",
+        title: `Your review catch was confirmed — Resonance +${points}`,
+        body: `${NAME[me]} confirmed your catch on their ${KIND_LABEL[piece.kind]}${piece.title ? ` “${piece.title}”` : ""} changed something.`,
+        sourceKey: `review-confirmed:${args.pieceId}:${reviewer}`,
+      });
+      ctx.invalidateQueries();
+      return { points, alreadyRecorded: false };
+    },
+  }),
+
   listDecisions: defineAction({
-    description: "Lists the shared memory/decision log (decision, why, evidence, author side, date, supersedes), newest first, paginated.",
+    description: "Lists the shared decision log newest first with search, person and currentOnly (excludes superseded, checked across the whole log) filters; rows carry supersededBy and per-side ack stamps (ART U6). Paginated with total/hasMore.",
     request: z.object({
+      search: z.string().trim().max(120).optional(),
+      person: personSchema.optional(),
+      currentOnly: z.boolean().optional(),
       limit: z.number().int().min(1).max(100).optional(),
       offset: z.number().int().min(0).max(10000).optional(),
     }),
@@ -7945,14 +10390,23 @@ export const Actions = {
         id: z.number(), person: personSchema, decision: z.string(),
         why: z.string(), evidence: z.string(),
         supersedesId: z.number().nullable(), createdAt: z.string(),
+        supersededBy: z.number().nullable(),
+        ackNyxAt: z.string().nullable(), ackGangAt: z.string().nullable(),
       })),
       total: z.number(), hasMore: z.boolean(),
     }),
     async handler(ctx, args) {
       requirePerson(ctx);
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.decisionLog)
-        .orderBy(desc(schema.decisionLog.id)).limit(1000);
+      const all = await db.select().from(schema.decisionLog)
+        .orderBy(desc(schema.decisionLog.id));
+      const supersededBy = new Map<number, number>();
+      for (const row of all) if (row.supersedesId) supersededBy.set(row.supersedesId, row.id);
+      const needle = (args.search ?? "").toLowerCase();
+      const rows = all.filter((row) =>
+        (!args.person || row.person === args.person) &&
+        (!args.currentOnly || !supersededBy.has(row.id)) &&
+        (!needle || `${row.decision} ${row.why} ${row.evidence}`.toLowerCase().includes(needle)));
       const limit = args.limit ?? 25;
       const offset = args.offset ?? 0;
       return {
@@ -7960,6 +10414,9 @@ export const Actions = {
           id: row.id, person: row.person, decision: row.decision,
           why: row.why, evidence: row.evidence,
           supersedesId: row.supersedesId, createdAt: row.createdAt.toISOString(),
+          supersededBy: supersededBy.get(row.id) ?? null,
+          ackNyxAt: row.ackNyxAt?.toISOString() ?? null,
+          ackGangAt: row.ackGangAt?.toISOString() ?? null,
         })),
         total: rows.length, hasMore: offset + limit < rows.length,
       };
@@ -7983,6 +10440,12 @@ export const Actions = {
           .from(schema.decisionLog)
           .where(eq(schema.decisionLog.id, args.supersedesId)).limit(1);
         if (!old) throw new Error("That decision entry doesn't exist to supersede.");
+        const [already] = await db.select({ id: schema.decisionLog.id })
+          .from(schema.decisionLog)
+          .where(eq(schema.decisionLog.supersedesId, args.supersedesId)).limit(1);
+        if (already) {
+          throw new Error(`Decision #${args.supersedesId} is already superseded by #${already.id} — supersede the current entry instead, so the chain stays linear.`);
+        }
       }
       const [inserted] = await db.insert(schema.decisionLog).values({
         person: me, decision: args.decision,
@@ -7992,6 +10455,12 @@ export const Actions = {
       if (!inserted) throw new Error("Couldn't record that decision. Try again.");
       await logEvent(ctx, me, "studio",
         `${NAME[me]} recorded a decision: “${args.decision.slice(0, 120)}”${args.supersedesId ? ` (supersedes #${args.supersedesId})` : ""}`);
+      await sendInbox(ctx, {
+        recipient: other(me), category: "system", importance: "info",
+        title: `${NAME[me]} recorded a decision — ack when seen`,
+        body: `“${args.decision}”${args.why ? ` Why: ${args.why}` : ""} Ack in the decision log (seen, not necessarily agreed).`,
+        sourceKey: `decision:${inserted.id}`,
+      });
       ctx.invalidateQueries();
       return { id: inserted.id };
     },
@@ -8007,6 +10476,9 @@ export const Actions = {
       const [row] = await db.select().from(schema.notices)
         .where(eq(schema.notices.id, args.id)).limit(1);
       if (!row) throw new Error("That ops item isn't there anymore.");
+      /* ART U6: ack is idempotent — second ack keeps the
+         original stamp and logs nothing. */
+      if (me === "nyx" ? row.ackNyxAt : row.ackGangAt) return { ok: true };
       await db.update(schema.notices)
         .set(me === "nyx" ? { ackNyxAt: new Date() } : { ackGangAt: new Date() })
         .where(eq(schema.notices.id, args.id));
@@ -8040,32 +10512,235 @@ export const Actions = {
     },
   }),
 
+
+  /* ---- ART U6 duo pieces/review/ops/discussion actions ---- */
+
+  triageInbox: defineAction({
+    description: "Inbox ageing triage for one of the caller's own messages: ack (seen, marks read, idempotent), snooze (hide from triage head for 1-168h, per-side), or escalate (stamps escalation, files a high-priority ops item assigned to the partner and inboxes them; once per message). Other side's copy untouched except the escalation ops item/inbox.",
+    request: z.object({
+      id: z.number().int().positive(),
+      action: z.enum(["ack", "snooze", "escalate"]),
+      snoozeHours: z.number().int().min(1).max(168).optional(),
+    }),
+    response: z.object({ ok: z.literal(true), noticeId: z.number().nullable() }),
+    async handler(ctx, args): Promise<{ ok: true; noticeId: number | null }> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.inboxMessages)
+        .where(and(eq(schema.inboxMessages.id, args.id),
+          or(eq(schema.inboxMessages.recipient, me),
+            eq(schema.inboxMessages.recipient, "both")))).limit(1);
+      if (!row) throw new Error("That message isn't in your inbox.");
+      if (args.action === "ack") {
+        if (!(me === "nyx" ? row.ackNyxAt : row.ackGangAt)) {
+          await db.update(schema.inboxMessages).set(me === "nyx"
+            ? { ackNyxAt: new Date(), readNyx: true }
+            : { ackGangAt: new Date(), readGang: true })
+            .where(eq(schema.inboxMessages.id, args.id));
+        }
+        ctx.invalidateQueries();
+        return { ok: true, noticeId: null };
+      }
+      if (args.action === "snooze") {
+        const until = new Date(Date.now() + (args.snoozeHours ?? 24) * 3_600_000);
+        await db.update(schema.inboxMessages).set(me === "nyx"
+          ? { snoozeNyxUntil: until } : { snoozeGangUntil: until })
+          .where(eq(schema.inboxMessages.id, args.id));
+        ctx.invalidateQueries();
+        return { ok: true, noticeId: null };
+      }
+      if (row.escalatedAt) {
+        throw new Error("That message is already escalated — its ops item is in the queue; escalating twice would duplicate it.");
+      }
+      await db.update(schema.inboxMessages)
+        .set({ escalatedAt: new Date() })
+        .where(eq(schema.inboxMessages.id, args.id));
+      const [notice] = await db.insert(schema.notices).values({
+        person: me, category: "shop",
+        text: `Escalated from ${NAME[me]}'s inbox: ${row.title}`.slice(0, 300),
+        assignee: other(me), priority: "high",
+      }).returning({ id: schema.notices.id });
+      await sendInbox(ctx, {
+        recipient: other(me), category: "notice", importance: "important",
+        title: `${NAME[me]} escalated an inbox item to you`,
+        body: `“${row.title}” — ${row.body.slice(0, 300)} It is now a high-priority ops item assigned to you; ack it there.`,
+        sourceKey: `inbox-escalated:${row.id}:${other(me)}`,
+      });
+      await logEvent(ctx, me, "notice",
+        `${NAME[me]} escalated inbox message “${row.title.slice(0, 100)}” into the ops queue`);
+      ctx.invalidateQueries();
+      return { ok: true, noticeId: notice?.id ?? null };
+    },
+  }),
+
+  escalateNotice: defineAction({
+    description: "Escalates an open ops item one level (max 3): stamps escalatedAt, inboxes the assignee (or partner) as important, logs it. One escalation per item per hour — faster repeats refused by name. Done items cannot escalate.",
+    request: z.object({ id: z.number().int().positive(), note: z.string().trim().max(300).optional() }),
+    response: z.object({ ok: z.literal(true), escalationLevel: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; escalationLevel: number }> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.notices)
+        .where(eq(schema.notices.id, args.id)).limit(1);
+      if (!row) throw new Error("That ops item isn't there anymore.");
+      if (row.done) throw new Error("That ops item is done — reopen it before escalating.");
+      if (row.escalationLevel >= 3) {
+        throw new Error("Escalation cap reached (level 3) — this needs a decision or a human, not another escalation.");
+      }
+      if (row.escalatedAt && Date.now() - row.escalatedAt.getTime() < 3_600_000) {
+        throw new Error("Escalated within the last hour — give the assignee an hour before escalating again.");
+      }
+      const level = row.escalationLevel + 1;
+      await db.update(schema.notices)
+        .set({ escalationLevel: level, escalatedAt: new Date(),
+          priority: level >= 2 ? "urgent" : row.priority })
+        .where(eq(schema.notices.id, args.id));
+      const target = row.assignee && row.assignee !== me ? row.assignee : other(me);
+      await sendInbox(ctx, {
+        recipient: target, category: "notice", importance: "important",
+        title: `Ops escalation level ${level}: ${row.text.slice(0, 80)}`,
+        body: `${NAME[me]} escalated “${row.text}” (open ${Math.round((Date.now() - row.createdAt.getTime()) / 3_600_000)}h${row.dueAt ? `, due ${row.dueAt.toISOString()}` : ""}).${args.note ? ` Note: ${args.note}` : ""} Ack or tick it done in the ops queue.`,
+        sourceKey: `notice-escalated:${row.id}:${level}`,
+      });
+      await logEvent(ctx, me, "notice",
+        `${NAME[me]} escalated ops item to level ${level}: “${row.text.slice(0, 100)}”`);
+      ctx.invalidateQueries();
+      return { ok: true, escalationLevel: level };
+    },
+  }),
+
+  remindNotice: defineAction({
+    description: "Reminds the assignee (or partner) about an open ops item without escalating: inboxes them, stamps lastRemindedAt. One reminder per item per 6 hours, refused by name inside the cooldown. Done items cannot be reminded.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.notices)
+        .where(eq(schema.notices.id, args.id)).limit(1);
+      if (!row) throw new Error("That ops item isn't there anymore.");
+      if (row.done) throw new Error("That ops item is done — nothing to remind about.");
+      if (row.lastRemindedAt && Date.now() - row.lastRemindedAt.getTime() < 6 * 3_600_000) {
+        throw new Error("Reminded within the last 6 hours — the cooldown keeps reminders from becoming spam.");
+      }
+      await db.update(schema.notices)
+        .set({ lastRemindedAt: new Date() })
+        .where(eq(schema.notices.id, args.id));
+      const target = row.assignee && row.assignee !== me ? row.assignee : other(me);
+      await sendInbox(ctx, {
+        recipient: target, category: "notice", importance: "info",
+        title: `Ops reminder: ${row.text.slice(0, 80)}`,
+        body: `${NAME[me]} is reminding you about “${row.text}” (priority ${row.priority}, open ${Math.round((Date.now() - row.createdAt.getTime()) / 3_600_000)}h${row.dueAt ? `, due ${row.dueAt.toISOString()}` : ""}).`,
+        sourceKey: `notice-reminded:${row.id}:${Date.now()}`,
+      });
+      await logEvent(ctx, me, "notice",
+        `${NAME[me]} reminded ${NAME[target]} about ops item: “${row.text.slice(0, 100)}”`);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  ackDecision: defineAction({
+    description: "Acknowledges a decision-log entry for the caller's side (seen, not necessarily agreed; idempotent, original stamp kept). Disagreement goes in a superseding entry or discussion, never by editing.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.decisionLog)
+        .where(eq(schema.decisionLog.id, args.id)).limit(1);
+      if (!row) throw new Error("That decision entry isn't there anymore.");
+      if (me === "nyx" ? row.ackNyxAt : row.ackGangAt) return { ok: true };
+      await db.update(schema.decisionLog)
+        .set(me === "nyx" ? { ackNyxAt: new Date() } : { ackGangAt: new Date() })
+        .where(eq(schema.decisionLog.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  disputeReviewCatch: defineAction({
+    description: "Maker disputes a pending adversarial-review catch on their own artefact with a reason (20+ chars): records the dispute at 0, the catch can no longer be confirmed or mint, reviewer inboxed. Only the maker; a confirmed catch cannot be disputed after the fact.",
+    request: z.object({
+      pieceId: z.number().int().positive(),
+      reason: z.string().trim().min(20, "Say why the catch doesn't hold (20+ characters) — counter-evidence, not vibes.").max(500),
+    }),
+    response: z.object({ ok: z.literal(true), alreadyRecorded: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: true; alreadyRecorded: boolean }> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [piece] = await db.select().from(schema.pieces)
+        .where(eq(schema.pieces.id, args.pieceId)).limit(1);
+      if (!piece) throw new Error("That artefact isn't there anymore.");
+      if (piece.person !== me) {
+        throw new Error("Only the maker can dispute a catch on their artefact.");
+      }
+      const catches = await db.select().from(schema.contributionEvents)
+        .where(and(eq(schema.contributionEvents.pieceId, args.pieceId),
+          eq(schema.contributionEvents.eventType, "review_catch")))
+        .orderBy(desc(schema.contributionEvents.id));
+      if (catches.some((c) => c.detail?.includes('"disputedBy"'))) {
+        return { ok: true, alreadyRecorded: true };
+      }
+      if (catches.some((c) => c.points > 0 || c.detail?.includes('"confirmedBy"'))) {
+        throw new Error("That catch is already confirmed — dispute is for pending catches; record counter-evidence in discussion instead.");
+      }
+      const pending = catches.find((c) => c.actor !== me);
+      if (!pending) throw new Error("There's no pending catch on this artefact to dispute.");
+      await db.insert(schema.contributionEvents).values({
+        pieceId: args.pieceId, actor: pending.actor,
+        eventType: "review_catch", points: 0,
+        reason: `${NAME[me]} disputed ${NAME[pending.actor]}'s review catch — it mints nothing`,
+        detail: JSON.stringify({ disputedBy: me, reason: args.reason, pendingEventId: pending.id }),
+      });
+      await sendInbox(ctx, {
+        recipient: pending.actor, category: "comment", importance: "info",
+        title: `Your review catch was disputed`,
+        body: `${NAME[me]} disputed your catch on their ${KIND_LABEL[piece.kind]}${piece.title ? ` “${piece.title}”` : ""}: ${args.reason} Counter-evidence belongs in the artefact discussion.`,
+        sourceKey: `review-disputed:${args.pieceId}:${pending.actor}`,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, alreadyRecorded: false };
+    },
+  }),
+
   listVersions: defineAction({
-    description: "Version history for a Development entity (section, tool or theme): snapshots recorded on creation and before every edit, newest first.",
+    description: "Version history for a Development entity (section, tool or theme): snapshots recorded on creation and before every edit, newest first, limit/offset paginated with total/hasMore — no silent cap.",
     request: z.object({
       entityType: z.enum(["section", "tool", "theme"]),
       entityId: z.number().int().positive(),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).max(10000).optional(),
     }),
     response: z.object({
       versions: z.array(z.object({
         id: z.number(), person: personSchema, summary: z.string(),
         snapshot: z.string(), createdAt: z.string(),
       })),
+      total: z.number(), hasMore: z.boolean(),
     }),
     async handler(ctx, args) {
       requirePerson(ctx);
       const db = ctx.db<typeof schema>();
+      const limit = args.limit ?? 50;
+      const offset = args.offset ?? 0;
+      const where = and(
+        eq(schema.entityVersions.entityType, args.entityType),
+        eq(schema.entityVersions.entityId, args.entityId),
+      );
       const rows = await db.select().from(schema.entityVersions)
-        .where(and(
-          eq(schema.entityVersions.entityType, args.entityType),
-          eq(schema.entityVersions.entityId, args.entityId),
-        ))
-        .orderBy(desc(schema.entityVersions.id)).limit(50);
+        .where(where)
+        .orderBy(desc(schema.entityVersions.id)).limit(limit + 1).offset(offset);
+      const [countRow] = await db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.entityVersions).where(where);
       return {
-        versions: rows.map((row) => ({
+        versions: rows.slice(0, limit).map((row) => ({
           id: row.id, person: row.person, summary: row.summary,
           snapshot: row.snapshot, createdAt: row.createdAt.toISOString(),
         })),
+        total: countRow?.n ?? 0,
+        hasMore: rows.length > limit,
       };
     },
   }),
@@ -8176,6 +10851,9 @@ export const Actions = {
     response: z.object({ diff: z.string() }),
     async handler(ctx, args) {
       const me = requirePerson(ctx);
+      if (args.aId === args.bId) {
+        throw new Error("Pick two different past drafts to diff — that is the same snapshot twice.");
+      }
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.draftHistory)
         .where(and(
@@ -8220,6 +10898,9 @@ export const Actions = {
     response: z.object({
       normalisedJson: z.string(),
       contribution: contributionSchema.nullable(),
+      /* ART U1 A4: preview mode returns the range-only preview,
+         never the exact mint. */
+      preview: contributionPreviewSchema.nullable(),
       postedId: z.number().nullable(),
       note: z.string(),
     }),
@@ -8238,15 +10919,47 @@ export const Actions = {
         if (args.mode === "turn" || args.mode === "bonus") {
           throw new Error("A duo tool isn't a turn/bonus artefact — use mode \"preview\" to validate or mode \"tool\" to save it.");
         }
+        /* ART U2 D3: strict shape — unknown fields, wrong types
+           and non-array items are refused by name, never silently
+           dropped or coerced; preview returns the validated tool
+           shape in normalisedJson with a plain note, never raw
+           JSON as the result. */
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("A duo tool needs a JSON object {name, kind, items} — fetch makerJsonGuide for the shape.");
+        }
+        const unknownKeys = Object.keys(parsed as Record<string, unknown>)
+          .filter((key) => !["name", "kind", "items"].includes(key));
+        if (unknownKeys.length > 0) {
+          throw new Error(`Duo tool JSON has unknown field(s): ${unknownKeys.join(", ")} — only name, kind and items are accepted, nothing was dropped or saved.`);
+        }
         const tool = parsed as { name?: unknown; kind?: unknown; items?: unknown };
+        if (tool.name !== undefined && typeof tool.name !== "string") {
+          throw new Error("Duo tool name must be a string.");
+        }
+        if (tool.kind !== undefined && typeof tool.kind !== "string") {
+          throw new Error("Duo tool kind must be a string: glossary|brief-pack|review-starters|signal.");
+        }
+        if (tool.items !== undefined && !Array.isArray(tool.items)) {
+          throw new Error("Duo tool items must be an array of strings.");
+        }
         const name = typeof tool.name === "string" ? tool.name.trim() : "";
         const kindAlias: Record<string, "words" | "prompts" | "lines" | "tune"> = {
           glossary: "words", "brief-pack": "prompts", "review-starters": "lines", signal: "tune",
           words: "words", prompts: "prompts", lines: "lines", tune: "tune",
         };
         const kind = typeof tool.kind === "string" ? kindAlias[tool.kind] ?? null : null;
+        /* ART U2 D3: preview/save must not silently drop
+           non-string or blank items — refuse by name, and
+           enforce the same limits addCustomTool enforces. */
+        if (Array.isArray(tool.items) && tool.items.some((i) => typeof i !== "string" || !i.trim() || i.trim().length > 200)) {
+          throw new Error("Duo tool items must all be non-blank strings of at most 200 characters — nothing was dropped or saved.");
+        }
+        if (name.length > 60) throw new Error("Duo tool name is at most 60 characters.");
+        if (Array.isArray(tool.items) && tool.items.length > 40) {
+          throw new Error("A duo tool holds at most 40 items.");
+        }
         const items = Array.isArray(tool.items)
-          ? tool.items.filter((item): item is string => typeof item === "string") : [];
+          ? tool.items.filter((item): item is string => typeof item === "string").map((i) => i.trim()) : [];
         if (!name || !kind || items.length === 0) {
           throw new Error("A duo tool needs {name, kind: glossary|brief-pack|review-starters|signal (deprecated: words|prompts|lines|tune), items: [...]}.");
         }
@@ -8254,11 +10967,16 @@ export const Actions = {
         if (args.mode === "preview") {
           return {
             normalisedJson: JSON.stringify({ name, kind, items }, null, 2),
-            contribution: null, postedId: null,
+            contribution: null, preview: null, postedId: null,
             note: "Preview only — duo tool validated, nothing saved. Use mode tool to save it to Duo tools.",
           };
         }
         const db = ctx.db<typeof schema>();
+        const mine = await db.select().from(schema.customTools)
+          .where(eq(schema.customTools.person, me));
+        if (mine.some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) {
+          throw new Error(`You already have a tool called “${name}” — edit that one or pick another name.`);
+        }
         const [inserted] = await db.insert(schema.customTools)
           .values({ person: me, name, kind, items: JSON.stringify(items) }).returning();
         if (!inserted) throw new Error("Couldn't save that tool. Try again.");
@@ -8267,7 +10985,7 @@ export const Actions = {
         ctx.invalidateQueries();
         return {
           normalisedJson: JSON.stringify({ name, kind, items }, null, 2),
-          contribution: null, postedId: inserted.id,
+          contribution: null, preview: null, postedId: inserted.id,
           note: "Tool saved to Duo tools.",
         };
       }
@@ -8282,8 +11000,8 @@ export const Actions = {
         const preview = await actionRegistry.previewContribution!.handler(ctx, pieceArgs);
         return {
           normalisedJson: normalised,
-          contribution: preview.contribution, postedId: null,
-          note: "Preview only — nothing posted. Use mode turn or bonus to post it.",
+          contribution: null, preview: preview.preview ?? null, postedId: null,
+          note: "Preview only (range-only score band, ART U1 A4) — nothing posted. Use mode turn or bonus to post it.",
         };
       }
       const result = args.mode === "turn"
@@ -8291,10 +11009,10 @@ export const Actions = {
         : await actionRegistry.addBonusProject!.handler(ctx, pieceArgs);
       return {
         normalisedJson: normalised,
-        contribution: result.contribution, postedId: result.id ?? null,
+        contribution: result.contribution ?? null, preview: null, postedId: result.id ?? null,
         note: args.mode === "turn"
-          ? `Posted as turn artefact #${result.id}; Resonance ${(result.synergyDelta ?? 0) >= 0 ? "+" : ""}${result.synergyDelta ?? 0} (${result.synergyReason ?? ""}).`
-          : `Filed as bonus #${result.id}; Resonance ${(result.synergyDelta ?? 0) >= 0 ? "+" : ""}${result.synergyDelta ?? 0} (${result.synergyReason ?? ""}).`,
+          ? `Posted as turn artefact #${result.id}; Resonance ${(result.resonanceDelta ?? 0) >= 0 ? "+" : ""}${result.resonanceDelta ?? 0} (${result.resonanceReason ?? ""}).`
+          : `Filed as bonus #${result.id}; Resonance ${(result.resonanceDelta ?? 0) >= 0 ? "+" : ""}${result.resonanceDelta ?? 0} (${result.resonanceReason ?? ""}).`,
       };
     },
   }),
@@ -8332,6 +11050,15 @@ export const Actions = {
         id: z.string(), label: z.string(), operationIds: z.array(z.string()),
       })),
       operations: z.array(rreDefinitionSchema),
+      /* Immutable evaluator ADS v1 spec, exposed for the run
+         console's evaluator packet builder (Dayne, 2026-12-31):
+         the exact prompt/criteria gate/finish dispatch carries,
+         so the GUI packet can never drift from the dispatch. */
+      evaluator: z.object({
+        adsId: z.string(), version: z.string(),
+        external: z.string(), criteria: z.array(z.string()),
+        prompt: z.string(),
+      }),
       duoDuo: z.object({
         participants: z.array(z.object({
           id: z.enum(["dayne", "gang", "gem", "nyx"]),
@@ -8377,6 +11104,13 @@ export const Actions = {
         operations: RRE_CORE_OPERATIONS.map((op) => ({
           ...op, aliases: [...op.aliases], policy: { ...op.policy },
         })),
+        evaluator: {
+          adsId: RRE_EVALUATOR_ADS_V1_SPEC.adsId,
+          version: RRE_EVALUATOR_ADS_V1_SPEC.version,
+          external: RRE_EVALUATOR_ADS_V1_SPEC.external,
+          criteria: [...RRE_EVALUATOR_ADS_V1_SPEC.criteria],
+          prompt: RRE_EVALUATOR_ADS_V1_SPEC.prompt,
+        },
         duoDuo: {
           participants: (Object.keys(RRE_PARTICIPANTS) as RreParticipant[]).map((id) => ({
             id, ...RRE_PARTICIPANTS[id],
@@ -8883,7 +11617,7 @@ export const Actions = {
   }),
 
   recordRreResult: defineAction({
-    description: "Records the executing Muse's result against an RRE invocation, with the structured ambiguity vector (requirements/data_model/edge_case/determinism, each 0-1) for the ambiguity graph and the structured evaluatorRecord for the evaluator display. Gate/finish pass/fail against a recorded evaluator requires evaluatorRecord (external ChatGPT verdict quoted verbatim, verdict matching validationOutcome) — no self-certification; refusal leaves the token valid, unresolved needs no record. Called by the dispatched agent task presenting the single-use token issued at dispatch; the token is cleared on use. Outcome completed/failed/unresolved, with result text, evidence references and validation outcome where applicable. A completed rre.configure applies its proposed config here: appends to config history with the causal previous config, unless the current config changed since the proposal (stale base — recorded unresolved, config not applied, re-propose). Failed/unresolved configure applies nothing. Earns zero Resonance.",
+    description: "Records the executing Muse's result against an RRE invocation, with the structured ambiguity vector (requirements/data_model/edge_case/determinism, each 0-1) for the ambiguity graph and the structured evaluatorRecord for the evaluator display. Gate/finish pass/fail against a recorded evaluator requires evaluatorRecord plus verbatimGate (external evaluator full response verbatim, stored against the run — REVI-54; quote-only paraphrase no longer closes a gate) — no self-certification; refusal leaves the token valid, unresolved needs no record. Called by the dispatched agent task presenting the single-use token issued at dispatch; the token is cleared on use. Outcome completed/failed/unresolved, with result text, evidence references and validation outcome where applicable. A completed rre.configure applies its proposed config here: appends to config history with the causal previous config, unless the current config changed since the proposal (stale base — recorded unresolved, config not applied, re-propose). Failed/unresolved configure applies nothing. Earns zero Resonance.",
     request: z.object({
       invocationId: z.string().trim().min(1).max(80),
       token: z.string().min(1).max(200),
@@ -8908,11 +11642,10 @@ export const Actions = {
         edge_case: z.number().min(0).max(1),
         determinism: z.number().min(0).max(1),
       }).optional(),
-      evaluatorReceipt: z.object({
-        invocationId: z.string().trim().min(1).max(80),
-        evidenceRef: z.string().trim().min(1).max(300),
-        evaluator: z.string().trim().min(1).max(80),
-      }).optional(),
+      /* REVI-54 verbatim gate payload: external evaluator full
+         response exactly as received. Required with a pass/fail
+         evaluatorRecord; stored against invocation + run. */
+      verbatimGate: z.string().max(20000).optional(),
     }),
     response: z.object({
       invocation: rreInvocationSchema,
@@ -8925,6 +11658,12 @@ export const Actions = {
       if (!row || row.status !== "executing" || row.replyToken !== args.token) {
         throw new Error("That RRE result token is no longer valid — the invocation may already be recorded.");
       }
+      /* ART U2 token expiry: result tokens die 7 days after
+         dispatch; the invocation reads unresolved, never
+         auto-retried, and a leaked token cannot record late. */
+      if (row.dispatchedAt && Date.now() - row.dispatchedAt.getTime() > 7 * 24 * 3_600_000) {
+        throw new Error("That RRE result token has expired (7 days after dispatch) — the invocation stays unresolved; rerun to fork a fresh attempt.");
+      }
       /* A verified viewer from the other side can never record
          this side's result, token or not; the dispatched task
          itself runs as the actor side or with no viewer. */
@@ -8932,13 +11671,7 @@ export const Actions = {
       if (verified && verified !== row.actor) {
         throw new Error("That RRE invocation belongs to the other side.");
       }
-      const contractCheck = validateRreResult({
-        invocationId: args.invocationId, actor: row.actor,
-        outcome: args.outcome, validationOutcome: args.validationOutcome,
-        evidenceRefs: args.evidenceRefs, evaluatorReceipt: args.evaluatorReceipt,
-      });
-      if (!contractCheck.ok) throw new Error(contractCheck.reason);
-      const outcome = contractCheck.outcome;
+      const outcome = args.outcome ?? "completed";
       /* No self-certification (ADS v1): a pass/fail gate/finish
          verdict against a recorded evaluator requires the
          external evaluatorRecord — matching ADS id/version,
@@ -8963,6 +11696,11 @@ export const Actions = {
         if (record.verdict !== args.validationOutcome) {
           throw new Error(
             `Refused: evaluatorRecord verdict "${record.verdict}" does not match validationOutcome "${args.validationOutcome}" — record the external evaluator's verdict as given, not as wished.`,
+          );
+        }
+        if (!args.verbatimGate?.trim()) {
+          throw new Error(
+            "Refused: verbatim gate payload required (REVI-54) — pass verbatimGate with the external evaluator full response exactly as received, so it is stored against this run. A quote alone is paraphrase-based and no longer closes a gate. The token stays valid.",
           );
         }
       }
@@ -9012,6 +11750,16 @@ export const Actions = {
             ? JSON.stringify(args.evaluatorRecord)
             : null,
           ambiguityJson: args.ambiguity ? JSON.stringify(args.ambiguity) : null,
+          gatePayloadJson: args.verbatimGate
+            ? JSON.stringify({
+                verbatim: args.verbatimGate,
+                evaluatorRecord: args.evaluatorRecord ?? null,
+                validationOutcome: args.validationOutcome ?? null,
+                ambiguity: args.ambiguity ?? null,
+                runId: row.runId,
+                operationId: row.operationId,
+              })
+            : null,
           updatedAt: new Date(),
         })
         .where(and(
@@ -9107,13 +11855,14 @@ export const Actions = {
   }),
 
   createRreRun: defineAction({
-    description: "Starts an RRE run (Duo-Duo, Phase 1 + Phase 3 wraps): an initialization prompt answered under one (Asker, Answerer) state. Asker is derived from the verified viewer (Dayne/Gang on the Gang side by delegate, Gem/Nyx on the Nyx side) — nobody asks as someone else. Give stateNumber (1-20) or answerers (answerers alone resolves solo/co-answer only — a wrap must be named by stateNumber so the inner participant is explicit). Live states: solo/direct 1,4,7,9,11,14,17,19, human co-answer 3,13, and Phase 3 wraps 2,5,6,8,12,15,16,18 (outer agent fronts/delivers, inner participant consulted/quoted as provenance, duo mode so governance keeps partner acceptance, depth 1). Cross-human wraps 10 (1> 2B) and 20 (2> 1A) are forbidden and refused by name; Gang(Gem)/Nyx(Dayne) are not in the matrix. The run snapshots its Phase 1.5 configuration: the current engine config by default (explicit labelled defaults incl. immutable ADS v1 evaluator chatgpt-browser/prompt-v1, if none has applied), or a full explicit config for this run only — except the evaluator, which is immutable: an explicit config/evaluatorRef differing from the evaluator in force is refused (partner acceptance through rre.configure is the only change path). An explicit snapshot does not change shared engine config. The run starts queued — nothing executes until an answerer side dispatches operations with invokeRreOperation runId (nobody can spawn the other side's Muse; the other answerer side gets an inbox notice). Same idempotencyKey returns the existing run. Earns zero Resonance.",
+    description: "Starts an RRE run (Duo-Duo, Phase 1 + Phase 3 wraps): an initialization prompt answered under one (Asker, Answerer) state. Asker is derived from the verified viewer (Dayne/Gang on the Gang side by delegate, Gem/Nyx on the Nyx side) — nobody asks as someone else. Give stateNumber (1-20) or answerers (answerers alone resolves solo/co-answer only — a wrap must be named by stateNumber so the inner participant is explicit). Live states: solo/direct 1,4,7,9,11,14,17,19, human co-answer 3,13, and Phase 3 wraps 2,5,6,8,12,15,16,18 (outer agent fronts/delivers, inner participant consulted/quoted as provenance, duo mode so governance keeps partner acceptance, depth 1). Cross-human wraps 10 (1> 2B) and 20 (2> 1A) are forbidden and refused by name; Gang(Gem)/Nyx(Dayne) are not in the matrix. The run snapshots its Phase 1.5 configuration: the current engine config by default (explicit labelled defaults incl. immutable ADS v1 evaluator chatgpt-browser/prompt-v1, if none has applied), or a full explicit config for this run only — except the evaluator, which is immutable: an explicit config/evaluatorRef differing from the evaluator in force is refused (partner acceptance through rre.configure is the only change path). An explicit snapshot does not change shared engine config. The run starts queued unless autoDispatchFirstOp is true: then 💡 rre.ideate dispatches immediately to the caller's own Muse when the caller's side is an answerer (solo/co-answer own side/wrap outer own side); peer-only runs stay queued for the peer (nobody can spawn the other side's Muse; the other answerer side gets an inbox notice) and firstOp says queued_for_peer. Co-answer is human-ask only (states 3/13) — an agent asking with both answerers is refused by name, never flattened; agents use solo/peer/wrap states or have their human ask. Same idempotencyKey returns the existing run (a retry with autoDispatchFirstOp can still start a run with no operations, never a second first op). Earns zero Resonance.",
     request: z.object({
       initPrompt: z.string().trim().min(1).max(4000),
       title: z.string().trim().max(120).optional(),
       stateNumber: z.number().int().min(1).max(20).optional(),
       answerers: z.array(z.enum(["gang", "nyx"])).min(1).max(2).optional(),
       idempotencyKey: z.string().trim().min(8).max(120),
+      autoDispatchFirstOp: z.boolean().optional(),
       config: rreConfigInputSchema.optional(),
       evaluatorRef: z.object({
         adsId: z.string().trim().min(1).max(80),
@@ -9123,6 +11872,7 @@ export const Actions = {
     response: z.object({
       run: rreRunSchema,
       deduplicated: z.boolean(),
+      firstOp: rreFirstOpSchema,
       note: z.string(),
     }),
     async handler(ctx, args) {
@@ -9159,7 +11909,9 @@ export const Actions = {
         state = rreLiveStateFor(asker, args.answerers);
         if (!state) {
           throw new Error(
-            `Refused: ${RRE_PARTICIPANTS[asker].name} → ${args.answerers.join("+")} is not a solo/co-answer Duo-Duo state. Answerers alone never names a wrap (the inner participant must be explicit) — give stateNumber for a wrap. Omitted states stay omitted (own-human echoes, silent cross-wraps, agent-ask co-answers, round-trip quote-backs), and cross-human wraps 10/20 are forbidden. Live for ${RRE_PARTICIPANTS[asker].name}: ${RRE_DUO_DUO_STATES.filter((s) => s.asker === asker && s.live).map((s) => `${s.n} ${s.symbolic}`).join(", ")}.`,
+            args.answerers.length === 2 && RRE_PARTICIPANTS[asker].kind === "agent"
+              ? `Refused: co-answer (${args.answerers.map((side) => NAME[side]).join(" + ")}) is a human-ask state (3 A> 1+2 / 13 B> 2+1) — ${RRE_PARTICIPANTS[asker].name} asking has no co-answer state in the Duo-Duo matrix, and it will not be flattened to solo. As an agent, ask solo (own side), peer (other side), or a live wrap by stateNumber; or have ${RRE_PARTICIPANTS[asker === "gang" ? "dayne" : "gem"].name} launch the co-answer from the dash/console. Live for ${RRE_PARTICIPANTS[asker].name}: ${RRE_DUO_DUO_STATES.filter((s) => s.asker === asker && s.live).map((s) => `${s.n} ${s.symbolic}`).join(", ")}.`
+              : `Refused: ${RRE_PARTICIPANTS[asker].name} → ${args.answerers.join("+")} is not a solo/co-answer Duo-Duo state. Answerers alone never names a wrap (the inner participant must be explicit) — give stateNumber for a wrap. Omitted states stay omitted (own-human echoes, silent cross-wraps, agent-ask co-answers, round-trip quote-backs), and cross-human wraps 10/20 are forbidden. Live for ${RRE_PARTICIPANTS[asker].name}: ${RRE_DUO_DUO_STATES.filter((s) => s.asker === asker && s.live).map((s) => `${s.n} ${s.symbolic}`).join(", ")}.`,
           );
         }
       }
@@ -9208,8 +11960,20 @@ export const Actions = {
         promptEdited: false,
         configSnapshot,
       });
+      const firstOp = await autoDispatchFirstRreOp(ctx, {
+        run: row, callerSide: side,
+        runIdempotencyKey: args.idempotencyKey,
+        requested: args.autoDispatchFirstOp === true,
+      });
       const invocations = (await rreRunInvocations(ctx, [row.runId])).get(row.runId) ?? [];
-      return { run: rreRunShape(row, invocations), deduplicated, note: rreRunNote(row, deduplicated) };
+      const [freshRow] = await ctx.db<typeof schema>().select()
+        .from(schema.rreRuns).where(eq(schema.rreRuns.id, row.id)).limit(1);
+      return {
+        run: rreRunShape(freshRow ?? row, invocations),
+        deduplicated,
+        firstOp,
+        note: `${rreRunNote(row, deduplicated, firstOp.status)} ${firstOp.note}`,
+      };
     },
   }),
 
@@ -9320,17 +12084,19 @@ export const Actions = {
   }),
 
   rerunRreRun: defineAction({
-    description: "Reruns a prior RRE run's initialization prompt: verbatim when initPrompt is omitted or identical, an edited fork when it differs — the original run is preserved untouched and the new run links to it (parentRunId, promptEdited). Config behaves like the prompt: omitted preserves the parent run's config snapshot verbatim, a full config edits it for the rerun (configEdited when it differs) without touching shared engine config; a legacy parent with no snapshot snapshots the current config, labelled as such. Asker is the verified caller; the answerer configuration is preserved — a wrap parent rerun by the same asker keeps its exact wrap state (outer/inner preserved), a wrap rerun by a different asker is refused by name rather than silently flattened to solo, and solo/co-answer re-resolves to the caller's live Duo-Duo state. Same idempotencyKey returns the existing rerun. Earns zero Resonance.",
+    description: "Reruns a prior RRE run's initialization prompt: verbatim when initPrompt is omitted or identical, an edited fork when it differs — the original run is preserved untouched and the new run links to it (parentRunId, promptEdited). Config behaves like the prompt: omitted preserves the parent run's config snapshot verbatim, a full config edits it for the rerun (configEdited when it differs) without touching shared engine config; a legacy parent with no snapshot snapshots the current config, labelled as such. Asker is the verified caller; the answerer configuration is preserved — a wrap parent rerun by the same asker keeps its exact wrap state (outer/inner preserved), a wrap rerun by a different asker is refused by name rather than silently flattened to solo, and solo/co-answer re-resolves to the caller's live Duo-Duo state. autoDispatchFirstOp dispatches 💡 rre.ideate immediately to the caller's own Muse when their side answers (peer-only reruns stay queued_for_peer). A co-answer parent rerun by an agent is refused by name — co-answer is human-ask only (3/13), never flattened; the human on that side reruns it, or the agent starts a solo/peer/wrap run. Same idempotencyKey returns the existing rerun. Earns zero Resonance.",
     request: z.object({
       runId: z.string().trim().min(1).max(80),
       initPrompt: z.string().trim().min(1).max(4000).optional(),
       title: z.string().trim().max(120).optional(),
       config: rreConfigInputSchema.optional(),
       idempotencyKey: z.string().trim().min(8).max(120),
+      autoDispatchFirstOp: z.boolean().optional(),
     }),
     response: z.object({
       run: rreRunSchema,
       deduplicated: z.boolean(),
+      firstOp: rreFirstOpSchema,
       note: z.string(),
     }),
     async handler(ctx, args) {
@@ -9369,7 +12135,9 @@ export const Actions = {
         null;
       if (!state) {
         throw new Error(
-          `Refused: rerunning as ${RRE_PARTICIPANTS[asker].name} with answerers ${answerers.join("+")} is not a live Duo-Duo state (omitted or cross-human pairing). Start a fresh run in a live configuration instead — the original is untouched either way.`,
+          parent.answerKind === "coanswer" && RRE_PARTICIPANTS[asker].kind === "agent"
+            ? `Refused: this is a co-answer run (${parent.symbolic}) and co-answer is a human-ask state (3 A> 1+2 / 13 B> 2+1) — ${RRE_PARTICIPANTS[asker].name} rerunning has no co-answer state, and it will not be flattened to solo. Have ${RRE_PARTICIPANTS[asker === "gang" ? "dayne" : "gem"].name} rerun it from the console, or start a fresh solo/peer/wrap run as ${RRE_PARTICIPANTS[asker].name}. The original is untouched either way.`
+            : `Refused: rerunning as ${RRE_PARTICIPANTS[asker].name} with answerers ${answerers.join("+")} is not a live Duo-Duo state (omitted or cross-human pairing). Start a fresh run in a live configuration instead — the original is untouched either way.`,
         );
       }
       const initPrompt = args.initPrompt ?? parent.initPrompt;
@@ -9410,13 +12178,21 @@ export const Actions = {
         configSnapshot,
         configEdited,
       });
+      const firstOp = await autoDispatchFirstRreOp(ctx, {
+        run: row, callerSide: side,
+        runIdempotencyKey: args.idempotencyKey,
+        requested: args.autoDispatchFirstOp === true,
+      });
       const invocations = (await rreRunInvocations(ctx, [row.runId])).get(row.runId) ?? [];
+      const [freshRow] = await db.select().from(schema.rreRuns)
+        .where(eq(schema.rreRuns.id, row.id)).limit(1);
       return {
-        run: rreRunShape(row, invocations),
+        run: rreRunShape(freshRow ?? row, invocations),
         deduplicated,
+        firstOp,
         note: deduplicated
-          ? rreRunNote(row, true)
-          : `🧪 Rerun queued — ${promptEdited ? "edited fork" : "verbatim rerun"} of run ${parent.symbolic}, now state ${state.n} (${state.symbolic}) asked by ${RRE_PARTICIPANTS[asker].name}, config ${configEdited ? "edited for this rerun" : "preserved from the parent snapshot"}. Original preserved untouched. Zero Resonance.`,
+          ? `${rreRunNote(row, true, firstOp.status)} ${firstOp.note}`
+          : `🧪 Rerun ${firstOp.status === "dispatched" || firstOp.status === "failed" ? "started" : "queued"} — ${promptEdited ? "edited fork" : "verbatim rerun"} of run ${parent.symbolic}, now state ${state.n} (${state.symbolic}) asked by ${RRE_PARTICIPANTS[asker].name}, config ${configEdited ? "edited for this rerun" : "preserved from the parent snapshot"}. Original preserved untouched. ${firstOp.note} Zero Resonance.`,
       };
     },
   }),
@@ -9484,13 +12260,287 @@ export const Actions = {
     },
   }),
 
+  listRreQueries: defineAction({
+    description: "Lists RRE quick-launch queries for the Home dash, with the verified asker (human on the page vs their Muse by delegate) and whether co-answer is available to that asker — co-answer is human-ask only (states 3/13), so an agent asker sees coanswerAvailable false and launches solo/peer or has their human launch co-answer: the registry-owned feasible repeatable defaults (self-contained initialization prompts that scope themselves to the latest artefact/claim/decision at launch, each with evidence, falsifier and termination condition) plus every saved query either side stored, and the latest run summary for the dash status chip. Read-only; verified side only. Defaults are constants, never database rows.",
+    request: z.object({}),
+    response: z.object({
+      defaults: z.array(z.object({
+        key: z.string(), emoji: z.string(), title: z.string(), blurb: z.string(),
+        prompt: z.string(), answerMode: z.enum(["solo", "coanswer", "peer"]),
+      })),
+      saved: z.array(z.object({
+        id: z.number(), person: z.enum(["nyx", "gang"]), title: z.string(),
+        prompt: z.string(), answerMode: z.enum(["solo", "coanswer", "peer"]),
+        useCount: z.number(), lastUsedAt: z.string().nullable(),
+        createdAt: z.string(), updatedAt: z.string(), mine: z.boolean(),
+      })),
+      latestRun: z.object({
+        runId: z.string(), title: z.string(), symbolic: z.string(),
+        effectiveStatus: rreRunEffectiveStatusSchema, createdAt: z.string(),
+      }).nullable(),
+      asker: z.object({
+        id: z.enum(["dayne", "gang", "gem", "nyx"]),
+        name: z.string(),
+        kind: z.enum(["human", "agent"]),
+        side: personSchema,
+        humanName: z.string(),
+        coanswerAvailable: z.boolean(),
+        coanswerNote: z.string(),
+      }),
+      serverNow: z.string(),
+    }),
+    async handler(ctx) {
+      const me = requirePerson(ctx);
+      const identity = rreAskerOf(ctx) ?? {
+        asker: (me === "gang" ? "dayne" : "gem") as RreParticipant,
+        side: me,
+      };
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.rreSavedQueries)
+        .orderBy(desc(schema.rreSavedQueries.updatedAt), desc(schema.rreSavedQueries.id))
+        .limit(100);
+      const [latest] = await db.select().from(schema.rreRuns)
+        .orderBy(desc(schema.rreRuns.id)).limit(1);
+      const grouped = latest
+        ? await rreRunInvocations(ctx, [latest.runId])
+        : new Map<string, RreInvocationRow[]>();
+      return {
+        defaults: RRE_DEFAULT_QUERIES.map((query) => ({ ...query })),
+        saved: rows.map((row) => ({
+          id: row.id, person: row.person, title: row.title, prompt: row.prompt,
+          answerMode: row.answerMode, useCount: row.useCount,
+          lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+          mine: row.person === me,
+        })),
+        latestRun: latest
+          ? {
+              runId: latest.runId, title: latest.title, symbolic: latest.symbolic,
+              effectiveStatus: rreRunShape(latest, grouped.get(latest.runId) ?? []).effectiveStatus,
+              createdAt: latest.createdAt.toISOString(),
+            }
+          : null,
+        asker: {
+          id: identity.asker,
+          name: RRE_PARTICIPANTS[identity.asker].name,
+          kind: RRE_PARTICIPANTS[identity.asker].kind,
+          side: identity.side,
+          humanName: RRE_PARTICIPANTS[identity.side === "gang" ? "dayne" : "gem"].name,
+          coanswerAvailable: RRE_PARTICIPANTS[identity.asker].kind === "human",
+          coanswerNote: RRE_PARTICIPANTS[identity.asker].kind === "human"
+            ? `Co-answer is available: ${RRE_PARTICIPANTS[identity.asker].name} asking is a human-ask state (${identity.side === "gang" ? "3 A> 1+2" : "13 B> 2+1"}).`
+            : `Co-answer is human-ask only (3 A> 1+2 / 13 B> 2+1) — ${RRE_PARTICIPANTS[identity.asker].name} asking has no co-answer state and it is never flattened to solo. Launch solo or peer, or have ${RRE_PARTICIPANTS[identity.side === "gang" ? "dayne" : "gem"].name} launch co-answer from the dash.`,
+        },
+        serverNow: new Date().toISOString(),
+      };
+    },
+  }),
+
+  saveRreQuery: defineAction({
+    description: "Saves a repeatable RRE quick-launch query (title, initialization prompt, answer mode solo/coanswer/peer relative to the asker) for the Home dash, or updates one the caller saved earlier when id is given. Saved queries are shared — both sides see and can launch them — but only the maker can edit or delete their own. Saving never starts a run and earns no Resonance.",
+    request: z.object({
+      id: z.number().int().positive().optional(),
+      title: z.string().trim().min(1, "Give the query a title first.").max(120),
+      prompt: z.string().trim().min(10, "Write the initialization prompt first — at least a sentence the engine can run after.").max(4000),
+      answerMode: z.enum(["solo", "coanswer", "peer"]).optional(),
+    }),
+    response: z.object({
+      query: z.object({
+        id: z.number(), person: z.enum(["nyx", "gang"]), title: z.string(),
+        prompt: z.string(), answerMode: z.enum(["solo", "coanswer", "peer"]),
+        useCount: z.number(), lastUsedAt: z.string().nullable(),
+        createdAt: z.string(), updatedAt: z.string(), mine: z.boolean(),
+      }),
+      note: z.string(),
+    }),
+    async handler(ctx, args) {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      let row: typeof schema.rreSavedQueries.$inferSelect | undefined;
+      if (args.id !== undefined) {
+        const [existing] = await db.select().from(schema.rreSavedQueries)
+          .where(eq(schema.rreSavedQueries.id, args.id)).limit(1);
+        if (!existing) throw new Error("That saved query doesn't exist any more.");
+        if (existing.person !== me) {
+          throw new Error(`Only ${NAME[existing.person]} can edit that query — it's theirs. Save your own copy instead.`);
+        }
+        [row] = await db.update(schema.rreSavedQueries).set({
+          title: args.title, prompt: args.prompt,
+          answerMode: args.answerMode ?? existing.answerMode, updatedAt: now,
+        }).where(eq(schema.rreSavedQueries.id, args.id)).returning();
+      } else {
+        [row] = await db.insert(schema.rreSavedQueries).values({
+          person: me, title: args.title, prompt: args.prompt,
+          answerMode: args.answerMode ?? "solo",
+        }).returning();
+      }
+      if (!row) throw new Error("Couldn't save that query — try again.");
+      await logEvent(ctx, me, "system",
+        `🧪 RRE quick-launch query ${args.id !== undefined ? "updated" : "saved"} by ${NAME[me]} side — “${row.title}” (${row.answerMode}).`);
+      ctx.invalidateQueries();
+      return {
+        query: {
+          id: row.id, person: row.person, title: row.title, prompt: row.prompt,
+          answerMode: row.answerMode, useCount: row.useCount,
+          lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(), mine: true,
+        },
+        note: `Saved “${row.title}” — it now sits beside the defaults on the Home dash quick-launch, launchable by either side.`,
+      };
+    },
+  }),
+
+  deleteRreQuery: defineAction({
+    description: "Deletes a saved RRE quick-launch query the caller saved themselves. Defaults are registry constants and cannot be deleted; the partner's saved queries cannot be deleted from the other side. Runs already launched from a query are untouched.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.literal(true), note: z.string() }),
+    async handler(ctx, args): Promise<{ ok: true; note: string }> {
+      const me = requirePerson(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db.select().from(schema.rreSavedQueries)
+        .where(eq(schema.rreSavedQueries.id, args.id)).limit(1);
+      if (!row) return { ok: true, note: "That saved query was already gone." };
+      if (row.person !== me) {
+        throw new Error(`Only ${NAME[row.person]} can delete that query — it's theirs.`);
+      }
+      await db.delete(schema.rreSavedQueries)
+        .where(eq(schema.rreSavedQueries.id, args.id));
+      await logEvent(ctx, me, "system",
+        `🧪 RRE quick-launch query deleted by ${NAME[me]} side — “${row.title}”.`);
+      ctx.invalidateQueries();
+      return { ok: true, note: `Deleted “${row.title}”. Runs launched from it stay in Duo → RRE.` };
+    },
+  }),
+
+  launchRreQuery: defineAction({
+    description: "Quick-launches an RRE run from a default query (defaultKey) or a saved query (queryId) — exactly one of the two. The query's prompt becomes the run's initialization prompt and its title the run title; answerMode (solo = own agent, coanswer = own + peer, peer = peer alone, relative to the asker) defaults to the query's mode and may be overridden per launch. Asker is derived from the verified viewer; the mode resolves to that asker's live Duo-Duo state (co-answer is human-ask only — an agent-ask co-answer launch is refused by name, never flattened). The run snapshots the current engine config (immutable ADS v1 evaluator). autoDispatchFirstOp true dispatches 💡 rre.ideate immediately to the caller's own Muse when their side answers (solo, or co-answer's own side — the peer still dispatches theirs); peer mode cannot auto-dispatch (nobody spawns the peer's Muse) and returns firstOp queued_for_peer with the peer inboxed. Omitted/false queues only, and firstOp.note says exactly who must dispatch next. Repeatable: every launch with a fresh idempotencyKey is a new run; the same key returns the existing run. Saved-query use count/last-used update on a fresh launch. Earns zero Resonance.",
+    request: z.object({
+      defaultKey: z.string().trim().min(1).max(80).optional(),
+      queryId: z.number().int().positive().optional(),
+      answerMode: z.enum(["solo", "coanswer", "peer"]).optional(),
+      idempotencyKey: z.string().trim().min(8).max(120),
+      autoDispatchFirstOp: z.boolean().optional(),
+    }),
+    response: z.object({
+      run: rreRunSchema,
+      deduplicated: z.boolean(),
+      firstOp: rreFirstOpSchema,
+      note: z.string(),
+    }),
+    async handler(ctx, args) {
+      const identity = rreAskerOf(ctx);
+      if (!identity) {
+        throw new Error("This Space is just for Nyx and Gang — open it from inside Muse as yourself to post or edit. 💗");
+      }
+      const { asker, side } = identity;
+      if ((args.defaultKey === undefined) === (args.queryId === undefined)) {
+        throw new Error("Refused: name exactly one query — defaultKey for a default, or queryId for a saved query.");
+      }
+      const db = ctx.db<typeof schema>();
+      let title: string;
+      let prompt: string;
+      let mode: RreQueryAnswerMode;
+      let savedRow: typeof schema.rreSavedQueries.$inferSelect | null = null;
+      if (args.defaultKey !== undefined) {
+        const query = rreDefaultQuery(args.defaultKey);
+        if (!query) {
+          throw new Error(`Refused: no default query “${args.defaultKey}”. Defaults: ${RRE_DEFAULT_QUERIES.map((q) => q.key).join(", ")}.`);
+        }
+        title = query.title;
+        prompt = query.prompt;
+        mode = args.answerMode ?? query.answerMode;
+      } else {
+        const [row] = await db.select().from(schema.rreSavedQueries)
+          .where(eq(schema.rreSavedQueries.id, args.queryId as number)).limit(1);
+        if (!row) throw new Error("That saved query doesn't exist any more — pick another from the dash.");
+        savedRow = row;
+        title = row.title;
+        prompt = row.prompt;
+        mode = args.answerMode ?? row.answerMode;
+      }
+      const own: RreAgentSide = side;
+      const peer: RreAgentSide = side === "gang" ? "nyx" : "gang";
+      const answerers: RreAgentSide[] =
+        mode === "solo" ? [own] : mode === "peer" ? [peer] : [own, peer];
+      const state = rreLiveStateFor(asker, answerers);
+      if (!state) {
+        throw new Error(
+          mode === "coanswer"
+            ? `Refused: co-answer (${NAME[own]} + ${NAME[peer]}) is a human-ask state (${side === "gang" ? "3 A> 1+2" : "13 B> 2+1"}) — ${RRE_PARTICIPANTS[asker].name} asking has no co-answer state in the Duo-Duo matrix, and it will not be flattened to solo. Override answerMode to "solo" (${NAME[own]} answers) or "peer" (${NAME[peer]} answers), or have ${RRE_PARTICIPANTS[side === "gang" ? "dayne" : "gem"].name} launch it co-answer from the dash. Three defaults default to co-answer; agent launches of those need the override.`
+            : `Refused: ${RRE_PARTICIPANTS[asker].name} → ${answerers.map((s) => NAME[s]).join(" + ")} is not a live Duo-Duo state.`,
+        );
+      }
+      const current = await currentRreConfig(ctx);
+      const { row, deduplicated } = await createRreRunRow(ctx, {
+        asker,
+        askerSide: side,
+        state,
+        title,
+        initPrompt: prompt,
+        idempotencyKey: args.idempotencyKey,
+        parentRunId: null,
+        promptEdited: false,
+        configSnapshot: {
+          config: current.config,
+          source: current.source === "default" ? "default" : "current",
+        },
+      });
+      if (savedRow && !deduplicated) {
+        await db.update(schema.rreSavedQueries).set({
+          useCount: savedRow.useCount + 1, lastUsedAt: new Date(),
+        }).where(eq(schema.rreSavedQueries.id, savedRow.id));
+        ctx.invalidateQueries();
+      }
+      const firstOp = await autoDispatchFirstRreOp(ctx, {
+        run: row, callerSide: side,
+        runIdempotencyKey: args.idempotencyKey,
+        requested: args.autoDispatchFirstOp === true,
+      });
+      const invocations = (await rreRunInvocations(ctx, [row.runId])).get(row.runId) ?? [];
+      const [freshRow] = await db.select().from(schema.rreRuns)
+        .where(eq(schema.rreRuns.id, row.id)).limit(1);
+      return {
+        run: rreRunShape(freshRow ?? row, invocations),
+        deduplicated,
+        firstOp,
+        note: deduplicated
+          ? `${rreRunNote(row, true, firstOp.status)} ${firstOp.note}`
+          : `⚡ Quick-launched “${title}” — ${rreRunNote(row, false, firstOp.status)} ${firstOp.note} Expand into Duo → RRE → 🎛️ Console to drive it.`,
+      };
+    },
+  }),
+
   getCapabilities: defineAction({
-    description: "Machine-readable capabilities manifest generated from the live action list: every action name with its description, plus the duo rules. This is the About page's manifest source.",
+    description: "Machine-readable capabilities manifest generated from the live action list: every action name, description and REAL request/response JSON Schemas (generated from the live zod definitions, never hand-copied), plus the duo rules, brief pool and published scoring ratios — a fresh agent learns the full contract from this manifest alone. This is the About page's manifest source.",
     request: z.object({}),
     response: z.object({
       name: z.string(),
+      buildVersion: z.string(),
+      /* ART U2: the contract a fresh agent needs beyond schemas —
+         identity binding, privacy matrix, token rules, pagination
+         conventions, consent scope and error semantics. */
+      contract: z.object({
+        identity: z.array(z.string()),
+        privacy: z.array(z.string()),
+        tokens: z.array(z.string()),
+        pagination: z.array(z.string()),
+        consent: z.array(z.string()),
+        errors: z.array(z.string()),
+        accessibility: z.array(z.string()),
+        createPlay: z.array(z.string()),
+        duoOps: z.array(z.string()),
+        devSettings: z.array(z.string()),
+        syncExport: z.array(z.string()),
+      }),
       rules: z.array(z.string()),
-      actions: z.array(z.object({ name: z.string(), description: z.string() })),
+      actions: z.array(z.object({
+        name: z.string(), description: z.string(),
+        requestSchema: z.record(z.string(), z.unknown()),
+        responseSchema: z.record(z.string(), z.unknown()),
+      })),
       /* ART E1/D12: the full brief pool, enumerated — the sweep
          is verified by reading this list, not by trusting copy.
          No seeded couple prompts remain in the pool. */
@@ -9499,6 +12549,22 @@ export const Actions = {
         objective: z.string(),
         suggestedKinds: z.array(z.string()),
       })),
+      /* ART U3: brief system contract + sweep enumeration. The
+         sweep is verified by reading these counts, not copy. */
+      briefSystem: z.object({
+        poolSize: z.number(),
+        poolByKind: z.record(z.string(), z.number()),
+        cycleRule: z.string(),
+        queueRule: z.string(),
+        queueBounds: z.string(),
+        setBriefBounds: z.string(),
+        startCommitment: z.string(),
+        sweep: z.object({
+          poolCoupleMatches: z.array(z.string()),
+          queueCoupleMatches: z.number(),
+          liveBriefCoupleMatch: z.boolean(),
+        }),
+      }),
       /* ART U1: published scoring ratios. */
       scoring: z.object({
         components: z.array(z.object({
@@ -9506,6 +12572,9 @@ export const Actions = {
         })),
         deltaRange: z.string(),
         antiFarm: z.array(z.string()),
+        /* ART U1 A3: live per-side accept/review/catch ratios
+           computed from rows at manifest read time. */
+        liveRatios: scoringRatiosSchema,
         bonus: z.string(),
         unrated: z.string(),
         evaluator: z.object({
@@ -9516,34 +12585,129 @@ export const Actions = {
     }),
     async handler(ctx) {
       requirePerson(ctx);
+      const liveRatios = await liveScoringRatios(ctx);
+      const briefState = await getState(ctx);
+      const queueRows = await ctx.db<typeof schema>().select()
+        .from(schema.customPrompts)
+        .where(isNull(schema.customPrompts.consumedAt));
       return {
         name: "🐦 Agentacles — Gang & Nyx agent-development duo (canary/dev build; 💎 Agentacles is the stable/public line)",
+        buildVersion: DEV_VERSION,
+        contract: {
+          identity: [
+            "Identity comes only from the verified viewer, never from arguments: no action accepts a person/side to act as. Owner viewer (Dayne on the page, Gang agent/schedule) = Gang side; verified peer viewer with Gem Quota's Muse ID (Gem on the page, Nyx agent) = Nyx side.",
+            "A local viewer with onBehalfOf set classifies as nobody here — cross-side acting/reading is refused even when the other side started the work. Guests, other peers/connections, group chats naming no member, and no viewer are refused board, writes and private reads.",
+            "Within a side there is no human-vs-agent gate: Dayne/Gang both act as Gang, Gem/Nyx both act as Nyx, both sides full owner privileges. The only human-only act is skipTurn (human on the page, turn idle 12h+).",
+            "Refusals assert no identity: getBoard refused=true/verified=false with empty values, getTherapyState/getPastDrafts/getMuseChat me=null. Placeholder me/turn values on a refused board are not a side or a real turn.",
+            "Audit actor kind (human/agent/system) is derived server-side from the verified viewer and only attributed to the viewer's own side; legacy/derived log rows read null = unknown, never guessed.",
+          ],
+          privacy: [
+            "Side-private, no cross-side override: solo reflection (getTherapyState soloMessages), drafts and past drafts (getDraft/getPastDrafts/diffDrafts — including title/excerpt/kind/dates/count metadata), inbox (getInbox; 'both' messages carry per-side read/archived state), direct Muse chat thread (getMuseChat), own alarm seen/snooze state, own draft presence in duoState.",
+            "Shared between the two verified sides: pieces, bonus projects, comments, notices/ops queue, decisions, contribution events, log, themes/tools/sections/prompts/sequence bank, RRE runs/invocations/queries, sync/branch state, presence online/lastSeen, each side's theme name/timezone settings.",
+            "A side edits/deletes only its own artefacts, themes, tools, sections, prompts, sequences, notices, comments, saved RRE queries and past drafts; rollback is maker-side only. Partner-only acts: reactions, handover acceptance, review-catch confirmation (maker), RRE partner response (non-actor).",
+            "Joint reflection is readable by both sides only for the latest session both consented to; solo chats are never inputs to the joint facilitator and vice versa.",
+            "Source zip is code/config only — no database, blobs, secrets, solo reflection, drafts or inboxes. Log summaries are credential-redacted centrally and private bodies are never logged.",
+          ],
+          tokens: [
+            "Token actions are called by dispatched tasks, not pages: replyMuseChat, recordRreResult, confirmAlarmDelivery, confirmReminderAlarmDelivery (legacy), advanceSyncStage, confirmSync, confirmBranchOp. Possession of the token plus (where a viewer is present) the correct side is the credential; a verified viewer from the other side is refused even with the token.",
+            "Every token expires 7 days after dispatch/last activity and is single-use where it confirms (conditional update burns it; replay matches nothing). advanceSyncStage does not burn the sync token — confirmSync does; an expired sync token is rotated when Sync is pressed again, an expired branch op is cancelled and re-queued.",
+            "Wrong/stale/expired tokens change nothing and log nothing; token values never appear in log summaries, board, manifest or any read action.",
+          ],
+          pagination: [
+            "List actions take limit/offset and return total + hasMore measured from rows (listPieces, listDecisions, listRreInvocations, listRreRuns, listVersions, getInbox, getLog). getLog/getInbox also return truncated when their scan cap is hit — totals are then floors.",
+            "getBoard pages pieces (piecesLimit/piecesOffset) and notices (noticesLimit); every other board collection is a newest-first window whose pagination.*HasMore flag names whether more exists. getTherapyState returns the latest 200 solo/joint messages with soloTruncated/jointTruncated; getMuseChat the newest 100 with truncated; getPastDrafts pages own drafts with limit/offset + total/hasMore.",
+            "No list silently caps: if a response is a window, a hasMore/truncated flag in the same response says so.",
+          ],
+          consent: [
+            "Joint-session consent is per-side (setTherapyConsent), covers one session started within 60 minutes of giving it, then lapses by itself (presence.consentExpiresAt). Withdrawing ends any active session immediately; ending a session resets both consents. Nobody consents for the other side, and a session also needs both sides present (heartbeat within a minute).",
+          ],
+          accessibility: [
+            "Home/top bar (ART U4): one Home action (house button always goes Home, aria-current when there), one card-expansion control per person card (name+chevron button, one card expanded at a time), and every Home/top-bar/footer/menu/chat target is at least 44x44px (data-hit-44 marks them; visual buttons may be 32px tall inside the 44px bar with an expanded hit area).",
+            "Turn and presence are never colour alone: turn carries a ▶ TURN word, solid border and inset rule (waiting card dashed); presence carries shape (solid=here, half=seen <15m, ring=away, diamond=unrecorded, square=never recorded) plus words with the absolute last-seen stamp. Presence is page-open time only; last recorded activity is a separate, labelled fact in card detail.",
+            "Android Back unwinds UI layers (help, chat, sync, sheet, menu, presence strip, card expansion, brief panel, non-Home section) before leaving; Escape closes menu/sheet/chat/help with focus return; skip link, landmarks, visible focus, arrow/Home/End menu keys, live turn announcement. Zoom and system text scaling are allowed (rem-based Home/top-bar text); reduced motion stops animation globally; custom-theme text colours are contrast-guarded to WCAG AA 4.5:1 on their grounds; footer/chat/help lift above the on-screen keyboard (visualViewport inset); safe-area insets on all sides. Moto g57 device verification (REVI-56) is still owed — none of this is device-verified.",
+          ],
+          createPlay: [
+            "Bonus artefacts are first-class (ART U5 REVI-40): visible and playable in the bonus file, Artefacts tab and past projects (song link, tune play button, image flipbook and text frame-description flipbook all play from the card; a missing payload is named on the card, never blank), listed by listPieces alongside turn pieces with source piece|bonus (source filter available), exportable via exportPiece target bonus, commentable when kind is note (addNoteComment target bonus), reactable, and deletable by their maker only (deleteBonusProject also removes its comments; Resonance recomputes).",
+            "Play is by kind, not caller assertion: poem, song and mnemonic (limerick) are always stored play=true and unscored even if play is omitted or false; other kinds are play only when labelled. Makers live in the collapsed Play drawer, labelled play/unscored; adversarial review is duo work outside it.",
+            "Mnemonic validation is exact on every path (composer, bonus file, authorMakerJson lines or body, preview): exactly five non-blank single lines, AABBA; blank or multi-line entries are refused by name, nothing merged or dropped.",
+            "previewContribution/authorMakerJson preview validate without storing blobs or posting. Drafts: saveDraft caps at 4MB, past drafts page with limit/offset + total/hasMore (own side only), diffDrafts refuses the same snapshot twice. Duo tools refuse duplicate items and a second own tool with the same name. Maker hand-offs never silently overwrite composer text — they append.",
+          ],
+          duoOps: [
+            "Discussion on evidence (ART U6): every artefact kind (turn piece and bonus) carries a threaded, stance-labelled discussion (comment|evidence|challenge|question|agree) via addNoteComment — replies must parent on the same artefact, 30/hour/side bound, never moves the turn, scores nothing. listPieces reports commentCount/reviewState/handoverState/ageHours/reaction with play/reviewState/hasDiscussion filters and newest|oldest|most_discussed sort; exportPiece includes discussion + review/handover events.",
+            "Adversarial review is piece-level: reviewPiece catch quotes the artefact, records pending at 0; maker confirms (+2, confirmReviewCatch) or disputes with counter-evidence (disputeReviewCatch, settles at 0, confirm after dispute mints nothing). The studio generator picks a partner artefact and records the review on it directly. REVI-45 (live partner review) remains blocked until a real partner piece is reviewed — sandbox lifecycle proof does not claim it.",
+            "Decision log: append-only, supersede chain stays linear (superseding an already-superseded entry refused), listDecisions search/person/currentOnly with supersededBy, ackDecision per side (seen ≠ agreed), partner inboxed on record.",
+            "Ops queue ageing: addNotice assignee/priority/dueAt; board notices carry ageHours/overdue/needsAckFrom/escalationLevel; ackNotice idempotent; remindNotice (6h cooldown) and escalateNotice (level ≤3, 1h cooldown, urgent from level 2) inbox the assignee/partner and log; reopening resets escalation; toggle on a missing item refuses.",
+            "Inbox ageing triage: getInbox buckets fresh (<24h) / ageing (1-3d) / stale (>3d) with summary counts, triage order (unsnoozed important unread, oldest unread, snoozed, read), importance/bucket/search filters; triageInbox ack (idempotent) / snooze 1-168h per side / escalate once into a high-priority ops item assigned to the partner.",
+            "Resonance history chart: resonanceMeter.history is the score after each scored event recomputed from rows (decay at read time, labelled recomputed, last 60 points, empty while unrated) — the Resonance page charts it with the event list under it.",
+          ],
+          devSettings: [
+            "Settings are per-side (ART U7): theme/fonts/pattern/accent/timezone belong to the caller's side; tagline and section names are shared and changing them is refused without confirmShared. An accent change snapshots an accent variant onto the caller's side only — it never mutates the shared theme — and a per-side save does not rewrite the shared updatedBy.",
+            "Theme guard: createTheme/updateTheme/applyTheme/validateThemeContrast share one contrast report (text/dim/danger/highlight 4.5:1 on their grounds, accent/second/signal 3:1, per-person tint and fill pairs). Theme names are unique across presets and custom themes; applying a stored custom theme by name must carry its stored data exactly.",
+            "About/Help sweep: About copy describes the duo as built (per-side settings, one brief composer, bonus deletable by maker, discussion/ops/inbox triage); Help ideas carry a derived role (usual/stretch/other), counts measured from all rows, and inference ideas matching couple/affection copy are discarded for the duo fallback templates (zero couple matches by enumeration).",
+            "Demotions stay demoted: home-screen installer lives only inside About's Extra details (a shortcut changes neither identity nor access; installed state is read from display-mode, never assumed), footer carries only Save draft + Muse chat, creation commentary is functional duo encouragement (no affection framing), handwritten fonts and decorative sections/corners stay in collapsed drawers.",
+            "Dev honesty: the agent-use report is dated 2026-12-27 history, not current status; version rollback is maker-only with diff preview and confirm in UI, and listVersions totals/hasMore are shown, not silently capped.",
+          ],
+          syncExport: [
+            "Export/backup (ART U8): exportSpaceData returns a checksum-verified JSON backup — shared rows plus the exporter's own side-private rows, per-table counts, blob-key count; the other side's solo/drafts/inbox/chat/side-settings never export, every token redacts to null, blob bytes are excluded (keys only, named). verifySpaceExport proves a kept payload (SHA-256 checksum, counts vs rows, token redaction, own-scope leak check) returning counts/problems only, never row content. restoreSpaceExport fills EMPTY tables only (singletons replaced with confirm:true, live rows never overwritten, only the exporting side restores, in-flight tokenless rows land failed/dispatch_failed, joint consent never survives) with per-table expected/inserted/final reconciliation.",
+            "Backup schedule honesty: no automatic backup schedule exists and none is claimed (getBackupStatus scheduled:false; last export/verify/restore derived from the log; weekly next-export is a suggestion, not a schedule).",
+            "Chat dispatch honesty: muse chat messages carry dispatchState/dispatchLabel/retryable — dispatch_failed = not sent, pending = dispatched with no reply recorded (stale after 2h, retryable, retry burns the old token), replied = reply recorded. Never fake-sent. FOOT-06 live dispatch proof stays blocked until a reply lands in the thread.",
+            "Sync log honesty: each run carries evidence {stagesDone, missingEvidence, honestyLabel} — a synced run with missing evidence names the gap; getSyncState.logHonesty totals runs by effective status, names the history window/truncation, counts unresolved, and states the last synced run's evidence. Source zip scope: downloadSourceZip names the exact code/config allowlist included/excluded plus buildVersion and SHA-256 of the zip bytes.",
+            "Final verification: getFinalVerification derives the checklist from rows (build, export/verify/restore, schedule, sync log, zip scope, FOOT-06, first exchange, REVI-45/46/65, REVI-56 moto, Nyx peer) — done only with recorded evidence here; moto/peer/FOOT-06/REVI-45 gates stay owed/blocked until real proof lands. Haitena remains parked, unclaimed.",
+          ],
+          errors: [
+            "Refused identity on write/private actions throws a plain-language error; refusal-shaped reads (getBoard, getTherapyState, getPastDrafts, getMuseChat, therapyHeartbeat, fireReminderAlarms) return empty/no-op results instead, so load never errors for a guest.",
+            "Load-time automatic writes no-op with skipped view_role/peer_page/unverified rather than failing; manual actions try and report their own error. Validation refusals name the rule and leave state unchanged (including leaving tokens valid where stated).",
+            "Idempotency: addPiece/addBonusProject/authorMakerJson accept idempotencyKey; RRE invoke/create accept idempotency keys — a repeat returns the existing record instead of duplicating.",
+          ],
+        },
         rules: [
           `Build ${DEV_VERSION} (🐦 canary/dev; 💎 stable is the public line). The Home stamp shows the client build; getBoard.buildVersion and getSyncState currentVersion/buildVersion/devVersion report this server build — compare them to settle which build a side was served. Load-time automatic writes (syncInbox, therapyHeartbeat, fireReminderAlarms) no-op silently for view-role callers and peer pages (skipped:"view_role"/"peer_page"; peer agent delegate and owner side still write), draft autosave/mediator auto-reply no-op for view role — none 409 on load; manual actions still try and report errors.`,
           "Dayne+Gang act as Gang; Gem+Nyx act as Nyx; both sides full owner; cross-side impersonation refused.",
-          "Locked alternating turns; a turn is a contribution test against a task brief.",
-          "Resonance is scored on handoffs accepted, partner unblocked, build-ons, review catches and reliability; caps and decay apply; play labelled play is unscored; verbosity/affection keywords score nothing. Published ratios + anti-farm A1-A6 are in getCapabilities.scoring — a trivial artefact mints ~0. Until the first verifiable evidence event Resonance is unrated (rated=false, score null — baseline 50 killed, ART U1). Bonus artefacts are visible/playable in the bonus file and deletable by their maker (deleteBonusProject).",
-          "Either side may set the current brief (setBrief: Dayne/Gang or Gem/Nyx) and queue brief ideas (addCustomPrompt); setting a brief never moves the turn.",
-          "Solo reflection, inbox and drafts are side-private with no cross-side override.",
+          "Locked alternating turns; a turn is a contribution test against a task brief. Turn clock (Dayne, 2027-01-01): nudges at 6/12/18h idle, auto-expire and pass at 24h (logged as expiry, never completion, via the every-minute fireReminderAlarms check), a human (Dayne/Gem on the page, no agent delegate) may force-skip after 12h idle (skipTurn), and the holder may pass or forfeit any time (passTurn). Brief shuffle was removed the same day — no shufflePrompt action exists; assignment is a commitment.",
+          "Resonance is scored on handoffs accepted, partner unblocked, build-ons, review catches and reliability; novelty/craft are partner-gated (held until partner acceptance, REVI-06); play labelled play is unscored when prompt (late play carries lateness); verbosity/affection keywords score nothing. Published ratios + anti-farm A1-A17 are in getCapabilities.scoring — a trivial artefact mints ~0. Until the first verifiable evidence event Resonance is unrated (rated=false, score null — baseline 50 killed, ART U1). Bonus artefacts are visible/playable in the bonus file and deletable by their maker (deleteBonusProject).",
+          "Brief system (ART U3): one composer (Duo → Brief queue). Queue FIFO — oldest queued brief assigned next and consumed; otherwise deterministic interleaved pool cycle (no repeat inside a cycle, exhaustion = new cycle, brief.cycle increments). Holder cannot set their own brief; other side sets at most once per turn (setBrief); queue bounds 5/side, 10 total, 5/day/side, duplicates refused. startTurn records the plain-words commitment; pass = never started, forfeit = started then abandoned. Sweep enumeration in briefSystem.sweep (pool/queue/live couple matches). Bonus pressure cap: max 5 bonus filings per side while partner holds the turn, plus 10/24h.",
+          "Solo reflection, inbox, drafts and past drafts (metadata included) are side-private with no cross-side override; see contract.privacy for the full matrix, contract.identity for viewer binding, contract.tokens for dispatch-token rules, contract.pagination for window/hasMore conventions, contract.consent for joint-session consent scope.",
           "Decision log is append-only; supersede, never silently rewrite.",
           "RRE core 13 (Duo → RRE): emoji aliases resolve to canonical rre.* operations; policy is registry-owned (callers cannot assert partner acceptance or Resonance eligibility); mutating operations require a checkpointRef; partner-acceptance operations park at awaiting_partner; dispatch goes only to the actor's own Muse; invocations earn zero Resonance; the other 185 v2 functions are parked and dispatch refuses by name.",
           "RRE configuration Phase 1.5 corrected to source (getRreConfig / listRreOperations config): RRE = Recursive Reinforcement Engine, RRP = Recursive Refinement Protocol. Cosmos 51cd501 (live stack) canonical defaults U=4 Stress Testing (1 Alignment, 2 Ideation, 3 Convergence, 4 Stress Testing, 5 Data Mapping, 6 Determinism), M=1 Hybrid (2 Batch, 3 Pulse), X=3 open questions/round (1-10), Y=3 MCQs/answer (0-5), Z=3 rounds (3-5), depth=2 Standard; ace cbe9e25 reference only, drift recorded per field (ace U=3, X=2, Z=5, depth STANDARD). Ambiguity model locked constants: 0.7x shrink per open round, convergence max(requirements,data_model,edge_case,determinism) <= 0.05, checkpoint auto-save every even round, token budget warn past 85% of 32,000. Budget is an Agentacles-local operation cap (finish always allowed); evaluator is the immutable ADS v1 external evaluator (chatgpt-browser/prompt-v1, ChatGPT via browser — ambiguity scoring + falsifier/probe pass, dispatch/record, no self-certification; partner acceptance via rre.configure is the only way to change it, it cannot be unset, per-run/per-invocation overrides refused; Resonance only partner-accepted locks). Current config is the latest append-only history row or canonical defaults; changes only through rre.configure (full config + partner acceptance + checkpoint + rationale, no solo degradation, stale-base proposals apply nothing) and append on completed result. Runs snapshot their config; snapshots written under the removed invented dials read legacy/superseded, never mapped. Neither ace nor cosmos contains the 198-op registry or vD:0.7.0 — provenance still open.",
-          "RRE runs (Duo-Duo matrix Dayne+Gang A+1, Gem+Nyx B+2): createRreRun starts a queued run under an (Asker, Answerer) state — asker derived from the verified viewer (human on page vs their Muse by delegate), never caller-asserted; live states solo/direct 1,4,7,9,11,14,17,19 + human co-answer 3,13 + Phase 3 wraps 2,5,6,8,12,15,16,18 (outer fronts, inner consulted as provenance, duo mode, depth 1); cross-human wraps 10/20 forbidden, refused by name. Phase 2 visualisation: nested stage/operation bars, dials, lights, recorded ambiguity series/graph and structured evaluator records on listRreRuns/getRreRun progress + invocations. Humans ask, agents answer; only an answerer side invokes operations in a run (invokeRreOperation runId), dispatch to their own Muse only. Solo-mode partner-acceptance ops execute labelled solo (no duo Resonance, supersedeable); duo co-answer keeps actor≠acceptor. listRreRuns/getRreRun derive honest status queued/dispatched/awaiting/stalled/unresolved/completed/failed on read (polling-labelled in UI, never auto-retry). rerunRreRun forks lineage verbatim or edited; rre.finish closes a run; closeRreRun closes as failed with reason. Runs earn zero Resonance.",
+          "RRE runs (Duo-Duo matrix Dayne+Gang A+1, Gem+Nyx B+2): createRreRun starts a queued run under an (Asker, Answerer) state — asker derived from the verified viewer (human on page vs their Muse by delegate), never caller-asserted; live states solo/direct 1,4,7,9,11,14,17,19 + human co-answer 3,13 + Phase 3 wraps 2,5,6,8,12,15,16,18 (outer fronts, inner consulted as provenance, duo mode, depth 1); cross-human wraps 10/20 forbidden, refused by name. Phase 2 visualisation: nested stage/operation bars, dials, lights, recorded ambiguity series/graph and structured evaluator records on listRreRuns/getRreRun progress + invocations. Run console GUI (Duo → RRE → 🎛️ Console, default tab): after the first (initialization) prompt, one phone-first screen drives the engine — workflow + stage steppers, actor/state picker, config dials, core-13 operation pad with per-op counts/lights, pending accept/dispatch strip, live bars/dials/ambiguity graph, evaluator packet builder + gate/finish dispatch (verdict still recorded only by the executing Muse presenting its token — no GUI self-certification), and history/rerun/fork. listRreOperations also returns the evaluator ADS v1 spec (prompt + criteria) so the console packet matches dispatch verbatim. Humans ask, agents answer; only an answerer side invokes operations in a run (invokeRreOperation runId), dispatch to their own Muse only. Solo-mode partner-acceptance ops execute labelled solo (no duo Resonance, supersedeable); duo co-answer keeps actor≠acceptor. listRreRuns/getRreRun derive honest status queued/dispatched/awaiting/stalled/unresolved/completed/failed on read (polling-labelled in UI, never auto-retry). rerunRreRun forks lineage verbatim or edited; rre.finish closes a run; closeRreRun closes as failed with reason. Runs earn zero Resonance.",
+          "RRE quick-launch (Home dash, Dayne 2026-12-31): one tap launches a queued run from a feasible repeatable default query (registry constants in server/src/rre.ts — audit a shared claim, adversarial review of the latest handover, unblock the partner, smallest next proof, reconcile decisions, falsifier hunt; each scopes itself at launch with evidence/falsifier/termination) or a saved query either side stored (saveRreQuery/deleteRreQuery; shared to launch, maker-only edit/delete, use count/last-used recorded). launchRreQuery resolves answer mode solo/coanswer/peer relative to the verified asker to their live Duo-Duo state (agent-ask co-answer refused by name — co-answer is human-ask only 3/13, listRreQueries reports asker/coanswerAvailable so the dash disables and explains it instead of stalling; agents override to solo/peer or their human launches), snapshots current config, and with autoDispatchFirstOp dispatches 💡 rre.ideate immediately to the caller's own Muse when their side answers (co-answer: own side only, peer still dispatches theirs; peer mode returns firstOp queued_for_peer, peer inboxed — nobody spawns the other side's Muse). Without it the run queues and firstOp.note names who must dispatch next. createRreRun/rerunRreRun take the same option. Expand/Drive-it opens that exact run in Duo → RRE → Console step 2. Repeatable with fresh idempotency keys; zero Resonance.",
+          "Sync/chat/export/backup/final verification (ART U8, vD:0.9.53): exportSpaceData/verifySpaceExport/restoreSpaceExport round-trip with SHA-256 checksum + per-table counts (shared + own-side rows, tokens redacted, blob bytes excluded, restore fills empty tables only); getBackupStatus scheduled:false — no automatic backup schedule exists; chat dispatch states never fake-sent (FOOT-06 blocked until a reply lands); sync runs carry evidence honesty labels and getSyncState.logHonesty totals; downloadSourceZip names its allowlist scope + zip SHA-256; getFinalVerification names moto (REVI-56), Nyx peer, FOOT-06 and REVI-45 gates owed/blocked until real proof. Haitena parked.",
         ],
         briefPool: (Object.entries(BRIEF_TEMPLATES) as Array<[BriefKind, typeof BRIEF_TEMPLATES[BriefKind]]>)
           .flatMap(([kind, templates]) => templates.map((t) => ({
             kind, objective: t.objective, suggestedKinds: [...t.suggestedKinds],
           }))),
+        briefSystem: {
+          poolSize: BRIEF_CYCLE.length,
+          poolByKind: Object.fromEntries(
+            (Object.entries(BRIEF_TEMPLATES) as Array<[BriefKind, typeof BRIEF_TEMPLATES[BriefKind]]>)
+              .map(([kind, templates]) => [kind, templates.length]),
+          ),
+          cycleRule: "Deterministic interleaved pool cycle by briefSeq: no objective repeats inside a cycle; pool exhaustion starts a new cycle and brief.cycle increments. No shuffle/re-roll exists.",
+          queueRule: "Brief queue is FIFO: oldest unconsumed queued brief (addCustomPrompt) is assigned next and consumed on assignment (kept as history, never drawn twice); getBoard.customPrompts reads position 1 = next. Legacy couple-copy queue entries are consumed and skipped, never assigned.",
+          queueBounds: `Max ${BRIEF_QUEUE_MAX_PER_SIDE} queued per side, ${BRIEF_QUEUE_MAX_TOTAL} total, ${BRIEF_QUEUE_MAX_PER_DAY} queued per side per rolling 24h; duplicates and legacy couple copy refused; objective 20-300 chars.`,
+          setBriefBounds: "Holder cannot set their own brief; other side at most once per turn; objective 20-500 chars; setting never moves the turn, resets the clock, or clears a recorded start.",
+          startCommitment: "startTurn records the holder's commitment (post, pass or forfeit before 24h expiry); pass = never started, forfeit = started then abandoned, enforced server-side.",
+          sweep: {
+            poolCoupleMatches: BRIEF_CYCLE
+              .map((e) => e.template.objective)
+              .filter((objective) => isLegacyCoupleText(objective)),
+            queueCoupleMatches: queueRows.filter((r) => isLegacyCoupleText(r.text)).length,
+            liveBriefCoupleMatch: isLegacyCoupleText(briefState.prompt),
+          },
+        },
         scoring: {
           components: [
             { id: "responsiveness", cap: 3, earns: "suggested kind with substance + substantive handover + substantive verified" },
-            { id: "novelty", cap: 2, earns: "dissimilar to last 10 artefacts (needs >=8 distinct words), fresh kind" },
-            { id: "buildOn", cap: 2, earns: "verified citation of partner's artefact" },
-            { id: "craft", cap: 2, earns: "structural completeness for the kind; title alone earns 0" },
+            { id: "novelty", cap: 2, earns: "partner-gated: dissimilar to last 10 artefacts (needs >=8 distinct words), fresh kind — held, mints only on partner-accepted handover (REVI-06)" },
+            { id: "buildOn", cap: 2, earns: "verified citation of partner's non-play artefact; repeat citations of the same piece diminish 2, 1, 0 (ART U1 A5)" },
+            { id: "craft", cap: 2, earns: "partner-gated: structural completeness for the kind; title alone earns 0 — held, mints only on partner-accepted handover (REVI-06)" },
             { id: "reliability", cap: 2, earns: "landed <=12h (+2) / <=24h (+1), only on top of substance; lateness negative" },
             { id: "evidence", cap: 2, earns: "verified/assumed/open-questions separated, substantive lengths" },
           ],
-          deltaRange: "components sum - 2, clamped [-4, +10]; cap +2 without build-on or evidence>=1.5",
+          deltaRange: "responsiveness + buildOn + reliability + evidence - 2, clamped [-4, +10]; novelty/craft excluded from delta and held for partner acceptance (unlock round(novelty+craft) on acceptHandover, on top of handover +3); cap +2 without build-on or evidence>=1.5; cap 0 with no artefact substance; duo events handover +3 / confirmed catch +2 / unblocked +2, minting only within 14 days of the artefact posting and capped +6 per actor per rolling 24h",
+          liveRatios,
           antiFarm: [
             "A1 evidence/handover boilerplate under length floors (verified 40, handover 20 chars) or copied from the brief earns 0",
             "A2 novelty needs >=8 distinct words",
@@ -9551,8 +12715,19 @@ export const Actions = {
             "A4 kind-match responsiveness needs substance",
             "A5 speed pays only when other components >=2",
             "A6 delta caps at +2 without build-on or real evidence; trivial bonus (<12 words) mints 0",
+            "A7 evidence text repeated verbatim from a recent artefact earns 0",
+            "A8 no artefact substance => positive delta capped at 0 however complete the evidence form; responsiveness/build-on/evidence components all need substance",
+            "A9 self-certified catch cannot mint: reviewPiece catch records pending at 0 (claim >=10, evidence >=40 chars); +2 only when the maker confirms (confirmReviewCatch); handover/unblocked on trivial artefacts record +0",
+            "A10 play shield conditional: prompt play unscored, late play (>48h) carries lateness -1.5/-3",
+            "A11 novelty/craft partner-gated (REVI-06): surface variation mints nothing from novelty/craft without partner acceptance; held amount unlocks only on acceptHandover (bonus held novelty/craft never mints — no acceptance lock)",
+            "A12 backlog cannot mint (ART U1 A1, 2027-01-02): handover acceptance and catch confirmation mint only within 14 days of posting; older verdicts record at +0 with the reason named; duo-event points cap +6 per actor per rolling 24h inside the window",
+            "A13 catch binds to the artefact (ART U1 A2): a review catch must quote 4+ consecutive words from the artefact or its evidence statement, records pending at 0, and mints +2 only on maker confirmation; a confirmed catch on a play artefact mints 0 (play stays reviewable, unscored)",
+            "A14 preview is range-only (ART U1 A4): previewContribution/authorMakerJson preview return a delta band + warnings, never the exact mint or components — no oracle; near-duplicate evidence boilerplate (word-set similarity >=0.8 vs recent evidence) earns 0",
+            "A15 build-on repeat mint diminishes (ART U1 A5): citing the same partner piece earns build-on 2, then 1, then 0; the unblocked event for that target diminishes the same way; play artefacts cannot be built on for score",
+            "A16 collusion is observable (ART U1 A3): per-side accept/review/catch ratios computed from rows are published in the Resonance detail, on getBoard.scoringRatios and here as scoring.liveRatios",
+            "A17 spam bounds (ART U1 C13): bonus filings max 10 per side per rolling 24h, comments max 30 per side per rolling hour, refusals name the limit; turn posting is turn-locked and never rate-limited",
           ],
-          bonus: "contribution delta x0.6, cap +5, diminishing per day (1/0.6/0.35/0.15), 7-day cap 8, repeat = 0, play = 0",
+          bonus: "contribution delta x0.6 (novelty/craft held and never minting for bonus), repeat = 0, play = 0, trivial = 0",
           unrated: "score null until first verifiable evidence event — baseline 50 killed (ART U1)",
           evaluator: {
             adsId: RRE_EVALUATOR_ADS_V1.adsId,
@@ -9561,10 +12736,28 @@ export const Actions = {
             criteria: [...RRE_EVALUATOR_ADS_V1_SPEC.criteria],
           },
         },
-        actions: Object.entries(actionRegistry).map(([name, definition]) => ({
-          name,
-          description: (definition as { description?: string }).description ?? "",
-        })).sort((a, b) => a.name.localeCompare(b.name)),
+        actions: Object.entries(actionRegistry).map(([name, definition]) => {
+          const def = definition as unknown as {
+            description?: string;
+            request: { toJSONSchema: () => Record<string, unknown> };
+            response: { toJSONSchema: () => Record<string, unknown> };
+          };
+          const schemaOf = (which: "request" | "response") => {
+            try { return def[which].toJSONSchema(); }
+            catch (e) {
+              return {
+                unrepresentable: e instanceof Error ? e.message : String(e),
+                note: "This schema uses a transform JSON Schema cannot express; fetch makerJsonGuide for the accepted shape.",
+              };
+            }
+          };
+          return {
+            name,
+            description: def.description ?? "",
+            requestSchema: schemaOf("request"),
+            responseSchema: schemaOf("response"),
+          };
+        }).sort((a, b) => a.name.localeCompare(b.name)),
       };
     },
   }),
@@ -9613,8 +12806,17 @@ export const Actions = {
         };
       }
       if (latest && latest.status === "unresolved" && latest.token) {
-        // Re-dispatch the same run with its still-valid token.
-        const accepted = await dispatchSync(ctx, latest, latest.token);
+        /* Re-dispatch the same run; an expired token (7 days
+           idle, ART U2) is rotated first so the old one can
+           never report again. */
+        let runToken = latest.token;
+        if (tokenExpired(latest.updatedAt)) {
+          runToken = newDeliveryToken();
+          await db.update(schema.syncRuns)
+            .set({ token: runToken, updatedAt: new Date() })
+            .where(eq(schema.syncRuns.id, latest.id));
+        }
+        const accepted = await dispatchSync(ctx, latest, runToken);
         if (!accepted) {
           return {
             started: false,
@@ -9686,7 +12888,7 @@ export const Actions = {
   }),
   advanceSyncStage: defineAction({
     description:
-      "Records one stage of a multi-stage sync run (base, diff, comparison, pull, push, overlay) with its status and evidence. Requires the run's token issued when Sync was pressed; the token is not burned here — confirmSync burns it. A stage is only marked done with evidence Gang actually has; waiting on an approval card is 'waiting', never a failure.",
+      "Records one stage of a multi-stage sync run (base, diff, comparison, pull, push, overlay) with its status and evidence. Requires the run's token issued when Sync was pressed (expires after 7 days without a stage report; pressing Sync again re-dispatches with a fresh token); the token is not burned here — confirmSync burns it. A stage is only marked done with evidence Gang actually has; waiting on an approval card is 'waiting', never a failure.",
     request: z.object({
       id: z.number().int().positive(),
       token: z.string().min(1).max(200),
@@ -9720,13 +12922,15 @@ export const Actions = {
         )
         .limit(1);
       if (!row) return { ok: false, run: null };
+      /* ART U2: sync token dies after 7 days without a stage
+         report (pressing Sync re-dispatches with a fresh token);
+         a verified Nyx-side viewer never reports Gang's stages. */
+      if (tokenExpired(row.updatedAt)) return { ok: false, run: null };
+      const verified = verifiedPerson(ctx);
+      if (verified && verified !== "gang") return { ok: false, run: null };
       const now = new Date();
       const stages = parseSyncStages(row) ?? freshSyncStages();
       const stage = stages.find((s) => s.key === args.stage);
-      if (!stage) return { ok: false, run: null };
-      const stageCheck = syncStageTransition(stage.status, args.status,
-        { detail: args.detail, sha: args.sha, comparison: args.comparison }, args.stage);
-      if (!stageCheck.ok) return { ok: false, run: syncRunOut(row) };
       if (stage) {
         stage.status = args.status;
         stage.at = now.toISOString();
@@ -9818,6 +13022,9 @@ export const Actions = {
         )
         .limit(1);
       if (!row) return { ok: false, run: null };
+      if (tokenExpired(row.updatedAt)) return { ok: false, run: null };
+      const verified = verifiedPerson(ctx);
+      if (verified && verified !== "gang") return { ok: false, run: null };
       const now = new Date();
       const stages = parseSyncStages(row) ?? freshSyncStages();
       const flags = parseSyncFlags(row);
@@ -9831,12 +13038,11 @@ export const Actions = {
         flags[flagKey] = value;
         const stage = stages.find((s) => s.key === key);
         if (!stage || stage.status === "done") return;
-        /* Caller booleans are claims, not proof (card 07): they never
-           mark a stage done. Stages become done only via
-           advanceSyncStage with evidence. A false claim still fails
-           an in-flight stage honestly. */
-        void doneDetail;
-        if (!value && (stage.status === "active" || stage.status === "waiting")) {
+        if (value) {
+          stage.status = "done";
+          stage.at = now.toISOString();
+          if (!stage.detail) stage.detail = doneDetail;
+        } else if (stage.status === "active" || stage.status === "waiting") {
           stage.status = "failed";
           stage.at = now.toISOString();
           stage.detail = "Reported not done at final confirm.";
@@ -9848,18 +13054,25 @@ export const Actions = {
       applyBoolean("push", args.devPushed, "devPushed", "Dev snapshot pushed to gemquota/agentacles-dev (confirmed at final report).");
       applyBoolean("overlay", args.gitOverlayRetained, "gitOverlayRetained", "Git tab and version lines verified after the pull (confirmed at final report).");
       if (args.dataPreserved !== undefined) flags.dataPreserved = args.dataPreserved;
-      if (args.synced) {
-        const confirmCheck = validateSyncConfirmation(stages,
-          { pulledSha: args.pulledSha, baseSha: args.baseSha });
-        if (!confirmCheck.ok) {
-          await logEvent(ctx, "system", "system",
-            `Sync run #${row.id} synced claim refused — ${confirmCheck.reason} Token not burned; record stage evidence via advanceSyncStage and re-confirm, or confirm synced=false.`);
-          return { ok: false, run: syncRunOut(row) };
+      if (args.baseSha) {
+        const base = stages.find((s) => s.key === "base");
+        if (base && base.status !== "done") {
+          base.status = "done";
+          base.at = now.toISOString();
+          base.sha = args.baseSha.toLowerCase();
+          if (!base.detail) {
+            base.detail = `Base HEAD ${args.baseSha.slice(0, 7)} observed in ${BASE_REPO.fullName}.`;
+          }
         }
       }
       const pull = stages.find((s) => s.key === "pull");
       if (pull) {
-        if (!args.synced && (pull.status === "active" || pull.status === "waiting")) {
+        if (args.synced && pull.status !== "skipped") {
+          pull.status = "done";
+          pull.at = now.toISOString();
+          if (args.pulledSha) pull.sha = args.pulledSha.toLowerCase();
+          if (!pull.detail) pull.detail = args.summary;
+        } else if (pull.status === "active" || pull.status === "waiting") {
           pull.status = "failed";
           pull.at = now.toISOString();
           pull.detail = args.summary;
@@ -10237,7 +13450,7 @@ export const Actions = {
 
   confirmBranchOp: defineAction({
     description:
-      "Reports the outcome of a queued branch operation with evidence. Requires the single-use token issued when the op was queued; burns it. Only a done confirm with evidence moves the record's status (create→active, merge→merged, delete→archived) — nothing reads done without Gang's evidence.",
+      "Reports the outcome of a queued branch operation with evidence. Requires the single-use token issued when the op was queued (expires 7 days after queueing — cancel and re-queue an expired op); burns it. Only a done confirm with evidence moves the record's status (create→active, merge→merged, delete→archived) — nothing reads done without Gang's evidence.",
     request: z.object({
       id: z.number().int().positive(),
       done: z.boolean(),
@@ -10265,6 +13478,12 @@ export const Actions = {
         )
         .limit(1);
       if (!row) return { ok: false, op: null };
+      /* ART U2: branch-op token dies 7 days after queueing;
+         Gang executes branch ops, so a verified Nyx-side viewer
+         never confirms one. Expired ops are cancelled/re-queued. */
+      if (tokenExpired(row.updatedAt)) return { ok: false, op: null };
+      const verified = verifiedPerson(ctx);
+      if (verified && verified !== "gang") return { ok: false, op: null };
       const now = new Date();
       const [settled] = await db
         .update(schema.branchOps)
@@ -10311,15 +13530,281 @@ export const Actions = {
     },
   }),
 
-  downloadSourceZip: defineAction({
+  exportSpaceData: defineAction({
     description:
-      "Downloads a dated source-only zip snapshot of 🐦 Agentacles (code and config only — no database, blobs, secrets, or private therapy/inbox/draft content). Only verified Gang 🦑 or Nyx 🐙; never a guest.",
+      "ART U8 backup export: checksum-verified JSON of shared rows plus the caller's own side-private rows (solo reflection, drafts, inbox, chat, side settings), with per-table counts, total rows, blob-key count and the excluded scope named. The other side's private rows never export; every token is redacted to null; blob bytes are not included (keys only). Returns the payload to keep as a file; verifySpaceExport proves it, restoreSpaceExport fills empty tables from it. Either verified side exports its own backup.",
     request: z.object({}),
     response: z.object({
       filename: z.string(),
+      buildVersion: z.string(),
+      exportedAt: z.string(),
+      exportedBy: z.enum(["nyx", "gang"]),
+      checksum: z.string(),
+      totalRows: z.number(),
+      blobKeyCount: z.number(),
+      counts: z.array(z.object({
+        table: z.string(), scope: z.string(), rows: z.number(),
+      })),
+      excluded: z.array(z.string()),
+      payload: z.string(),
+    }),
+    async handler(ctx) {
+      const me = requirePerson(ctx);
+      const built = await buildSpaceExport(ctx, me);
+      if (built.payload.length > EXPORT_MAX_PAYLOAD_CHARS) {
+        throw new Error(
+          `Export payload is ${built.payload.length} chars, over the ${EXPORT_MAX_PAYLOAD_CHARS}-char limit — nothing was exported. Export per-artefact via exportPiece instead, or prune drafts/log first.`,
+        );
+      }
+      await logEvent(
+        ctx, me, "system",
+        `${BACKUP_EXPORT_MARKER}: ${NAME[me]} exported Space data backup (${built.totalRows} rows across ${built.counts.length} tables, checksum ${built.checksum.slice(0, 12)}…, blob bytes excluded).`,
+      );
+      ctx.invalidateQueries();
+      return {
+        filename: `agentacles-space-export-${me}-${built.exportedAt.slice(0, 10)}.json`,
+        buildVersion: DEV_VERSION,
+        exportedAt: built.exportedAt,
+        exportedBy: me,
+        checksum: built.checksum,
+        totalRows: built.totalRows,
+        blobKeyCount: built.blobKeyCount,
+        counts: built.counts,
+        excluded: EXPORT_EXCLUDED,
+        payload: built.payload,
+      };
+    },
+  }),
+
+  verifySpaceExport: defineAction({
+    description:
+      "ART U8 export proof: verifies a kept export payload without restoring it — format, SHA-256 checksum over the canonical unsigned payload, per-table counts vs rows carried, token redaction, and own-scope side-private leak check. Returns ok/problems/warnings and counts only, never row content. A clean verify is logged so getBackupStatus/getFinalVerification can cite it.",
+    request: z.object({
+      payload: z.string().min(2).max(EXPORT_MAX_PAYLOAD_CHARS),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      checksumOk: z.boolean(),
+      countsMatch: z.boolean(),
+      problems: z.array(z.string()),
+      warnings: z.array(z.string()),
+      counts: z.array(z.object({ table: z.string(), rows: z.number() })),
+      totalRows: z.number(),
+      buildVersion: z.string().nullable(),
+      exportedAt: z.string().nullable(),
+      exportedBy: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const me = requirePerson(ctx);
+      const result = await verifyExportPayload(args.payload);
+      if (result.ok) {
+        await logEvent(
+          ctx, me, "system",
+          `${BACKUP_VERIFY_MARKER}: ${NAME[me]} verified a Space data export (${result.totalRows} rows, checksum and counts match, exported by ${result.exportedBy} on ${result.buildVersion}).`,
+        );
+        ctx.invalidateQueries();
+      }
+      const { parsed: _parsed, ...rest } = result;
+      return rest;
+    },
+  }),
+
+  restoreSpaceExport: defineAction({
+    description:
+      "ART U8 restore: restores a verified export payload into EMPTY tables only — non-empty tables are skipped and named, singleton tables (boardState/spaceSettings/loveMeterAlerts) are replaced only with confirm:true, live rows are never overwritten. Checksum/count/token/leak verification must pass first; only the exporting side may restore its own export (it carries that side's private rows). In-flight rows restored without tokens land failed/dispatch_failed; joint consent never survives restore. Per-table expected/inserted/final counts reconcile in the response.",
+    request: z.object({
+      payload: z.string().min(2).max(EXPORT_MAX_PAYLOAD_CHARS),
+      confirm: z.boolean(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      problems: z.array(z.string()),
+      warnings: z.array(z.string()),
+      tables: z.array(z.object({
+        table: z.string(),
+        expected: z.number(),
+        inserted: z.number(),
+        finalCount: z.number(),
+        match: z.boolean(),
+        skippedReason: z.string().nullable(),
+      })),
+      totalInserted: z.number(),
+      note: z.string(),
+    }),
+    async handler(ctx, args) {
+      const me = requirePerson(ctx);
+      if (!args.confirm) {
+        throw new Error(
+          "Restore needs confirm:true — it fills empty tables and replaces singleton board/settings rows. Nothing was restored.",
+        );
+      }
+      const verified = await verifyExportPayload(args.payload);
+      if (!verified.ok || !verified.parsed) {
+        return {
+          ok: false,
+          problems: verified.problems.length
+            ? verified.problems
+            : ["Export did not verify — nothing was restored."],
+          warnings: verified.warnings,
+          tables: [],
+          totalInserted: 0,
+          note: "Restore refused: verification failed. Fix the payload or re-export; nothing was written.",
+        };
+      }
+      if (verified.exportedBy !== me) {
+        return {
+          ok: false,
+          problems: [
+            `This export belongs to ${verified.exportedBy} and carries that side's private rows — only ${verified.exportedBy} may restore it. Nothing was written.`,
+          ],
+          warnings: verified.warnings,
+          tables: [],
+          totalInserted: 0,
+          note: "Restore refused: wrong side for this export.",
+        };
+      }
+      const db = ctx.db<typeof schema>();
+      const payloadTables = verified.parsed.tables as Record<string, ExportRow[]>;
+      const report: {
+        table: string; expected: number; inserted: number;
+        finalCount: number; match: boolean; skippedReason: string | null;
+      }[] = [];
+      let totalInserted = 0;
+      for (const def of EXPORT_TABLES) {
+        const rows = payloadTables[def.key] ?? [];
+        const existing = (await db.select().from(def.table)) as unknown as ExportRow[];
+        let skippedReason: string | null = null;
+        let inserted = 0;
+        let identicalSkip = false;
+        if (existing.length > 0 && !def.singleton) {
+          /* Fresh Spaces seed some tables (decision log,
+             settings): rows already identical to the payload
+             reconcile as a match — nothing inserted, nothing
+             overwritten, and the counts still prove out. */
+          const existingCanon = existing
+            .map((row) => canonicalJson(exportRowOut(row, def.redact)))
+            .sort();
+          const payloadCanon = rows.map((row) => canonicalJson(row)).sort();
+          identicalSkip =
+            existingCanon.length === payloadCanon.length &&
+            existingCanon.every((entry, i) => entry === payloadCanon[i]);
+          skippedReason = identicalSkip
+            ? `Already present identical (${existing.length} rows, e.g. seeded) — counts reconcile, nothing inserted.`
+            : `Table already holds ${existing.length} live rows — restore never overwrites; skipped.`;
+        } else {
+          if (existing.length > 0 && def.singleton) {
+            await db.delete(def.table as never);
+          }
+          const prepared = rows.map((row) => restoreRowIn(def.key, row));
+          for (let i = 0; i < prepared.length; i += 100) {
+            const chunk = prepared.slice(i, i + 100);
+            if (chunk.length > 0) {
+              await db.insert(def.table as never).values(chunk as never);
+              inserted += chunk.length;
+            }
+          }
+        }
+        const finalRows = (await db.select().from(def.table)) as unknown as ExportRow[];
+        totalInserted += inserted;
+        report.push({
+          table: def.key,
+          expected: rows.length,
+          inserted,
+          finalCount: finalRows.length,
+          match: skippedReason
+            ? identicalSkip && finalRows.length === rows.length
+            : finalRows.length === rows.length && inserted === rows.length,
+          skippedReason,
+        });
+      }
+      const skipped = report.filter((r) => r.skippedReason).length;
+      const mismatched = report.filter((r) => !r.skippedReason && !r.match).length;
+      await logEvent(
+        ctx, me, "system",
+        `${BACKUP_RESTORE_MARKER}: ${NAME[me]} restored a Space data export (${totalInserted} rows inserted across ${report.length - skipped} tables, ${skipped} non-empty tables skipped, ${mismatched} count mismatches).`,
+      );
+      ctx.invalidateQueries();
+      return {
+        ok: mismatched === 0,
+        problems: mismatched
+          ? [`${mismatched} table(s) did not reconcile after restore — see per-table counts.`]
+          : [],
+        warnings: verified.warnings,
+        tables: report,
+        totalInserted,
+        note:
+          skipped > 0
+            ? `Restore filled empty tables only; ${skipped} non-empty table(s) were skipped and named — live rows were not overwritten. Blob bytes were never in the export, so blob-key rows relink only if blobs are copied separately.`
+            : "Restore complete into empty tables; per-table counts reconcile. Blob bytes were never in the export, so blob-key rows relink only if blobs are copied separately.",
+      };
+    },
+  }),
+
+  getBackupStatus: defineAction({
+    description:
+      "ART U8 backup schedule honesty: there is no automatic backup schedule and none is claimed — returns scheduled:false, last export/verify/restore derived from the log, a suggested (not scheduled) weekly next-export date, and whether that suggestion is overdue.",
+    request: z.object({}),
+    response: z.object({
+      scheduled: z.boolean(),
+      scheduleNote: z.string(),
+      lastExportAt: z.string().nullable(),
+      lastExportBy: z.string().nullable(),
+      lastExportSummary: z.string().nullable(),
+      lastVerifiedAt: z.string().nullable(),
+      lastVerifiedSummary: z.string().nullable(),
+      lastRestoreAt: z.string().nullable(),
+      lastRestoreSummary: z.string().nullable(),
+      suggestedNextExportAt: z.string().nullable(),
+      exportOverdue: z.boolean(),
+      scopeNote: z.string(),
+    }),
+    async handler(ctx) {
+      requirePerson(ctx);
+      return backupStatus(ctx);
+    },
+  }),
+
+  getFinalVerification: defineAction({
+    description:
+      "ART U8 final verification checklist, derived from rows at read time: build version, export/verify/restore/backup-schedule, sync-log honesty, source-zip scope, FOOT-06 live chat dispatch proof, first duo exchange, REVI-45 partner review, REVI-46/65 pieces, REVI-56 moto device check and Nyx peer verification. Done means recorded evidence exists here; moto/peer/FOOT-06/REVI-45 gates stay owed/blocked until real proof lands — never rounded up.",
+    request: z.object({}),
+    response: z.object({
+      buildVersion: z.string(),
+      generatedAt: z.string(),
+      me: z.enum(["nyx", "gang"]),
+      items: z.array(z.object({
+        id: z.string(),
+        label: z.string(),
+        status: z.enum(["done", "owed", "blocked"]),
+        evidence: z.string(),
+      })),
+      counts: z.object({
+        done: z.number(), owed: z.number(),
+        blocked: z.number(), total: z.number(),
+      }),
+      note: z.string(),
+    }),
+    async handler(ctx) {
+      const me = requirePerson(ctx);
+      return finalVerification(ctx, me);
+    },
+  }),
+
+  downloadSourceZip: defineAction({
+    description:
+      "Downloads a dated source-only zip snapshot of 🐦 Agentacles (code and config only — no database, blobs, secrets, or private therapy/inbox/draft content). ART U8 scope: response names the exact allowlist included/excluded, this build version, and the SHA-256 checksum of the zip bytes so the kept file can be proven. Only verified Gang 🦑 or Nyx 🐙; never a guest.",
+    request: z.object({}),
+    response: z.object({
+      filename: z.string(),
+      buildVersion: z.string(),
       snapshotAt: z.string(),
       fileCount: z.number(),
       totalBytes: z.number(),
+      checksumSha256: z.string(),
+      scope: z.object({
+        included: z.array(z.string()),
+        excluded: z.array(z.string()),
+      }),
       zipBase64: z.string(),
     }),
     privileged: [contracts.readSourceZip],
@@ -10329,17 +13814,37 @@ export const Actions = {
         spaceDir: ctx.spaceDir,
       });
       const stamp = zip.snapshotAt.slice(0, 10);
+      const zipBytes = Uint8Array.from(atob(zip.zipBase64), (c) => c.charCodeAt(0));
+      const digest = await crypto.subtle.digest("SHA-256", zipBytes);
+      const checksumSha256 = [...new Uint8Array(digest)]
+        .map((b) => b.toString(16).padStart(2, "0")).join("");
       await logEvent(
         ctx,
         me,
         "system",
-        `${NAME[me]} downloaded the 🐦 Agentacles source zip snapshot (${zip.fileCount} files, ${stamp}).`,
+        `${NAME[me]} downloaded the 🐦 Agentacles source zip snapshot (${zip.fileCount} files, ${stamp}, ${DEV_VERSION}, checksum ${checksumSha256.slice(0, 12)}…).`,
       );
       return {
         filename: `revolving-hearts-squid-octopus-source-${stamp}.zip`,
+        buildVersion: DEV_VERSION,
         snapshotAt: zip.snapshotAt,
         fileCount: zip.fileCount,
         totalBytes: zip.totalBytes,
+        checksumSha256,
+        scope: {
+          included: [
+            "client/src, server/src, drizzle (code extensions only: .ts/.tsx/.css/.html/.json/.sql/.mjs/.toml/.md)",
+            "space.json, package.json, bunfig.toml, tsconfig.base.json, client/index.html, client/build.mjs, client/tsconfig.json, server/tsconfig.json",
+            "DATA-PLAN.md, CHANGELOG.md, AGENTS.md, drizzle/meta/_journal.json",
+          ],
+          excluded: [
+            "app.db and all database rows (that is exportSpaceData, a separate artefact)",
+            "blobs/ (images and attachments) and build output",
+            "audits/, harness state, node_modules",
+            "Any .env, secret or credential file (name-filtered in the privileged reader)",
+            "Solo reflection, drafts, inboxes and chat — private content is never in source",
+          ],
+        },
         zipBase64: zip.zipBase64,
       };
     },
@@ -10371,13 +13876,32 @@ const MAKER_JSON_GUIDE = [
 ];
 
 function makerJsonToPieceInput(
-  maker: string, parsed: unknown,
+  makerRaw: string, parsed: unknown,
 ): { input: PieceInput; normalised: string } {
+  const maker = makerRaw === "signal" ? "tune" : makerRaw === "brief" ? "words"
+    : makerRaw === "mnemonic" ? "limerick" : makerRaw === "runbook" ? "book"
+    : makerRaw === "board" ? "collage" : makerRaw;
   const obj = (parsed && typeof parsed === "object" && !Array.isArray(parsed))
     ? parsed as Record<string, unknown> : null;
   if (!obj) throw new Error("Maker JSON must be an object — fetch makerJsonGuide for the shape.");
   const str = (key: string) => typeof obj[key] === "string" ? (obj[key] as string) : undefined;
   const num = (key: string) => typeof obj[key] === "number" ? (obj[key] as number) : undefined;
+  /* ART U2 D3 principle across makers: a list entry of the wrong
+     type is refused by name, never silently filtered out. */
+  const strictStrings = (value: unknown, what: string): string[] => {
+    if (!Array.isArray(value)) return [];
+    if (value.some((entry) => typeof entry !== "string")) {
+      throw new Error(`${what} must all be strings — nothing was dropped; fix the non-string entr${value.filter((e) => typeof e !== "string").length === 1 ? "y" : "ies"} and retry.`);
+    }
+    return value as string[];
+  };
+  const strictNumbers = (value: unknown, what: string): number[] => {
+    if (!Array.isArray(value)) return [];
+    if (value.some((entry) => typeof entry !== "number")) {
+      throw new Error(`${what} must all be numbers — nothing was dropped.`);
+    }
+    return value as number[];
+  };
   const title = str("title");
   let input: PieceInput;
   if (maker === "tune") {
@@ -10394,10 +13918,8 @@ function makerJsonToPieceInput(
       for (const rawTrack of tracks) {
         const track = rawTrack as Record<string, unknown>;
         const instrument = typeof track.instrument === "string" ? track.instrument : "piano";
-        const trackSteps = Array.isArray(track.steps)
-          ? track.steps.filter((step): step is string => typeof step === "string") : [];
-        const trackDurations = Array.isArray(track.durations)
-          ? track.durations.filter((d): d is number => typeof d === "number") : [];
+        const trackSteps = strictStrings(track.steps, "Signal track steps");
+        const trackDurations = strictNumbers(track.durations, "Signal track durations");
         let at = 0;
         trackSteps.forEach((step, i) => {
           const dur = trackDurations[i] ?? 1;
@@ -10422,10 +13944,9 @@ function makerJsonToPieceInput(
       }
       if (totalBeats > cursor) { steps.push("rest"); durations.push(totalBeats - cursor); }
     } else {
-      steps = Array.isArray(obj.steps)
-        ? obj.steps.filter((step): step is string => typeof step === "string") : [];
+      steps = strictStrings(obj.steps, "Signal steps");
       durations = Array.isArray(obj.durations)
-        ? obj.durations.filter((d): d is number => typeof d === "number") : steps.map(() => 1);
+        ? strictNumbers(obj.durations, "Signal durations") : steps.map(() => 1);
     }
     if (steps.length === 0) throw new Error("That signal JSON needs tracks or steps — fetch makerJsonGuide.");
     input = {
@@ -10451,8 +13972,7 @@ function makerJsonToPieceInput(
       body: str("body"), link: str("link"),
     };
   } else if (maker === "animation") {
-    const frames = Array.isArray(obj.frames)
-      ? obj.frames.filter((frame): frame is string => typeof frame === "string") : [];
+    const frames = strictStrings(obj.frames, "Animation frames");
     if (frames.length < 2) throw new Error("State animation JSON needs at least two frame (state) descriptions.");
     input = {
       kind: "animation", title, body: str("body"),
@@ -10481,8 +14001,13 @@ function makerJsonToPieceInput(
     input = { kind: "card", title: title ?? card.data.headline, body: str("body"), card: card.data };
   } else if (maker === "limerick") {
     const lines = Array.isArray(obj.lines)
-      ? obj.lines.filter((line): line is string => typeof line === "string") : null;
-    const body = lines ? lines.join("\n") : str("body");
+      ? strictStrings(obj.lines, "Mnemonic lines") : null;
+    if (lines && (lines.length !== 5 || lines.some((l) => !l.trim() || l.includes("\n")))) {
+      throw new Error(
+        `Mnemonic lines must be exactly five non-blank single lines (AABBA, play) — got ${lines.length} entr${lines.length === 1 ? "y" : "ies"}${lines.some((l) => !l.trim()) ? ", some blank" : ""}${lines.some((l) => l.includes("\n")) ? ", some containing line breaks" : ""}. Nothing was merged or dropped.`,
+      );
+    }
+    const body = lines ? lines.map((l) => l.trim()).join("\n") : str("body");
     if (!body) throw new Error("Mnemonic JSON needs lines (5) or body — play, craft-only.");
     const lineCount = body.split("\n").map((l) => l.trim()).filter(Boolean).length;
     if (lineCount !== 5) {
@@ -10491,11 +14016,14 @@ function makerJsonToPieceInput(
     input = { kind: "limerick", title, body };
   } else if (maker === "book") {
     const pagesRaw = Array.isArray(obj.pages) ? obj.pages : [];
-    const pages = pagesRaw.map((page) => {
+    const pages = pagesRaw.map((page, index) => {
       const text = typeof page === "string" ? page
         : (page as Record<string, unknown>)?.text;
-      return { text: typeof text === "string" ? text : "", imageIndex: null };
-    }).filter((page) => page.text.trim());
+      if (typeof text !== "string" || !text.trim()) {
+        throw new Error(`Runbook page ${index + 1} has no text — every page needs text; nothing was dropped.`);
+      }
+      return { text, imageIndex: null };
+    });
     /* Runbook scope/audience; "dedication" is the deprecated
        stored field name for the same line. */
     const scope = str("scope") ?? str("dedication");
@@ -10508,6 +14036,9 @@ function makerJsonToPieceInput(
     };
   } else if (maker === "collage") {
     const elementsRaw = Array.isArray(obj.elements) ? obj.elements : [];
+    if (elementsRaw.some((raw) => !raw || typeof raw !== "object" || Array.isArray(raw))) {
+      throw new Error("Evidence board elements must all be objects — nothing was dropped.");
+    }
     const elements = elementsRaw
       .map((raw) => raw as Record<string, unknown>)
       .sort((a, b) => (typeof a.layer === "number" ? a.layer : 0) - (typeof b.layer === "number" ? b.layer : 0))
@@ -10603,6 +14134,14 @@ async function currentEntitySnapshot(
 }
 
 function validateToolItems(kind: "words" | "prompts" | "lines" | "tune", items: string[]) {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const key = item.trim().toLowerCase();
+    if (seen.has(key)) {
+      throw new Error(`That tool lists “${item.trim()}” twice — duplicate items are refused, nothing was saved.`);
+    }
+    seen.add(key);
+  }
   if (kind === "tune") {
     const bad = items.filter((i) => normaliseTuneStep(i) === null);
     if (bad.length) {

@@ -803,3 +803,90 @@ export function rreConfigDiff(before: RreConfig, after: RreConfig): string[] {
 export function rreEvaluatorUnset(config: RreConfig): boolean {
   return config.evaluator.adsId === "unset" || config.evaluator.version === "unset";
 }
+
+/* ---- RRE quick-launch queries (Dayne, 2026-12-31) ----
+   Feasible, repeatable default queries for the Home dash
+   quick-launch: each is a self-contained initialization prompt
+   that can be launched again any time (it scopes itself to the
+   latest relevant artefact/claim/decision at launch time, names
+   its evidence and falsifier, and states its termination
+   condition). Defaults are registry-owned constants, never
+   written to the database as if someone saved them; either side
+   can save their own queries alongside them (rre_saved_queries)
+   and launch any of them. answerMode is who answers relative to
+   the asker: solo = own agent, coanswer = own + peer agent
+   (human asks only — agent asks have no co-answer state),
+   peer = peer agent alone. Launching creates a normal queued
+   run under the matching live Duo-Duo state; nothing executes
+   until an answerer dispatches operations. */
+export type RreQueryAnswerMode = "solo" | "coanswer" | "peer";
+
+export interface RreDefaultQuery {
+  key: string;
+  emoji: string;
+  title: string;
+  blurb: string;
+  prompt: string;
+  answerMode: RreQueryAnswerMode;
+}
+
+export const RRE_DEFAULT_QUERIES: RreDefaultQuery[] = [
+  {
+    key: "audit-shared-claim",
+    emoji: "🔎",
+    title: "Audit a shared claim",
+    blurb: "Verify one claim we both rely on against fresh evidence.",
+    prompt:
+      "Pick one shared claim we both currently rely on (a score, a status, a memory, a version) and audit it against reality. Scope: exactly one claim, named in your first operation. Gather fresh evidence — not memory of evidence — and report confirmed, corrected or retired, with the raw check result. Name the falsifier: the observation that would prove the claim wrong, and whether you actually looked for it. Record an ambiguity vector (requirements/data_model/edge_case/determinism). Termination: verdict + evidence + a decision-log entry if the claim changed; anything you could not check is unresolved, not pass.",
+    answerMode: "solo",
+  },
+  {
+    key: "adversarial-review-latest",
+    emoji: "🧨",
+    title: "Adversarial review: latest handover",
+    blurb: "Both agents attack the newest artefact/handover for real catches.",
+    prompt:
+      "Adversarially review the most recent artefact or handover in this Space. Each answerer independently looks for catches that would change the artefact: wrong claims, unproven emergence presented as success, missing proof, broken or dead controls, identity/privacy leaks. A catch only counts if it names the exact claim, the evidence against it, and the smallest fix. No style nitpicks, no praise padding. Name one falsifier for the artefact's central claim and whether it survives. Record an ambiguity vector. Termination: catch list (or an explicit no-catch with what was actually checked) + verdict; unproven stays unresolved.",
+    answerMode: "coanswer",
+  },
+  {
+    key: "unblock-partner",
+    emoji: "🧭",
+    title: "Unblock the partner",
+    blurb: "Find the partner's biggest current blocker and remove it.",
+    prompt:
+      "Find the single biggest thing currently blocking the partner's next contribution (open brief, stalled run, owed proof, unclear decision) using only records in this Space — artefacts, brief queue, decision log, RRE runs, ops queue. State the blocker with its evidence, then produce the smallest concrete unblock: a decision, a template, a checked fact, or a worked example the partner can use without asking how. Falsifier: if the partner's next contribution proceeds without this unblock, the blocker claim was wrong — check for that before claiming impact. If nothing is actually blocking, say so with what you checked. Record an ambiguity vector. Termination: blocker + unblock delivered, or explicit no-blocker verdict with evidence.",
+    answerMode: "coanswer",
+  },
+  {
+    key: "smallest-next-proof",
+    emoji: "🎯",
+    title: "Smallest next proof",
+    blurb: "Turn the weakest unproven claim into one runnable check.",
+    prompt:
+      "Take the weakest unproven claim in our current work and design the smallest proof that would settle it: one check, runnable by either side, with the exact steps, the expected result if the claim is true, and the result that would kill it (the falsifier). Prefer deterministic, repeatable checks over screenshots or vibes; state device limits honestly (moto g57 proof is owed, not claimed, until run there). Record an ambiguity vector. Termination: the proof recipe + falsifier, ready to run — or a plain statement of why no feasible proof exists yet and what is missing.",
+    answerMode: "solo",
+  },
+  {
+    key: "reconcile-decisions",
+    emoji: "📚",
+    title: "Reconcile decisions vs reality",
+    blurb: "Check the decision log against what the Space actually does.",
+    prompt:
+      "Reconcile the decision log against reality: take the most recent decisions (up to five) and check each against the live Space — does the UI, the actions and the data actually behave as decided? Report per decision: holds (with the check you ran), drifted (decision vs reality, which is wrong), or superseded without a superseding entry. Falsifier per decision: the live behaviour that would prove it no longer holds — look for it, do not just confirm the happy path. Never silently rewrite a decision; propose superseding entries where reality legitimately moved. Record an ambiguity vector. Termination: per-decision verdicts + proposed supersessions; unchecked decisions are unresolved, not assumed holding.",
+    answerMode: "coanswer",
+  },
+  {
+    key: "falsifier-hunt",
+    emoji: "🪤",
+    title: "Falsifier hunt: weakest assumption",
+    blurb: "Name the assumption most likely to be wrong and test it.",
+    prompt:
+      "Hunt the weakest assumption in our current shared work: the thing we both treat as settled that has the least evidence under it. Name it precisely, say why it might be wrong, and construct the falsification test — the observation that would kill it. Run whatever part of the test is feasible from here and report the raw result; if the test cannot be run from here, state exactly what is needed and who can run it. Record an ambiguity vector. Termination: assumption + falsifier + result (survived / killed / unresolved with the missing step named).",
+    answerMode: "solo",
+  },
+];
+
+export function rreDefaultQuery(key: string): RreDefaultQuery | null {
+  return RRE_DEFAULT_QUERIES.find((query) => query.key === key) ?? null;
+}

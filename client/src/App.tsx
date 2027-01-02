@@ -20,6 +20,7 @@ import {
   Copy,
   Database,
   Dices,
+  Expand,
   Drum,
   Eraser,
   Film,
@@ -66,7 +67,6 @@ import {
   ScrollText,
   Send,
   ShieldCheck,
-  Shuffle,
   Smartphone,
   SlidersHorizontal,
   Sparkles,
@@ -101,7 +101,7 @@ const FIELDS = actionFields<typeof Actions>();
    this against getBoard.buildVersion (the server build), so
    a stale client, a stale server, or skew between them reads
    plainly instead of being guessed at. */
-const BUILD_VERSION = "vD:0.9.38";
+const BUILD_VERSION = "vD:0.9.53";
 
 type Board = ApiResponse<typeof api, "getBoard">;
 type Piece = Board["pieces"][number];
@@ -170,13 +170,15 @@ type ThemeColors = ThemeData["colors"];
 type HeadingFont = Board["settings"]["headingFont"];
 type BodyFont = Board["settings"]["bodyFont"];
 
+/* MORE-05 (2027-01-01): handwritten fonts demoted — last in the
+   list, labelled legacy/play, never a preset/default heading. */
 const HEADING_FONTS: Array<{ id: HeadingFont; label: string; family: string }> = [
-  { id: "caveat", label: "Caveat · handwritten", family: '"Caveat", "Segoe Script", cursive' },
-  { id: "patrick", label: "Patrick Hand · playful", family: '"Patrick Hand", "Comic Sans MS", cursive' },
+  { id: "quicksand", label: "Quicksand · rounded (default)", family: '"Quicksand", ui-rounded, sans-serif' },
+  { id: "lora", label: "Lora · serif", family: '"Lora", Georgia, serif' },
   { id: "playfair", label: "Playfair Display · elegant", family: '"Playfair Display", Georgia, serif' },
-  { id: "lora", label: "Lora · storybook serif", family: '"Lora", Georgia, serif' },
-  { id: "quicksand", label: "Quicksand · rounded", family: '"Quicksand", ui-rounded, sans-serif' },
   { id: "bebas", label: "Bebas Neue · bold poster", family: '"Bebas Neue", Impact, sans-serif' },
+  { id: "caveat", label: "Caveat · handwritten (legacy/play)", family: '"Caveat", "Segoe Script", cursive' },
+  { id: "patrick", label: "Patrick Hand · handwritten (legacy/play)", family: '"Patrick Hand", "Comic Sans MS", cursive' },
 ];
 const BODY_FONTS: Array<{ id: BodyFont; label: string; family: string }> = [
   { id: "system", label: "System · clean", family: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif' },
@@ -198,13 +200,13 @@ const THEME_PRESETS: Array<{ name: string; data: ThemeData }> = [
     name: "Gang & Nyx skin",
     data: {
       colors: {
-        bg: "#EDF1F5", surface: "#F7F9FB", surface2: "#E3EAF1", accent: "#4A6FA5", second: "#8A6D1F",
+        bg: "#EDF1F5", surface: "#F7F9FB", surface2: "#E3EAF1", accent: "#3D5F8F", second: "#7A5C00",
         text: "#2B3440", dim: "#43536A", border: "#B9C7D6",
-        gangTint: "#DCE5EE", nyxTint: "#FBF0BE", gangColor: "#4A6FA5", nyxColor: "#7A5C00",
-        gangFill: "#4A6FA5", nyxFill: "#F2D675", gangOnFill: "#FFFFFF", nyxOnFill: "#2B3440",
+        gangTint: "#DCE5EE", nyxTint: "#FBF0BE", gangColor: "#3D5F8F", nyxColor: "#7A5C00",
+        gangFill: "#3D5F8F", nyxFill: "#F2D675", gangOnFill: "#FFFFFF", nyxOnFill: "#2B3440",
         danger: "#B3261E", highlight: "#7A5C00",
       },
-      headingFont: "caveat", bodyFont: "system", pattern: "glow",
+      headingFont: "quicksand", bodyFont: "system", pattern: "glow",
     },
   },
   {
@@ -221,7 +223,7 @@ const THEME_PRESETS: Array<{ name: string; data: ThemeData }> = [
         gangFill: "#7FA6D9", nyxFill: "#F2D675", gangOnFill: "#141B24", nyxOnFill: "#141B24",
         danger: "#FF9E9E", highlight: "#F2D675",
       },
-      headingFont: "caveat", bodyFont: "system", pattern: "glow",
+      headingFont: "quicksand", bodyFont: "system", pattern: "glow",
     },
   },
   {
@@ -238,67 +240,11 @@ const THEME_PRESETS: Array<{ name: string; data: ThemeData }> = [
         text: "#EDEDED", dim: "#9A9A9A", border: "#262626",
         gangTint: "#111111", nyxTint: "#161616", gangColor: "#BDBDBD", nyxColor: "#EDEDED",
         gangFill: "#2A2A2A", nyxFill: "#3A3A3A", gangOnFill: "#EDEDED", nyxOnFill: "#EDEDED",
-        danger: "#E01E2B", highlight: "#EDEDED", signal: "#E01E2B",
+        danger: "#FF5C6C", highlight: "#EDEDED", signal: "#E01E2B",
       },
-      headingFont: "caveat", bodyFont: "system", pattern: "plain",
+      headingFont: "quicksand", bodyFont: "system", pattern: "plain",
     },
-  },
-  {
-    name: "Signal red",
-    data: {
-      colors: { bg: "#070203", surface: "#160509", accent: "#ff2e88", second: "#e01e2b", text: "#fff0f6" },
-      headingFont: "caveat", bodyFont: "system", pattern: "glow",
-    },
-  },
-  {
-    name: "Violet circuit",
-    data: {
-      colors: { bg: "#12061f", surface: "#1e0b33", accent: "#c084fc", second: "#f472b6", text: "#f5efff" },
-      headingFont: "playfair", bodyFont: "lora", pattern: "glow",
-    },
-  },
-  {
-    name: "Deep channel",
-    data: {
-      colors: { bg: "#02141f", surface: "#062636", accent: "#22d3ee", second: "#2dd4bf", text: "#e6fbff" },
-      headingFont: "quicksand", bodyFont: "nunito", pattern: "dots",
-    },
-  },
-  {
-    name: "Verdict green",
-    data: {
-      colors: { bg: "#07130b", surface: "#0e2415", accent: "#4ade80", second: "#facc15", text: "#eefce8" },
-      headingFont: "patrick", bodyFont: "nunito", pattern: "dots",
-    },
-  },
-  {
-    name: "Amber alert",
-    data: {
-      colors: { bg: "#1a0714", surface: "#2b0d22", accent: "#fb923c", second: "#f43f5e", text: "#fff3e6" },
-      headingFont: "caveat", bodyFont: "quicksand", pattern: "glow",
-    },
-  },
-  {
-    name: "Indigo spec",
-    data: {
-      colors: { bg: "#050816", surface: "#0d1230", accent: "#818cf8", second: "#e879f9", text: "#eef0ff" },
-      headingFont: "bebas", bodyFont: "atkinson", pattern: "stripes",
-    },
-  },
-  {
-    name: "Falsifier red",
-    data: {
-      colors: { bg: "#170505", surface: "#2a0a0a", accent: "#ef4444", second: "#f97316", text: "#fff1f1" },
-      headingFont: "patrick", bodyFont: "system", pattern: "glow",
-    },
-  },
-  {
-    name: "Mint verdict",
-    data: {
-      colors: { bg: "#0b1512", surface: "#12241e", accent: "#34d399", second: "#f59e0b", text: "#ecfdf5" },
-      headingFont: "quicksand", bodyFont: "atkinson", pattern: "dots",
-    },
-  },
+  }
 ];
 
 function hexChannels(hex: string): [number, number, number] {
@@ -354,50 +300,81 @@ function themeColors(settings: Board["settings"]): ThemeColors {
 function onColour(bg: string): string {
   return colourContrast("#ffffff", bg) >= colourContrast("#141B24", bg) ? "#ffffff" : "#141B24";
 }
+/* U4 contrast guard: a custom theme's text colours are moved
+   toward black or white (whichever helps) until they clear
+   WCAG AA 4.5:1 on every ground they are read on. Presets
+   already clear it and pass through unchanged. */
+function ensureContrast(colour: string, grounds: string[], min = 4.5): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(colour)) return colour;
+  let current = colour;
+  for (let step = 0; step < 24; step++) {
+    if (grounds.every((g) => colourContrast(current, g) >= min)) return current;
+    const towardBlack = grounds.some(
+      (g) => colourContrast("#000000", g) >= colourContrast("#ffffff", g),
+    );
+    current = blendHex(current, towardBlack ? "#000000" : "#ffffff", 0.12);
+  }
+  return current;
+}
 function themeVars(settings: Board["settings"]): React.CSSProperties {
   const colors = themeColors(settings);
   const gangFill = colors.gangFill ?? colors.accent;
   const nyxFill = colors.nyxFill ?? colors.second;
   const badgeBg = colors.signal ?? colors.second;
+  const surface2 = colors.surface2 ?? blendHex(colors.surface, colors.accent, 0.16);
+  const gangTint = colors.gangTint ?? blendHex(colors.surface, colors.accent, 0.28);
+  const nyxTint = colors.nyxTint ?? blendHex(colors.surface, colors.second, 0.28);
+  const grounds = [colors.bg, colors.surface, surface2, gangTint, nyxTint];
+  const dim = ensureContrast(colors.dim ?? blendHex(colors.text, colors.accent, 0.38), grounds);
+  const accent = ensureContrast(colors.accent, [colors.bg, colors.surface, surface2]);
+  const second = ensureContrast(colors.second, [colors.bg, colors.surface, surface2]);
+  const gangColor = ensureContrast(colors.gangColor ?? colors.accent, [gangTint, colors.surface]);
+  const nyxColor = ensureContrast(colors.nyxColor ?? colors.second, [nyxTint, colors.surface]);
   return {
     "--bg": colors.bg,
     "--surface": colors.surface,
-    "--surface-2": colors.surface2 ?? blendHex(colors.surface, colors.accent, 0.16),
+    "--surface-2": surface2,
     /* Top-bar buttons (Dayne, 2026-12-27): a step darker and
        lower-contrast than the bar's surface-2 ground in every
        theme, so the glyphs (theme text colour) stay legible
        over the Resonance fill. Light themes darken less. */
     "--topbar-btn": blendHex(
-      colors.surface2 ?? blendHex(colors.surface, colors.accent, 0.16),
+      surface2,
       "#000000",
       colourLuminance(colors.bg) > 0.35 ? 0.12 : 0.22,
     ),
     "--text": colors.text,
-    "--dim": colors.dim ?? blendHex(colors.text, colors.accent, 0.38),
+    "--dim": dim,
     "--border": colors.border ?? blendHex(colors.bg, colors.accent, 0.45),
-    "--accent": colors.accent,
-    "--accent-red": colors.second,
-    "--gang-tint": colors.gangTint ?? blendHex(colors.surface, colors.accent, 0.28),
-    "--nyx-tint": colors.nyxTint ?? blendHex(colors.surface, colors.second, 0.28),
-    "--gang-color": colors.gangColor ?? colors.accent,
-    "--nyx-color": colors.nyxColor ?? colors.second,
+    "--accent": accent,
+    "--accent-red": second,
+    "--gang-tint": gangTint,
+    "--nyx-tint": nyxTint,
+    "--gang-color": gangColor,
+    "--nyx-color": nyxColor,
     "--gang-fill": gangFill,
     "--nyx-fill": nyxFill,
-    "--gang-on-fill": colors.gangOnFill ?? onColour(gangFill),
-    "--nyx-on-fill": colors.nyxOnFill ?? onColour(nyxFill),
+    "--gang-on-fill": ensureContrast(colors.gangOnFill ?? onColour(gangFill), [gangFill]),
+    "--nyx-on-fill": ensureContrast(colors.nyxOnFill ?? onColour(nyxFill), [nyxFill]),
     /* The sparing signal colour (ultra dark's single red): active
        menu indicator, Resonance fill, turn glow, unread badge.
        Themes without one signal with their accent pair as before. */
     "--signal": colors.signal ?? colors.accent,
     "--meter-fill": colors.signal ?? `linear-gradient(90deg, ${colors.accent}, ${colors.second})`,
     "--badge-bg": badgeBg,
-    "--badge-text": onColour(badgeBg),
-    "--on-accent": onColour(colors.accent),
+    "--badge-text": ensureContrast(onColour(badgeBg), [badgeBg]),
+    "--on-accent": ensureContrast(onColour(accent), [accent, second]),
     /* Semantic colours that must read on the worn background:
        errors and status highlights flip with light/dark themes
        unless the theme pins its own (ultra dark pins both). */
-    "--danger": colors.danger ?? (colourLuminance(colors.bg) > 0.35 ? "#B3261E" : "#ff7aa8"),
-    "--highlight": colors.highlight ?? (colourLuminance(colors.bg) > 0.35 ? "#7A5C00" : "#F2D675"),
+    "--danger": ensureContrast(
+      colors.danger ?? (colourLuminance(colors.bg) > 0.35 ? "#B3261E" : "#ff7aa8"),
+      grounds,
+    ),
+    "--highlight": ensureContrast(
+      colors.highlight ?? (colourLuminance(colors.bg) > 0.35 ? "#7A5C00" : "#F2D675"),
+      grounds,
+    ),
     "--font-heading": headingFamily(settings.headingFont),
     "--font-body": bodyFamily(settings.bodyFont),
     colorScheme: colourLuminance(colors.bg) > 0.35 ? "light" : "dark",
@@ -1877,7 +1854,7 @@ function PianoRollModal({
             {/* Bar ruler */}
             <div className="sticky top-0 z-30 flex h-7 bg-[var(--surface)]">
               <div
-                className="sticky left-0 z-40 flex shrink-0 items-center justify-center border-b border-r border-[var(--border)] bg-[var(--surface)] text-[10px] font-bold text-[var(--dim)]"
+                className="sticky left-0 z-40 flex shrink-0 items-center justify-center border-b border-r border-[var(--border)] bg-[var(--surface)] text-[0.6875rem] font-bold text-[var(--dim)]"
                 style={{ width: ROLL_LABEL_W }}
               >
                 note · bar
@@ -2158,43 +2135,35 @@ function useNowTick(intervalMs: number): number {
   return now;
 }
 
-/* Cheeky escalating reminders: playful teasing about the waiting turn only —
+/* Turn nudges at 6/12/18h idle, expiry at 24h (Dayne, 2027-01-01):
+   playful teasing about the waiting turn only —
    never about love or worth — and they stop the second the turn moves. */
 const REMINDER_LEVELS: Array<{ hours: number; label: string; lines: Array<(name: string) => string> }> = [
   {
+    hours: 6,
+    label: "Nudge 1 · 6 hours",
+    lines: [
+      (n) => `⏰ 6 hours, ${n}. The brief has started telling the other briefs you're "busy". 😏 It expires at 24h.`,
+      (n) => `👀 Quarter of the turn gone, ${n}… the brief is tapping its foot. It doesn't even have feet. 😂`,
+      (n) => `🛎️ Ding ding, ${n}! Your brief has been waiting so politely it's now wearing a tiny bow tie. 🎀😝`,
+    ],
+  },
+  {
     hours: 12,
-    label: "Level 1 · 12 hours",
+    label: "Nudge 2 · 12 hours",
     lines: [
-      (n) => `⏰ 12 hours, ${n}. The prompt has started telling the other prompts you're "busy". 😏`,
-      (n) => `👀 Half a day, ${n}… the turn button is tapping its foot. It doesn't even have feet. 😂`,
-      (n) => `🛎️ Ding ding, ${n}! Your prompt has been waiting so politely it's now wearing a tiny bow tie. 🎀😝`,
+      (n) => `🚨 Half the turn, ${n}! A human can skip this turn now, and it auto-expires at 24h. 🕵️😂`,
+      (n) => `📢 12 hours, ${n} — even the ops queue is gossiping about your dramatic entrance timing. 😏`,
+      (n) => `🐌 Half a day… a snail just overtook your turn, ${n}, and it stopped for snacks twice. 🍿😝`,
     ],
   },
   {
-    hours: 24,
-    label: "Level 2 · 24 hours",
+    hours: 18,
+    label: "Nudge 3 · 18 hours",
     lines: [
-      (n) => `🚨 A whole day, ${n}! The prompt has filed a missing-person report and described you as "probably napping". 🕵️😂`,
-      (n) => `📢 24 hours! ${n}, even the ops queue is gossiping about your dramatic entrance timing. 🎭😏`,
-      (n) => `🐌 One full day… a snail just overtook your turn, ${n}, and it stopped for snacks twice. 🍿😝`,
-    ],
-  },
-  {
-    hours: 48,
-    label: "Level 3 · 48 hours",
-    lines: [
-      (n) => `📣 TWO DAYS, ${n}! The prompt is doing dramatic sighs in the corner and rehearsing a speech. 🎤😭😂`,
-      (n) => `🎪 48 hours! Roll up, roll up — witness ${n}'s legendary disappearing turn, live and still not here! 🤹😝`,
-      (n) => `🏆 ${n}, you've won the Golden Procrastinator trophy. The ceremony is your turn. Please attend. 😏🏅`,
-    ],
-  },
-  {
-    hours: 72,
-    label: "Level MAX · 72 hours+",
-    lines: [
-      (n) => `🔥🔥 MAXIMUM NAGGING 🔥🔥 ${n}, the prompt is wearing a party hat by the door. Take your turn and end our suspense! 😭😂😘😝`,
-      (n) => `🚀🌋 LEVEL MAX, ${n}! Alarms, confetti cannons, a tiny marching band — all for one (1) turn. Your move, superstar. 🥁😂`,
-      (n) => `👑 All hail ${n}, ruler of Later™. The kingdom begs: one poem, song, card, anything. The trumpets are tired. 🎺😭😝`,
+      (n) => `📣 18 HOURS, ${n}! Six hours left before this turn auto-expires and passes. 😭😂`,
+      (n) => `🎪 Roll up, roll up — witness ${n}'s turn in its final quarter, expiring at 24h! 🤹😝`,
+      (n) => `🏆 ${n}, the expiry clock is winning. Post, pass or forfeit before 24h takes the choice. 😏🏅`,
     ],
   },
 ];
@@ -2204,7 +2173,7 @@ function reminderFor(turnSince: string, turnPerson: Person): { level: number; la
   let found: { level: number; label: string; text: string; hours: number } | null = null;
   REMINDER_LEVELS.forEach((lvl, i) => {
     if (hours >= lvl.hours) {
-      const line = lvl.lines[Math.floor(hours / 12) % lvl.lines.length] ?? lvl.lines[0];
+      const line = lvl.lines[Math.floor(hours / 6) % lvl.lines.length] ?? lvl.lines[0];
       found = { level: i + 1, label: lvl.label, text: line ? line(NAME[turnPerson]) : "", hours };
     }
   });
@@ -2215,11 +2184,15 @@ function reminderFor(turnSince: string, turnPerson: Person): { level: number; la
    2026-12-27): the expanded 🏠 Home button and the four menu
    buttons (Dev · Create · Us · More) are the same button —
    same ground, border, radius, height, padding, font and
-   active state. Icon-only buttons (">", sync, gauge) wear it
+   active state. Icon-only buttons (">", sync) wear it
    too at 32px wide. Active/filled reads by signal border +
    inset underline, applied identically everywhere. */
+/* U4: visual height stays 32px inside the 44px bar; .hit-44
+   expands the pointer target to 44px tall and icon buttons are
+   44px wide, so every top-bar target is at least 44x44. Text is
+   rem-based so system text scaling applies. */
 const TOPBAR_BTN_CLASS =
-  "flex h-11 min-h-11 shrink-0 items-center justify-center gap-1 rounded-lg border px-0.5 text-[13px] font-bold leading-none text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]";
+  "hit-44 flex h-8 min-h-0 shrink-0 items-center justify-center gap-1 rounded-lg border px-0.5 text-[0.8125rem] font-bold leading-none text-[var(--text)]";
 const TOPBAR_BTN_STYLE: React.CSSProperties = {
   borderColor: "var(--border)",
   background: "var(--topbar-btn)",
@@ -2235,18 +2208,21 @@ const topbarBtnStyle = (active: boolean, filled: boolean): React.CSSProperties =
    orbital swap + expanded Home Dayne, 2026-12-27): at the very
    top, full width edge-to-edge, 44px tall — exactly the
    half-cards row height (Dayne, 2026-12-27). One spacing
-   value, 6px, on all four sides of all six icon buttons
-   (Dayne, 2026-12-27): home, ">", sync and gauge here, plus
+   value, 6px, on all four sides of the icon buttons
+   (Dayne, 2026-12-27): home, ">" and sync here, plus
    the two half-card ∨ buttons — 6px to the nearest edge or
    neighbour on every side (adjacent icons sit 6px apart, not
    12; 32px icon + 6 + 6 = the 44px bar/card height). The
    expanded menu buttons keep the same 6px rhythm.
    Text/percentage
    inside the bar over the fill. Four icon buttons — home, ">",
-   sync, gauge — identically matching the half-cards' ∨ expand
+   sync — identically matching the half-cards' ∨ expand
    button: 32×32px, rounded-lg, 1px border, transparent ground,
-   16px glyph. Resting order: home, ">", Resonance, sync,
-   gauge. Pressing ">" rotates home and ">" around each other
+   16px glyph. Resting order: home, ">", Resonance pill, sync.
+   The gauge icon was deleted (Dayne, 2027-01-01, TOPH-08/
+   MERG-02): the pill itself is the one Resonance control and
+   opens the detail view with the published ratios.
+   Pressing ">" rotates home and ">" around each other
    to switch places (orbital swap, theme.css), the newly-inner
    house expands to show the text "Home", then the other menu
    items (Dev · Create · Us · More) sweep in over the bar —
@@ -2254,7 +2230,7 @@ const topbarBtnStyle = (active: boolean, filled: boolean): React.CSSProperties =
    house IS the Home button. Retract reverses the sequence.
    Fast flip (Dayne, 2026-12-27): the whole sequence lands
    in ~150ms, transform/opacity only, smooth at 120Hz. */
-function SynergyMeter({
+function ResonanceMeter({
   meter,
   showWaveforms,
   gangFill,
@@ -2269,7 +2245,7 @@ function SynergyMeter({
   /* Null while loading or for a refused viewer: the bar and
      its symbols still rest at the top with the menu collapsed
      behind ">", but no score is shown. */
-  meter: Board["synergyMeter"] | null;
+  meter: Board["resonanceMeter"] | null;
   /* Bar waveforms (Dayne, 2026-12-29): edge-to-edge under the
      buttons/centre pill — the only waveform surface (disc
      canned), always the live derivation (DEMO archived
@@ -2307,18 +2283,14 @@ function SynergyMeter({
   return (
     <section aria-label="Resonance" className="-mx-4 w-[calc(100%+2rem)]">
       <div
-        role="meter"
         data-resonance-bar
-        aria-label={meter ? (rated ? `Resonance: ${score} percent${score > 100 ? ", overflowing past full" : ""}, ${meter.label}, ${trendText}` : "Resonance: unrated, no evidence yet. The first verifiable evidence event rates it.") : "Resonance"}
-        aria-valuemin={0}
-        aria-valuemax={Math.max(100, rated ? score : 100)}
-        aria-valuenow={rated ? score : 0}
         className="relative h-11 border-y border-[var(--border)] bg-[var(--surface-2)]"
       >
         {/* Fill + label clipped to the bar; the icon buttons sit
             above unclipped so the orbital swap can arc clear. */}
-        <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+        <div className="absolute inset-0 overflow-hidden">
           <div
+            aria-hidden="true"
             className="absolute inset-y-0 left-0 transition-[width] duration-700 ease-out"
             style={{
               width: `${rated ? Math.min(100, score) : 0}%`,
@@ -2338,22 +2310,29 @@ function SynergyMeter({
               pill bottom padding). 3 + 17 + 3 + 8 + 3 = 34px
               tall inside the 44px bar, centred between the
               icon pairs with the fill visible around it. */}
-          <div className="absolute inset-x-[82px] top-1/2 flex -translate-y-1/2 justify-center">
-            <div
+          <div className="absolute inset-y-0 left-[100px] right-[56px] flex items-center justify-center">
+            <button
+              type="button"
               data-resonance-pill
-              className="flex max-w-full flex-col items-center rounded-lg border border-[var(--border)] bg-[var(--bg)]/85 px-3 text-[var(--text)]"
+              data-action="openResonanceDetail"
+              data-hit-44
+              aria-label={meter ? (rated ? `Resonance ${score} percent${score > 100 ? ", overflowing past full" : ""}, ${meter.label}, ${trendText}. Open the Resonance page — published scoring ratios, how points are won and lost` : "Resonance unrated, no evidence yet. The first verifiable evidence event rates it. Open the Resonance page") : "Open the Resonance page — published scoring ratios, how points are won and lost"}
+              title="Resonance — published ratios"
+              onClick={onOpenScoreChart}
+              inert={menuOpen}
+              className="hit-44 flex min-h-0 max-w-full flex-col items-center rounded-lg border border-[var(--border)] bg-[var(--bg)]/85 px-3 text-[var(--text)]"
               style={{ paddingTop: 3, paddingBottom: 3, rowGap: 3 }}
             >
-              <span className="text-[17px] font-extrabold leading-none">
+              <span className={`${meter && rated ? "text-[1.0625rem]" : "text-[0.8125rem]"} font-extrabold leading-none`}>
                 {meter && rated ? <>{score}%{score > 100 ? " ✨" : ""}</> : "—"}
               </span>
               <span
-                className="text-[8px] font-bold uppercase leading-none text-[var(--dim)]"
+                className="text-[0.625rem] font-bold uppercase leading-none text-[var(--dim)]"
                 style={{ letterSpacing: "0.22em", paddingLeft: "0.22em" }}
               >
-                Resonance
+                {meter && rated ? "Resonance" : "Unrated"}
               </span>
-            </div>
+            </button>
           </div>
         </div>
         {/* Left pair: home + ">" absolutely placed in a 70px
@@ -2370,20 +2349,22 @@ function SynergyMeter({
             scales so glyph and text are never squished; the
             "Home" text just fades. Inline transforms hold the
             end states for reduced motion. */}
-        <div className="absolute left-[6px] top-1/2 z-20 h-8 w-[70px] -translate-y-1/2">
+        <div className="absolute left-[6px] top-1/2 z-20 h-8 w-[94px] -translate-y-1/2">
           <button
             type="button"
             data-home-button
+            data-hit-44
             data-parent-tab="home"
-            aria-label="Home"
+            aria-current={homeActive ? "page" : undefined}
+            aria-label={homeActive ? "Home — current section" : "Go home"}
             title="Home"
             onClick={onGoHome}
             className={`${TOPBAR_BTN_CLASS} absolute left-0 top-0 w-[76px] origin-left overflow-hidden whitespace-nowrap ${menuOpen ? "orbit-home-in" : hasOpened ? "orbit-home-out" : ""}`}
             style={{
               ...topbarBtnStyle(homeActive, homeActive && menuOpen),
               transform: menuOpen
-                ? "translate3d(38px, 0, 0) scaleX(1)"
-                : "translate3d(0, 0, 0) scaleX(0.4211)",
+                ? "translate3d(50px, 0, 0) scaleX(1)"
+                : "translate3d(0, 0, 0) scaleX(0.5789)",
             }}
           >
             <span
@@ -2392,7 +2373,7 @@ function SynergyMeter({
               style={{
                 transform: menuOpen
                   ? "translate3d(0, 0, 0) scaleX(1)"
-                  : "translate3d(9px, 0, 0) scaleX(2.375)",
+                  : "translate3d(12px, 0, 0) scaleX(1.7273)",
               }}
             >
               <House size={16} aria-hidden="true" className="shrink-0" />
@@ -2410,6 +2391,7 @@ function SynergyMeter({
           <button
             type="button"
             data-menu-toggle
+            data-hit-44
             aria-label={menuOpen ? "Close menu" : "Open menu"}
             aria-expanded={menuOpen}
             aria-controls="space-menu"
@@ -2418,7 +2400,7 @@ function SynergyMeter({
             className={`${symbolBtn} absolute left-0 top-0 ${menuOpen ? "orbit-toggle-out" : hasOpened ? "orbit-toggle-in" : ""}`}
             style={{
               ...symbolStyle,
-              transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(38px, 0, 0)",
+              transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(50px, 0, 0)",
             }}
           >
             <ChevronRight
@@ -2428,14 +2410,15 @@ function SynergyMeter({
             />
           </button>
         </div>
-        {/* Right pair: icon-only Sync to the left of the gauge,
-            which stays rightmost — 6px between them, 6px to
-            the right edge. Covered — and inert — while the
-            menu is expanded over the bar. */}
+        {/* Right: icon-only Sync, rightmost — 6px to the right
+            edge. The gauge icon is deleted (2027-01-01); the
+            Resonance pill is the one Resonance control.
+            Covered — and inert — while the menu is expanded. */}
         <div className="absolute right-[6px] top-1/2 flex -translate-y-1/2 gap-1.5" inert={menuOpen}>
           <button
             type="button"
             data-action="getSyncState"
+            data-hit-44
             aria-label="Sync"
             aria-haspopup="dialog"
             title="Sync"
@@ -2444,16 +2427,6 @@ function SynergyMeter({
             style={symbolStyle}
           >
             <RefreshCw size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label="Open the Resonance page — how Resonance points are won and lost"
-            title="Resonance"
-            onClick={onOpenScoreChart}
-            className={symbolBtn}
-            style={symbolStyle}
-          >
-            <Gauge size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -2465,11 +2438,11 @@ function SynergyMeter({
    nothing separates the cards from the button attached to them.
    No empty-state line (Gang, 2026-12-26): with no projects yet
    and no waiting slip, it renders nothing at all. */
-function SynergyMeterDetail({
+function ResonanceMeterDetail({
   meter,
   turnName,
 }: {
-  meter: Board["synergyMeter"];
+  meter: Board["resonanceMeter"];
   turnName: string;
 }) {
   const lastMove =
@@ -2517,10 +2490,10 @@ function SynergyMeterDetail({
 function turnGlowColor(turnSince: string, now: number, colors: ThemeColors): string {
   /* Ultra dark (and any theme with a signal colour): the glow is
      the single signal red, held steady. Otherwise it interpolates
-     the theme's accent pair across the turn's 12 hours. */
+     the theme's accent pair across the turn's 24 hours. */
   if (colors.signal) return colors.signal;
   const hours = (now - new Date(turnSince).getTime()) / 3_600_000;
-  const t = Math.min(1, Math.max(0, hours / 12));
+  const t = Math.min(1, Math.max(0, hours / 24));
   const stops: Array<[number, string]> = [
     [0, colors.accent],
     [0.55, blendHex(colors.accent, colors.second, 0.55)],
@@ -2695,8 +2668,10 @@ function onlineLight(
     return {
       color: "#facc15",
       name: "unrecorded",
+      shape: "diamond" as const,
+      state: "unrecorded" as const,
       minutes: 0,
-      label: "here now — presence updates blocked from this view",
+      label: "here now in this page — presence is not being recorded from this view, so the other side cannot see it",
     };
   }
   const minutes = isMe
@@ -2708,20 +2683,37 @@ function onlineLight(
     minutes === null
       ? undefined
       : ONLINE_LIGHT_STOPS.find((s) => minutes < s.underMinutes);
+  /* Colour is never the only signal (U4): solid circle =
+     here within a minute, half-filled = seen in the last
+     15 minutes, hollow ring = away, diamond = unrecorded,
+     hollow square = never seen. Words carry the same state. */
+  const state =
+    minutes === null ? ("never" as const)
+    : minutes < 1 ? ("here" as const)
+    : minutes < 15 ? ("recent" as const)
+    : ("away" as const);
   return {
     color: stop?.color ?? ONLINE_LIGHT_AWAY,
     name: stop?.name ?? "away",
+    shape:
+      state === "here" ? ("solid" as const)
+      : state === "recent" ? ("half" as const)
+      : state === "never" ? ("square" as const)
+      : ("ring" as const),
+    state,
     minutes,
     label:
       minutes === null
-        ? "not seen yet — async, no rush"
-        : minutes < 1
-          ? "online now"
-          : minutes < 60
-            ? `last seen ${Math.floor(minutes)}m ago — async, no rush`
-            : minutes < 1440
-              ? `last seen ${Math.floor(minutes / 60)}h ${Math.floor(minutes % 60)}m ago — async, no rush`
-              : `last seen ${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h ago — async, no rush`,
+        ? "presence never recorded — async, no rush"
+        : isMe
+          ? "here now in this page"
+          : minutes < 1
+            ? "seen here within the last minute"
+            : minutes < 60
+              ? `last seen here ${Math.floor(minutes)}m ago — async, no rush`
+              : minutes < 1440
+                ? `last seen here ${Math.floor(minutes / 60)}h ${Math.floor(minutes % 60)}m ago — async, no rush`
+                : `last seen here ${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h ago — async, no rush`,
   };
 }
 
@@ -2733,8 +2725,8 @@ function onlineLight(
    2026-12-28): tapping the card body expands/collapses the
    same summary as the arrow; tapping the pill opens that
    person's pieces page;
-   tapping the online light expands a speech bubble to its
-   left showing time since online (closes on any other tap or
+   tapping the online light shows presence in a strip
+   below the cards (demoted below brief/turn, TOPH-13) (closes on any other tap or
    Escape, one at a time); tapping the bordered arrow expands
    a dense live-info panel full-width below the pair (no
    duplicated pieces list). Turn reads from glow/outline on
@@ -2758,12 +2750,12 @@ function StatCell({
 }) {
   return (
     <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
-      <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+      <p className="flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">
         <Icon size={11} aria-hidden="true" className="shrink-0" />
         <span className="truncate">{label}</span>
       </p>
-      <p className="truncate text-[13px] font-extrabold leading-tight">{value}</p>
-      {sub ? <p className="truncate text-[10px] leading-tight text-[var(--dim)]">{sub}</p> : null}
+      <p className="truncate text-[0.8125rem] font-extrabold leading-tight">{value}</p>
+      {sub ? <p className="truncate text-[0.6875rem] leading-tight text-[var(--dim)]">{sub}</p> : null}
     </div>
   );
 }
@@ -2773,15 +2765,26 @@ function PersonCards({
   glowColor,
   onOpenPieces,
   presenceBlocked,
+  expanded,
+  onExpandedChange,
+  bubble,
+  onBubbleChange,
 }: {
   board: Board;
   glowColor: string | null;
   onOpenPieces: (person: Person) => void;
   presenceBlocked: boolean;
+  /* Lifted to App so Android Back unwinds card expansion and
+     the presence strip before leaving Home (U4). One card
+     expanded at a time, one presence strip at a time. */
+  expanded: Person | null;
+  onExpandedChange: (person: Person | null) => void;
+  bubble: Person | null;
+  onBubbleChange: (person: Person | null) => void;
 }) {
   const { pieces, turn, me, presence } = board;
-  const [expanded, setExpanded] = useState<Person | null>(null);
-  const [bubble, setBubble] = useState<Person | null>(null);
+  const setExpanded = onExpandedChange;
+  const setBubble = onBubbleChange;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const tick = () => {
@@ -2811,6 +2814,7 @@ function PersonCards({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bubble]);
 
   const statsFor = (person: Person) => {
@@ -2904,12 +2908,12 @@ function PersonCards({
   const expandedStats = expanded ? statsFor(expanded) : null;
   const waitingMs = Math.max(0, now - new Date(board.turnSince).getTime());
   const deadlineMs = new Date(board.duoState.deadlineAt).getTime() - now;
-  const meter = board.synergyMeter;
+  const meter = board.resonanceMeter;
   const gangCount = pieces.filter((piece) => piece.person === "gang").length;
   const nyxCount = pieces.length - gangCount;
 
   return (
-    <div className="relative" role="group" aria-label="Gang and Nyx">
+    <div className="relative" role="group" aria-label={`Gang and Nyx — ${NAME[turn]} has the turn`}>
       <div className="grid grid-cols-2" data-card-row>
         {(["gang", "nyx"] as const).map((person) => {
           const mine = pieces.filter((piece) => piece.person === person);
@@ -2921,9 +2925,9 @@ function PersonCards({
           return (
             <div
               key={person}
-              title={`Tap card for ${NAME[person]} summary`}
-              onClick={() => setExpanded(isExpanded ? null : person)}
-              className={`relative flex h-11 min-w-0 cursor-pointer items-center rounded-none border-2 pl-2 pr-1 ${
+              data-person-card={person}
+              data-turn={isTurn ? "true" : undefined}
+              className={`relative flex min-h-11 min-w-0 items-center rounded-none border-2 ${
                 glowing ? "turn-glow z-10" : ""
               }`}
               style={
@@ -2934,117 +2938,133 @@ function PersonCards({
                     : isTurn
                       ? PERSON_COLOR[person]
                       : "var(--border)",
-                  boxShadow:
-                    isTurn && !glowing
-                      ? `0 0 22px color-mix(in srgb, ${PERSON_FILL[person]} 53%, transparent)`
-                      : undefined,
+                  /* Turn is never colour/glow alone (U4): the
+                     turn card also wears a solid inset rule and
+                     a ▶ TURN word; the waiting card is dashed. */
+                  borderStyle: isTurn ? "solid" : "dashed",
+                  boxShadow: isTurn
+                    ? `inset 0 -4px 0 ${PERSON_COLOR[person]}${glowing ? "" : `, 0 0 22px color-mix(in srgb, ${PERSON_FILL[person]} 53%, transparent)`}`
+                    : undefined,
                   background: isTurn
                     ? `linear-gradient(160deg, ${PERSON_TINT[person]}, var(--surface) 130%)`
                     : PERSON_TINT[person],
                   ...(glowing ? { "--turn-glow": glowColor } : {}),
                 } as React.CSSProperties
               }
+              onContextMenu={(e) => {
+                /* Long-press = presence strip (U4 discoverability:
+                   the legend under the cards names it, and the
+                   presence button does the same by tap/keyboard). */
+                e.preventDefault();
+                setBubble(person);
+              }}
             >
-              <span
-                className="font-hand shrink-0 text-[22px] font-bold leading-none"
-                style={{ color: PERSON_COLOR[person] }}
-              >
-                <span aria-hidden="true">{person === "gang" ? "🦑" : "🐙"}</span> {NAME[person]}
-              </span>
-              {/* Half a space before the pill; pill tap opens
-                  that person's pieces page. */}
+              {/* The one card-expansion control (U4): name +
+                  chevron, a real button, 44px tall, keyboard
+                  and screen-reader operable. Card body, pill
+                  and presence no longer double as expansion. */}
               <button
                 type="button"
+                data-hit-44
+                aria-expanded={isExpanded}
+                aria-controls={`person-detail-${person}`}
+                aria-label={`${isExpanded ? "Collapse" : "Expand"} ${NAME[person]} details${isTurn ? ` — ${NAME[person]} has the turn` : ""}`}
+                title={`${isExpanded ? "Collapse" : "Expand"} ${NAME[person]} details`}
+                onClick={() => setExpanded(isExpanded ? null : person)}
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-1 pl-2 pr-0.5 text-left"
+              >
+                <span
+                  className="font-hand min-w-0 truncate text-[1.375rem] font-bold leading-none"
+                  style={{ color: PERSON_COLOR[person] }}
+                >
+                  <span aria-hidden="true">{person === "gang" ? "🦑" : "🐙"}</span> {NAME[person]}
+                </span>
+                {isTurn && (
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 rounded-sm px-1 text-[0.625rem] font-extrabold uppercase leading-4"
+                    style={{ background: PERSON_FILL[person], color: PERSON_ON_FILL[person] }}
+                  >
+                    ▶ turn
+                  </span>
+                )}
+                <ChevronDown
+                  size={16}
+                  aria-hidden="true"
+                  className={`shrink-0 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
+                  style={{ color: isExpanded ? PERSON_COLOR[person] : "var(--dim)" }}
+                />
+              </button>
+              {/* Pieces pill: 44px wide, hit-44 tall. */}
+              <button
+                type="button"
+                data-hit-44
                 aria-label={`Open ${NAME[person]}'s pieces — ${mine.length} ${mine.length === 1 ? "piece" : "pieces"}`}
                 title={`${NAME[person]}'s pieces`}
-                onClick={(e) => { e.stopPropagation(); onOpenPieces(person); }}
-                className="inline-flex h-7 min-h-0 min-w-9 shrink-0 items-center justify-center rounded-full border px-2.5 text-sm font-extrabold leading-none"
-                style={{
-                  marginLeft: "0.5ch",
-                  ...(isTurn
+                onClick={() => onOpenPieces(person)}
+                className="hit-44 inline-flex h-8 min-h-0 min-w-11 shrink-0 items-center justify-center rounded-full border px-2 text-sm font-extrabold leading-none"
+                style={
+                  isTurn
                     ? { borderColor: PERSON_COLOR[person], color: PERSON_ON_FILL[person], background: PERSON_FILL[person] }
-                    : { borderColor: "var(--border)", color: "var(--dim)", background: "color-mix(in srgb, var(--surface) 55%, transparent)" }),
-                }}
+                    : { borderColor: "var(--border)", color: "var(--dim)", background: "color-mix(in srgb, var(--surface) 55%, transparent)" }
+                }
               >
                 {mine.length}
               </button>
-              <span aria-hidden="true" className="min-w-0 flex-1" />
-              {/* Online light: tap expands a speech bubble to
-                  its left with the time since online. */}
+              {/* Presence: 44x44 button; shape + words, not
+                  colour alone. Strip below the cards. */}
               <span data-online-bubble-root className="relative shrink-0">
-                {bubbleOpen && (
-                  <span
-                    role="tooltip"
-                    id={`online-bubble-${person}`}
-                    className="panel-in absolute right-full top-1/2 z-30 mr-2 -translate-y-1/2 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-bold leading-tight text-[var(--text)] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
-                  >
-                    {light.label}
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-full top-1/2 h-2 w-2 -translate-x-[5px] -translate-y-1/2 rotate-45 border-r border-t border-[var(--border)] bg-[var(--surface)]"
-                    />
-                  </span>
-                )}
                 <button
                   type="button"
-                  aria-label={`${NAME[person]} online status: ${light.label}`}
+                  data-hit-44
+                  aria-label={`${NAME[person]} presence: ${light.label}. ${bubbleOpen ? "Hide" : "Show"} presence detail`}
                   aria-expanded={bubbleOpen}
                   aria-describedby={bubbleOpen ? `online-bubble-${person}` : undefined}
                   title={light.label}
-                  onClick={(e) => { e.stopPropagation(); setBubble(bubbleOpen ? null : person); }}
-                  className="flex h-8 min-h-0 w-7 items-center justify-center rounded-full"
+                  onClick={() => setBubble(bubbleOpen ? null : person)}
+                  className="flex min-h-11 w-11 items-center justify-center rounded-full"
                 >
                   <span
                     aria-hidden="true"
                     data-online-light={light.name}
+                    data-presence-shape={light.shape}
+                    data-presence-state={light.state}
                     data-presence-label={light.label}
-                    className="h-3 w-3 shrink-0 rounded-full"
+                    className={`h-3.5 w-3.5 shrink-0 ${light.shape === "square" ? "rounded-[2px]" : light.shape === "diamond" ? "rotate-45 rounded-[2px]" : "rounded-full"}`}
                     style={{
-                      backgroundColor: light.color,
-                      border: `1.5px solid ${
-                        light.color === ONLINE_LIGHT_AWAY
+                      background:
+                        light.shape === "solid" || light.shape === "diamond"
+                          ? light.color
+                          : light.shape === "half"
+                            ? `linear-gradient(90deg, ${light.color} 50%, transparent 50%)`
+                            : "transparent",
+                      border: `2px solid ${
+                        light.state === "away" || light.state === "never"
                           ? "var(--dim)"
                           : `color-mix(in srgb, ${light.color} 55%, black)`
                       }`,
                       boxShadow:
-                        light.color === ONLINE_LIGHT_AWAY
-                          ? undefined
-                          : `0 0 7px color-mix(in srgb, ${light.color} 75%, transparent)`,
+                        light.state === "here"
+                          ? `0 0 7px color-mix(in srgb, ${light.color} 75%, transparent)`
+                          : undefined,
                     }}
                   />
                 </button>
               </span>
-              {/* Bordered arrow: tap expands/collapses detail.
-                  6px on all four sides like the top-bar icons:
-                  6 top/bottom (32 in the 44px card), 6 left
-                  (ml-1.5 from the online light), 6 right
-                  (card border 2px + pr-1). */}
-              <button
-                type="button"
-                aria-expanded={isExpanded}
-                aria-controls={`person-detail-${person}`}
-                aria-label={`${isExpanded ? "Collapse" : "Expand"} ${NAME[person]} details`}
-                title={`${isExpanded ? "Collapse" : "Expand"} ${NAME[person]} details`}
-                onClick={(e) => { e.stopPropagation(); setExpanded(isExpanded ? null : person); }}
-                className="ml-1.5 flex h-8 min-h-0 w-8 shrink-0 items-center justify-center rounded-lg border"
-                style={{
-                  borderColor: isExpanded ? PERSON_COLOR[person] : "var(--border)",
-                  color: isExpanded ? PERSON_COLOR[person] : "var(--dim)",
-                  background: isExpanded
-                    ? "color-mix(in srgb, var(--surface) 65%, transparent)"
-                    : "transparent",
-                }}
-              >
-                <ChevronDown
-                  size={16}
-                  aria-hidden="true"
-                  className={`transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
-                />
-              </button>
             </div>
           );
         })}
       </div>
+      {bubble && (
+        <p role="status" id={`online-bubble-${bubble}`}
+          className="panel-in border-x-2 border-b-2 border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold leading-relaxed text-[var(--dim)]">
+          {NAME[bubble]} presence: {onlineLight(presence[bubble].lastSeen, now, bubble === me, presenceBlocked).label}
+          {presence[bubble].lastSeen
+            ? ` · last recorded here ${fmtDate(presence[bubble].lastSeen)}`
+            : " · no presence stamp recorded"}
+          {" "}· Presence is page-open time only; last recorded activity is in the card detail.
+        </p>
+      )}
       {expanded && expandedStats && (
         <div
           id={`person-detail-${expanded}`}
@@ -3056,24 +3076,26 @@ function PersonCards({
           }}
         >
           {/* Header strip: turn, presence, last activity, 7-day dots */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold leading-tight">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.75rem] font-bold leading-tight">
             <span style={{ color: PERSON_COLOR[expanded] }}>
               {expanded === "gang" ? "🦑" : "🐙"} {NAME[expanded]}
             </span>
             <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/60 px-1.5 py-0.5">
               {turn === expanded
-                ? `▶ turn · waiting ${fmtDurMs(waitingMs)} · ${deadlineMs >= 0 ? `${fmtDurMs(deadlineMs)} to deadline` : `${fmtDurMs(-deadlineMs)} overdue`}`
+                ? `▶ turn · waiting ${fmtDurMs(waitingMs)} · ${deadlineMs >= 0 ? `${fmtDurMs(deadlineMs)} to expiry` : `${fmtDurMs(-deadlineMs)} past expiry`}`
                 : `waiting on ${NAME[turn]} · ${fmtDurMs(waitingMs)}`}
             </span>
             <span className="text-[var(--dim)]">
-              {onlineLight(presence[expanded].lastSeen, now, expanded === me, presenceBlocked).label}
+              Presence: {onlineLight(presence[expanded].lastSeen, now, expanded === me, presenceBlocked).label}
               {presence[expanded].lastSeen
-                ? ` · seen ${fmtDate(presence[expanded].lastSeen)}`
-                : ""}
+                ? ` (stamp ${fmtDate(presence[expanded].lastSeen)})`
+                : " (no stamp recorded)"}
             </span>
             <span className="text-[var(--dim)]">
-              last activity{" "}
-              {expandedStats.lastActivity ? fmtAgeMs(now - expandedStats.lastActivity) : "—"}
+              Last recorded activity{" "}
+              {expandedStats.lastActivity
+                ? `${fmtAgeMs(now - expandedStats.lastActivity)} · ${fmtDate(new Date(expandedStats.lastActivity).toISOString())}`
+                : "none recorded yet"}
             </span>
             <span className="ml-auto flex items-center gap-0.5" title="Artefact days, last 7 days">
               {expandedStats.last7.map((active, i) => (
@@ -3084,7 +3106,7 @@ function PersonCards({
                   style={{ background: active ? PERSON_FILL[expanded] : "transparent" }}
                 />
               ))}
-              <span className="ml-0.5 text-[9px] uppercase tracking-wide text-[var(--dim)]">7d</span>
+              <span className="ml-0.5 text-[0.625rem] uppercase tracking-wide text-[var(--dim)]">7d</span>
             </span>
           </div>
 
@@ -3092,8 +3114,8 @@ function PersonCards({
               only on the viewer's own turn (Dayne, 2026-12-28);
               off-turn it lives in Duo → Brief queue. */}
           {me === turn && (
-          <div className="mt-1.5 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-2 py-1.5 text-[11px] leading-snug">
-            <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+          <div className="mt-1.5 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-2 py-1.5 text-[0.75rem] leading-snug">
+            <p className="flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">
               <Target size={11} aria-hidden="true" />
               Current brief · {board.brief.kind} · {NAME[turn]}'s turn
               {board.brief.joint ? " · joint" : ""}
@@ -3114,12 +3136,12 @@ function PersonCards({
           {/* Resonance + delta bars + turn share */}
           <div className="mt-1.5 grid grid-cols-3 gap-1.5">
             <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
-              <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+              <p className="flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">
                 <Gauge size={11} aria-hidden="true" /> Resonance
               </p>
-              <p className="text-[13px] font-extrabold leading-tight">
+              <p className="text-[0.8125rem] font-extrabold leading-tight">
                 {meter.rated ? `${meter.score ?? 0}%` : "—"}{" "}
-                <span className="text-[10px] font-bold text-[var(--dim)]">
+                <span className="text-[0.6875rem] font-bold text-[var(--dim)]">
                   {meter.rated
                     ? `${meter.trend === "rising" ? "↗" : meter.trend === "falling" ? "↘" : "→"} ${meter.label}`
                     : "Unrated — no evidence yet"}
@@ -3131,7 +3153,7 @@ function PersonCards({
                   style={{ width: `${meter.rated ? Math.max(0, Math.min(100, meter.score ?? 0)) : 0}%`, background: "var(--meter-fill)" }}
                 />
               </div>
-              <p className="mt-0.5 truncate text-[10px] text-[var(--dim)]">
+              <p className="mt-0.5 truncate text-[0.6875rem] text-[var(--dim)]">
                 {meter.lastDelta !== null
                   ? `last ${meter.lastDelta > 0 ? "+" : ""}${meter.lastDelta}${meter.lastPerson ? ` by ${NAME[meter.lastPerson]}` : ""}`
                   : "no scored move yet"}
@@ -3139,7 +3161,7 @@ function PersonCards({
               </p>
             </div>
             <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
-              <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+              <p className="flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">
                 <Activity size={11} aria-hidden="true" /> Recent deltas
               </p>
               {expandedStats.deltas.length ? (
@@ -3157,24 +3179,24 @@ function PersonCards({
                   ))}
                 </div>
               ) : (
-                <p className="mt-1 text-[11px] text-[var(--dim)]">none scored yet</p>
+                <p className="mt-1 text-[0.75rem] text-[var(--dim)]">none scored yet</p>
               )}
-              <p className="truncate text-[10px] text-[var(--dim)]">
+              <p className="truncate text-[0.6875rem] text-[var(--dim)]">
                 {expandedStats.deltas.length} scored moves
               </p>
             </div>
             <div className="min-w-0 rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/55 px-1.5 py-1">
-              <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+              <p className="flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">
                 <Users size={11} aria-hidden="true" /> Turn share
               </p>
-              <p className="text-[13px] font-extrabold leading-tight">
+              <p className="text-[0.8125rem] font-extrabold leading-tight">
                 🦑 {gangCount} · 🐙 {nyxCount}
               </p>
               <div aria-hidden="true" className="mt-0.5 flex h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]">
                 <div style={{ width: `${pieces.length ? (gangCount / pieces.length) * 100 : 50}%`, background: "var(--gang-fill)" }} />
                 <div style={{ width: `${pieces.length ? (nyxCount / pieces.length) * 100 : 50}%`, background: "var(--nyx-fill)" }} />
               </div>
-              <p className="mt-0.5 truncate text-[10px] text-[var(--dim)]">
+              <p className="mt-0.5 truncate text-[0.6875rem] text-[var(--dim)]">
                 {board.duoState.counts.bonusProjects} bonus · {board.duoState.counts.decisions} decisions total
               </p>
             </div>
@@ -3199,7 +3221,7 @@ function PersonCards({
               sub={`${expandedStats.playCount} play · ${expandedStats.evidenceCount} evidence`} />
             <StatCell icon={Heart} label="Reactions"
               value={`${expandedStats.reactionsReceived} in · ${expandedStats.reactionsGiven} out`}
-              sub={`${expandedStats.comments} comments on notes`} />
+              sub={`${expandedStats.comments} discussion comments`} />
             <StatCell icon={Pin} label="Ops queue"
               value={`${expandedStats.openNotices} open`}
               sub={`${expandedStats.acked} acked · ${expandedStats.doneNotices} done · ${expandedStats.upcomingReminders} alarms`} />
@@ -3231,7 +3253,7 @@ function PersonCards({
           </div>
 
           {/* Kind breakdown (counts only) + latest decision */}
-          <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+          <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[0.6875rem] font-bold">
             {[...expandedStats.kindCounts.entries()]
               .sort((a, b) => b[1] - a[1])
               .map(([kind, count]) => {
@@ -3252,7 +3274,7 @@ function PersonCards({
             )}
           </div>
           {board.decisions[0] && (
-            <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-[var(--dim)]">
+            <p className="mt-1.5 line-clamp-2 text-[0.75rem] leading-snug text-[var(--dim)]">
               <ScrollText size={11} aria-hidden="true" className="mr-0.5 inline" />
               Latest decision ({NAME[board.decisions[0].person]},{" "}
               {fmtAgeMs(now - new Date(board.decisions[0].createdAt).getTime())}):{" "}
@@ -3266,7 +3288,7 @@ function PersonCards({
 }
 
 /* Resonance: the published contribution-evidence recipe.
-   Mirrors scoreContribution / computeSynergyMeter on the server.
+   Mirrors scoreContribution / computeResonanceMeter on the server.
    Only verifiable duo events score; affection keywords, emoji and
    verbosity score nothing. Play labelled play is unscored. Legacy
    artefacts stay frozen under the old recipe so history/value are
@@ -3319,7 +3341,10 @@ function ScoreTable({
   );
 }
 
-function ScoreChart({ meter, turnName }: { meter: Board["synergyMeter"]; turnName: string }) {
+function ScoreChart({ meter, turnName, ratios }: {
+  meter: Board["resonanceMeter"]; turnName: string;
+  ratios: Board["scoringRatios"];
+}) {
   return (
     <section aria-label="Resonance — contribution evidence">
       <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
@@ -3327,10 +3352,14 @@ function ScoreChart({ meter, turnName }: { meter: Board["synergyMeter"]; turnNam
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Scored on handoffs accepted, partner unblocked, build-ons, review
-        catches and reliability. Caps and decay apply: events are capped per
-        artefact and fade with age, so Resonance is maintained, not banked.
+        catches and reliability. Novelty and craft are partner-gated: held
+        at post time, minting only when your partner accepts the handover —
+        surface variation alone mints nothing from them.
         Affection keywords, emoji and verbosity score nothing — if a metric can be
-        farmed by verbosity, it doesn't ship. Play labelled play is unscored.
+        farmed by verbosity, it doesn't ship. Play labelled play is unscored
+        when prompt; a late play artefact still carries its lateness. A trivial
+        artefact mints nothing however complete its evidence form (anti-farm A1–A17,
+        published in the capabilities manifest).
       </p>
       <div className="mt-4 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -3376,33 +3405,112 @@ function ScoreChart({ meter, turnName }: { meter: Board["synergyMeter"]; turnNam
         </p>
       </div>
 
+      {/* ART U6 history chart: recomputed from rows, labelled. */}
+      <h3 className="font-hand mt-6 text-3xl font-bold leading-tight text-[var(--accent)]">
+        History
+      </h3>
+      <p className="mt-0.5 text-sm leading-relaxed text-[var(--dim)]">
+        Score after each scored event, recomputed from the artefact and
+        event rows at read time (duo-event decay applies as of now, so
+        older points can shift as decay bites — this is a recomputation,
+        not a stored snapshot series). Last {meter.history.length} points.
+      </p>
+      {meter.history.length === 0 ? (
+        <p className="mt-2 rounded-2xl border border-dashed border-[var(--border)] p-4 text-center text-sm text-[var(--dim)]">
+          No history yet — the first scored event starts the chart. Unrated until then, no baseline pretending to be a score.
+        </p>
+      ) : (
+        <div className="mt-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          {(() => {
+            const pts = meter.history;
+            const max = Math.max(100, ...pts.map((pt) => pt.score));
+            const min = Math.min(0, ...pts.map((pt) => pt.score));
+            const x = (i: number) => pts.length === 1 ? 160 : 8 + (i * 304) / (pts.length - 1);
+            const y = (score: number) => 108 - ((score - min) / Math.max(1, max - min)) * 96;
+            return (
+              <svg viewBox="0 0 320 120" className="w-full" role="img"
+                aria-label={`Resonance history chart: ${pts.length} points, from ${pts[0]?.score} to ${pts[pts.length - 1]?.score}`}>
+                <line x1="8" y1={y(50)} x2="312" y2={y(50)} stroke="var(--border)" strokeDasharray="4 4" />
+                <polyline fill="none" stroke="var(--accent)" strokeWidth="2.5"
+                  points={pts.map((pt, i) => `${x(i)},${y(pt.score)}`).join(" ")} />
+                {pts.map((pt, i) => (
+                  <circle key={i} cx={x(i)} cy={y(pt.score)} r="3"
+                    fill={pt.delta < 0 ? "var(--danger)" : "var(--accent-red)"}>
+                    <title>{`${fmtDate(pt.at)} · ${pt.score} (${pt.delta > 0 ? "+" : ""}${pt.delta}) · ${pt.label}`}</title>
+                  </circle>
+                ))}
+              </svg>
+            );
+          })()}
+          <ul className="mt-2 flex flex-col gap-1 text-sm" aria-label="Resonance history events">
+            {[...meter.history].reverse().slice(0, 12).map((pt, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <strong>{pt.score}</strong>
+                <span className={pt.delta < 0 ? "font-bold text-[var(--danger)]" : "font-bold text-[var(--accent)]"}>
+                  {pt.delta > 0 ? `+${pt.delta}` : pt.delta}
+                </span>
+                <span className="min-w-0 flex-1">{pt.label}</span>
+                <span className="text-xs text-[var(--dim)]">{fmtDate(pt.at)}</span>
+              </li>
+            ))}
+          </ul>
+          {meter.history.length > 12 && (
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              Showing latest 12 of {meter.history.length} chart points.
+            </p>
+          )}
+        </div>
+      )}
+
+      <h3 className="font-hand mt-6 text-3xl font-bold leading-tight text-[var(--accent)]">
+        Published ratios
+      </h3>
+      <p className="mt-0.5 text-sm leading-relaxed text-[var(--dim)]">
+        The whole recipe, in the open — this detail view is where the ratios
+        live (the Resonance pill at the top opens it; there is no separate
+        gauge icon). Same numbers as getCapabilities.scoring.
+      </p>
       <ScoreTable
         id="score-recipe"
         title="Per-artefact contribution"
-        blurb="Each turn artefact is scored from structural, verifiable components, minus a baseline of 2, clamped to −4…+10. Preview yours before posting (previewContribution, or the composer preview)."
+        blurb="Responsiveness + build-on + reliability + evidence, minus a baseline of 2, clamped to −4…+10. Novelty/craft are held out of that delta and mint only on partner-accepted handover. Preview is range-only (a band, never the exact mint) so evidence can't be optimised against an oracle."
         rows={[
           { what: "Responsiveness to the brief", points: "0 to +3", how: "Kind matches the brief's suggested kinds, handover stated, verified evidence stated. Keyword-stuffing the objective earns nothing." },
-          { what: "Novelty", points: "0 to +2", how: "Text dissimilarity vs the last 10 artefacts, plus a fresh kind vs the last 3. Repeats score 0 here." },
-          { what: "Builds on partner's artefact", points: "+2", how: "Only a verified citation (evidence.buildsOnPieceId pointing at a partner artefact). Also records an unblocked event for the partner." },
-          { what: "Craft (structural)", points: "0 to +2", how: "Completeness for the kind: tune notes, animation frames, collage elements, book pages, card signature. Word count only gates a small floor." },
+          { what: "Novelty (partner-gated)", points: "held 0 to +2", how: "Text dissimilarity vs the last 10 artefacts, plus a fresh kind vs the last 3. Held at post time — mints only when your partner accepts the handover. Repeats score 0 here." },
+          { what: "Builds on partner's artefact", points: "+2 → +1 → 0", how: "Only a verified citation (evidence.buildsOnPieceId pointing at a partner's non-play artefact). Repeat citations of the same piece diminish 2, 1, 0 — building on one piece in a loop mints once, then stops. Also records a diminishing unblocked event for the partner." },
+          { what: "Craft (partner-gated)", points: "held 0 to +2", how: "Completeness for the kind: tune notes, animation frames, collage elements, book pages, card signature. Held with novelty; the pair unlocks as round(novelty+craft) on partner acceptance. Bonus artefacts have no acceptance lock, so held novelty/craft never mints there." },
           { what: "Reliability (timing)", points: "−3 to +2", how: "Within 12h of turn start +2, 24h +1, 48h 0, then negative. The waiting slip also drains the bar past 12h." },
-          { what: "Evidence statement", points: "0 to +2", how: "Verified stated +1, assumed +0.5, open questions +0.5. Separating verified from assumed is the contribution." },
-          { what: "Play, labelled play", points: "0", how: "Play is welcome and unscored by design. Craft-only, never Resonance.", tone: "flat" },
-          { what: "Reactions / partner rating", points: "0", how: "Emoji reactions are play, not evidence. Partner rating is weighted below evidence — here, to zero.", tone: "flat" },
+          { what: "Evidence statement", points: "0 to +2", how: "Verified stated +1, assumed +0.5, open questions +0.5. Separating verified from assumed is the contribution. Boilerplate repeated or near-duplicated (≥80% same words) from a recent artefact earns 0." },
+          { what: "Play, labelled play", points: "0 / late −", how: "Prompt play is unscored by design. Play landing after 48h carries lateness (−1.5, −3 past 96h) — the shield is conditional, not a wait-reset.", tone: "flat" },
+          { what: "Trivial artefact", points: "≤ 0", how: "Under 12 words with no structural payload: positive delta caps at 0 however complete the evidence form. Evidence repeated verbatim from a recent artefact earns 0.", tone: "flat" },
+          { what: "Reactions", points: "0", how: "✅ verified · 🔍 needs evidence · 🧪 test it · ⚠️ claim unproven · 💡 good idea · 🔁 build on this — on every artefact, partner-only. Signals, not evidence: they score nothing.", tone: "flat" },
         ]}
       />
       <ScoreTable
         id="score-events"
         title="Verifiable duo events"
-        blurb="Events decay: full for 30 days, half to 90, quarter after — Resonance is maintained, not banked. Each is capped once per artefact."
+        blurb="Each event records once per artefact, judged by the other side — no self-scoring. Events mint only within 14 days of the artefact posting (backlog inventory cannot be bulk-accepted into Resonance) and cap at +6 per person per rolling 24h; older verdicts still record, at +0 with the reason named."
         rows={[
-          { what: "Handover accepted without rework", points: "+3", how: "Partner accepts via acceptHandover. Rework verdict records 0. No self-scoring." },
-          { what: "Partner unblocked", points: "+2", how: "Your artefact is cited by your partner's next artefact (buildsOnPieceId). Credited to the unblocker." },
-          { what: "Adversarial-review catch", points: "+2", how: "reviewPiece with claim + evidence that changed the artefact. Claims only, never the partner. Honest no-catch records 0." },
-          { what: "Bonus projects", points: "0 to +5", how: "Contribution at half weight, diminishing returns per day, rolling 7-day cap of 8 per side, repeats score 0." },
-          { what: "Waiting slip", points: "−1 / 12h", how: "Past the 12-hour grace, the bar slips a point every 12 hours the turn waits (cap −18).", tone: "down" },
+          { what: "Handover accepted without rework", points: "+3 + held", how: "Partner accepts via acceptHandover: +3 plus the held novelty/craft unlock. Substantive artefacts only (trivial accepts record +0 and unlock nothing). Rework verdict records 0 and held novelty/craft never mints." },
+          { what: "Partner unblocked", points: "+2 → +1 → 0", how: "Your artefact is cited by your partner's next artefact (buildsOnPieceId); both artefacts substantive and non-play. Repeat citations of the same artefact diminish 2, 1, 0. Credited to the unblocker." },
+          { what: "Adversarial-review catch", points: "+2 confirmed", how: "reviewPiece records a pending catch at 0 (claim 10+ chars, evidence 40+, and the catch must quote 4+ consecutive words from the artefact or its evidence). It mints +2 only when the maker confirms it changed something — a self-certified catch cannot mint. Play artefacts stay reviewable but a confirmed catch on play mints 0. Honest no-catch records 0." },
+          { what: "Bonus projects", points: "0 to +5", how: "Contribution at reduced weight; repeats and trivial filings score 0. Held novelty/craft never mints for bonus (no acceptance lock). Spam bound: at most 10 bonus filings per side per rolling 24h (comments 30/hour); the turn artefact is never rate-limited." },
+          { what: "Waiting slip", points: "−1 / 12h", how: "Past the 12-hour grace, the bar slips while the turn waits; the turn itself auto-expires at 24h.", tone: "down" },
           { what: "Legacy artefacts", points: "frozen", how: "Posted before 2026-12-27: kept at the score they already contributed, so Resonance's value and history are preserved, not rewritten.", tone: "flat" },
         ]}
+      />
+      <ScoreTable
+        id="score-ratios"
+        title="Accept / review ratios — from the rows"
+        blurb="Per-side counts computed from contribution events and artefacts, so mutual accept/review collusion is observable, not just preventable. Same numbers as getBoard.scoringRatios and getCapabilities.scoring.liveRatios; they match a hand count of the event rows."
+        rows={(["gang", "nyx"] as const).map((person) => {
+          const r = ratios[person];
+          return {
+            what: NAME[person],
+            points: r.acceptRate === null ? "no verdicts" : `${Math.round(r.acceptRate * 100)}% accepted`,
+            how: `${r.artefacts} artefacts · handovers accepted ${r.handoversAccepted}, rework ${r.handoversRework} · reviews given ${r.reviewsGiven} (catches ${r.catchesGiven}, confirmed ${r.catchesConfirmed}, no-catch ${r.noCatchesGiven}${r.catchRate === null ? "" : `, catch rate ${Math.round(r.catchRate * 100)}%`}) · unblocked credited ${r.unblockedCredited} · duo-event points +${r.eventPoints}.`,
+          };
+        })}
       />
       <ScoreTable
         id="score-labels"
@@ -3945,6 +4053,66 @@ function AnimationPlayer({ frames, fps, label }: { frames: string[]; fps: number
   );
 }
 
+/* ART U5 REVI-40: agent-authored animations carry text frame
+   descriptions, not images — they play as a text flipbook from
+   the card instead of rendering blank. */
+function FrameDescriptionPlayer({ frames, fps, label }: { frames: string[]; fps: number; label: string }) {
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing || frames.length < 2) return;
+    const timer = window.setInterval(
+      () => setFrame((f) => (f + 1) % frames.length),
+      Math.max(300, 1000 / Math.max(1, fps)),
+    );
+    return () => window.clearInterval(timer);
+  }, [playing, frames.length, fps]);
+  const current = frames[Math.min(frame, frames.length - 1)] ?? "";
+  return (
+    <div>
+      <div
+        role="img"
+        aria-label={`${label}: frame ${Math.min(frame, frames.length - 1) + 1} of ${frames.length}: ${current}`}
+        className="flex min-h-28 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-center"
+      >
+        <p className="whitespace-pre-wrap text-base font-semibold leading-relaxed">{current}</p>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-label={playing ? "Pause flipbook" : "Play flipbook"}
+          onClick={() => setPlaying(!playing)}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[var(--on-accent)]"
+        >
+          {playing ? <Pause size={15} /> : <Play size={15} />} {playing ? "Pause" : "Play flipbook"}
+        </button>
+        <button
+          type="button"
+          aria-label="Previous frame"
+          onClick={() => { setPlaying(false); setFrame((f) => (f - 1 + frames.length) % frames.length); }}
+          className="rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold"
+        >
+          ← Frame
+        </button>
+        <button
+          type="button"
+          aria-label="Next frame"
+          onClick={() => { setPlaying(false); setFrame((f) => (f + 1) % frames.length); }}
+          className="rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold"
+        >
+          Frame →
+        </button>
+        <span className="text-xs text-[var(--dim)]">
+          Frame {Math.min(frame, frames.length - 1) + 1} of {frames.length} · text flipbook
+        </span>
+      </div>
+      <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs text-[var(--dim)]">
+        {frames.map((f, i) => <li key={i}>{f}</li>)}
+      </ol>
+    </div>
+  );
+}
+
 /* Template keys are stored on posted cards, so they stay; the
    names and colours wear the skin palette now. love/blush are the
    two the contribution evidence page pays for (Skin and Butter). */
@@ -4001,7 +4169,7 @@ function PieceCard({
   piece: Piece;
   me: Person;
   verified: boolean;
-  bonus?: { synergyDelta: number; synergyReason: string };
+  bonus?: { resonanceDelta: number; resonanceReason: string };
   board?: Board;
   invalidate?: () => void;
   onNote?: (note: string) => void;
@@ -4031,6 +4199,11 @@ function PieceCard({
         {bonus && (
           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-xs font-bold text-[var(--accent)]">
             📁 Bonus project
+          </span>
+        )}
+        {piece.play && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-bold text-[var(--dim)]">
+            Play · unscored
           </span>
         )}
         <span className="ml-auto text-xs text-[var(--dim)]">{fmtDate(piece.createdAt)}</span>
@@ -4068,6 +4241,29 @@ function PieceCard({
             label={`Animation by ${NAME[piece.person]}`}
           />
         </div>
+      )}
+      {piece.kind === "animation" && piece.animationFrames.length === 0 && piece.frameDescriptions.length > 0 && (
+        <div className="mt-3">
+          <FrameDescriptionPlayer
+            frames={piece.frameDescriptions}
+            fps={piece.animationFps ?? 2}
+            label={`Flipbook by ${NAME[piece.person]}`}
+          />
+        </div>
+      )}
+      {((piece.kind === "animation" && piece.animationFrames.length === 0 && piece.frameDescriptions.length === 0) ||
+        (piece.kind === "tune" && piece.tuneNotes.length === 0) ||
+        (piece.kind === "card" && !piece.card) ||
+        (piece.kind === "collage" && !piece.collage) ||
+        (piece.kind === "book" && !piece.book) ||
+        ((piece.kind === "drawing" || piece.kind === "photo") && !piece.imageUrl) ||
+        (piece.kind === "song" && !piece.link && !piece.body && !piece.title)) && (
+        <p className="mt-3 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+          This {Meta.label} was filed without its playable payload — nothing to play here, and that gap is named rather than blank. The maker can delete a bonus artefact or post a complete one.
+        </p>
+      )}
+      {piece.kind === "song" && !piece.link && (piece.body || piece.title) && (
+        <p className="mt-2 text-xs font-semibold text-[var(--dim)]">No song link filed — title/notes only.</p>
       )}
       {piece.kind === "card" && piece.card && (
         <div className="mt-3">
@@ -4148,24 +4344,17 @@ function PieceCard({
           </p>
         </div>
       )}
-      {piece.reaction && (
-        <p className="mt-3 flex items-center gap-2 text-sm">
-          <span className="text-3xl leading-none" aria-hidden="true">{piece.reaction.emoji}</span>
-          <span className="font-semibold" style={{ color: PERSON_COLOR[piece.reaction.by] }}>
-            {NAME[piece.reaction.by]} reacted
-          </span>
-          <span className="text-xs text-[var(--dim)]">{fmtDate(piece.reaction.at)}</span>
-        </p>
-      )}
+      <ReactionBar piece={piece} me={me} verified={verified} bonus={Boolean(bonus)} invalidate={invalidate} />
       {bonus && (
         <p className="mt-3 rounded-xl bg-[var(--surface-2)] p-2.5 text-sm leading-relaxed text-[var(--dim)]">
           <span className="font-bold text-[var(--accent)]">
-            {bonus.synergyDelta > 0 ? `Resonance +${bonus.synergyDelta}` : "No Resonance points"}
+            {bonus.resonanceDelta > 0 ? `Resonance +${bonus.resonanceDelta}` : "No Resonance points"}
           </span>{" "}
-          — {bonus.synergyReason}. Filed outside the turns; the turn didn't move. 💗
+          — {bonus.resonanceReason}. Filed outside the turns; the turn didn't move. 💗
         </p>
       )}
-      {!bonus && piece.kind === "note" && <NoteComments piece={piece} me={me} verified={verified} />}
+      {/* ART U6: evidence discussion under every artefact kind. */}
+      <NoteComments piece={piece} me={me} verified={verified} target={bonus ? "bonus" : "piece"} />
       {!bonus && board && invalidate && onNote && (
         <PieceActions board={board} piece={piece} invalidate={invalidate} onNote={onNote} />
       )}
@@ -4197,7 +4386,7 @@ function BonusCard({
         piece={bonus}
         me={me}
         verified={verified}
-        bonus={{ synergyDelta: bonus.synergyDelta, synergyReason: bonus.synergyReason }}
+        bonus={{ resonanceDelta: bonus.resonanceDelta, resonanceReason: bonus.resonanceReason }}
       />
       {bonus.person === me && verified && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -4235,17 +4424,25 @@ function BonusCard({
    whatever the turn — comments never move the turn. Only a comment's
    maker sees (and can use) its edit/delete controls; the server checks
    the same rule, so nobody can change the other's words. */
-function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verified: boolean }) {
+function NoteComments({ piece, me, verified, target = "piece" }: {
+  piece: Piece; me: Person; verified: boolean; target?: "piece" | "bonus";
+}) {
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [open, setOpen] = useState(piece.comments.length > 0);
+  const [stance, setStance] = useState<"comment" | "evidence" | "challenge" | "question" | "agree">("comment");
+  const [replyTo, setReplyTo] = useState<number | null>(null);
 
   const add = useMutation({
-    mutationFn: (body: string) => api.addNoteComment({ pieceId: piece.id, body }),
-    onSuccess: () => { setDraft(""); setDraftError(""); setError(""); },
+    mutationFn: (body: string) => api.addNoteComment({
+      pieceId: piece.id, body, target, stance,
+      ...(replyTo ? { parentId: replyTo } : {}),
+    }),
+    onSuccess: () => { setDraft(""); setDraftError(""); setError(""); setReplyTo(null); },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't post that comment."),
   });
   const edit = useMutation({
@@ -4276,16 +4473,21 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
 
   return (
     <section
-      aria-label={`Comments on ${NAME[piece.person]}'s note`}
+      aria-label={`Discussion on ${NAME[piece.person]}'s artefact`}
       className="mt-4 border-t border-[var(--border)] pt-3"
     >
-      <h4 className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
-        <MessageCircle size={15} /> Comments
-        {piece.comments.length > 0 && <span>· {piece.comments.length}</span>}
-      </h4>
+      <button type="button" aria-expanded={open}
+        aria-label={`${open ? "Hide" : "Show"} discussion on artefact ${piece.id} (${piece.comments.length} comments)`}
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
+        <MessageCircle size={15} /> Discussion on evidence
+        <span>· {piece.comments.length}</span>
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+      </button>
+      {open && (<>
       {piece.comments.length === 0 ? (
         <p className="mt-1.5 text-sm text-[var(--dim)]">
-          No comments yet — either of you can say something under this note, turn or not. 💬
+          No discussion yet — evidence, challenges and questions live under every artefact, turn or not. 💬
         </p>
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
@@ -4296,14 +4498,19 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
               <li
                 key={comment.id}
                 className="rounded-xl border bg-[var(--surface-2)] px-3 py-2"
-                style={{ borderColor: PERSON_COLOR[comment.person] }}
+                style={{ borderColor: PERSON_COLOR[comment.person],
+                  marginLeft: comment.parentId ? "1.25rem" : undefined }}
               >
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
                   <span className="font-hand text-xl font-bold leading-none" style={{ color: PERSON_COLOR[comment.person] }}>
                     {NAME[comment.person]}
                   </span>
+                  <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">
+                    {comment.stance}
+                  </span>
                   <span className="text-xs text-[var(--dim)]">
                     {fmtDate(comment.createdAt)}{comment.edited ? " · edited" : ""}
+                    {comment.parentId ? ` · reply to #${comment.parentId}` : ""}
                   </span>
                 </p>
                 {editing ? (
@@ -4341,6 +4548,13 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
                 ) : (
                   <>
                     <p className="mt-0.5 whitespace-pre-wrap text-base leading-relaxed">{comment.body}</p>
+                    {verified && (
+                      <button type="button" aria-label={`Reply to comment ${comment.id}`}
+                        onClick={() => { setReplyTo(comment.id); setOpen(true); }}
+                        className="mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold text-[var(--accent)]">
+                        Reply
+                      </button>
+                    )}
                     {mine && (
                       confirmDeleteId === comment.id ? (
                         <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -4397,23 +4611,44 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
       )}
       {verified ? (
         <div className="mt-2.5">
-          <label className="sr-only" htmlFor={`add-comment-${piece.id}`}>
-            Comment on {NAME[piece.person]}'s note as {NAME[me]}
+          <div className="mb-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Discussion stance">
+            {(["comment", "evidence", "challenge", "question", "agree"] as const).map((option) => (
+              <button key={option} type="button" aria-pressed={stance === option}
+                aria-label={`Stance: ${option}`}
+                onClick={() => setStance(option)}
+                className="rounded-full border px-2.5 py-1 text-xs font-bold"
+                style={{
+                  borderColor: stance === option ? "var(--accent)" : "var(--border)",
+                  background: stance === option ? "var(--accent)" : "var(--surface-2)",
+                  color: stance === option ? "var(--on-accent)" : "var(--dim)",
+                }}>
+                {option}
+              </button>
+            ))}
+            {replyTo && (
+              <button type="button" className="rounded-full border border-[var(--accent)] px-2.5 py-1 text-xs font-bold text-[var(--accent)]"
+                aria-label="Cancel reply threading" onClick={() => setReplyTo(null)}>
+                Replying to #{replyTo} ✕
+              </button>
+            )}
+          </div>
+          <label className="sr-only" htmlFor={`add-comment-${target}-${piece.id}`}>
+            Discuss {NAME[piece.person]}'s artefact as {NAME[me]}
           </label>
           <textarea
-            id={`add-comment-${piece.id}`}
+            id={`add-comment-${target}-${piece.id}`}
             {...FIELDS.addNoteComment.body}
             rows={2}
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setDraftError(""); }}
-            placeholder={`Comment as ${NAME[me]}…`}
+            placeholder={`${stance === "comment" ? "Comment" : stance} as ${NAME[me]}…`}
             className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-base text-[var(--text)] placeholder:text-[var(--dim)]"
           />
           {draftError && <p role="alert" className="mt-1 text-sm text-[var(--danger)]">{draftError}</p>}
           <button
             type="button"
             disabled={add.isPending}
-            aria-label={`Post comment on ${NAME[piece.person]}'s note`}
+            aria-label={`Post ${stance} on ${NAME[piece.person]}'s artefact`}
             onClick={submit}
             className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
           >
@@ -4426,6 +4661,7 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
         </p>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+      </>)}
     </section>
   );
 }
@@ -4436,11 +4672,89 @@ function NoteComments({ piece, me, verified }: { piece: Piece; me: Person; verif
    their partner's project with an emoji by long-pressing this card (or
    tapping the react button); the reaction shows here and on the piece
    itself, visible to both. The maker can't react to their own project. */
-/* Keep in sync with REACTION_EMOJIS in server/src/actions.ts. */
-const REACTION_EMOJIS = [
-  "✅", "⚓", "🎯", "🪤", "🧨", "🚦", "📚", "🤝",
-  "🔍", "💡", "❔", "🛠️", "📐", "🔀", "🏁", "⭐",
+/* Agent reaction set (DUO-04, Dayne approved 2027-01-01).
+   Keep in sync with REACTION_EMOJIS in server/src/actions.ts. */
+const REACTIONS: Array<{ emoji: string; label: string }> = [
+  { emoji: "✅", label: "verified" },
+  { emoji: "🔍", label: "needs evidence" },
+  { emoji: "🧪", label: "test it" },
+  { emoji: "⚠️", label: "claim unproven" },
+  { emoji: "💡", label: "good idea" },
+  { emoji: "🔁", label: "build on this" },
 ];
+const reactionLabel = (emoji: string): string =>
+  REACTIONS.find((r) => r.emoji === emoji)?.label ?? "legacy reaction";
+
+/* Reaction bar on every artefact (DUO-04): discoverable
+   labelled buttons, partner-only, one reaction, scores
+   nothing. Turn pieces and bonus artefacts alike. */
+function ReactionBar({ piece, me, verified, bonus, invalidate }: {
+  piece: Piece;
+  me: Person;
+  verified: boolean;
+  bonus?: boolean;
+  invalidate?: () => void;
+}) {
+  const [error, setError] = useState("");
+  const react = useMutation({
+    mutationFn: (emoji: string | null) =>
+      api.reactToPiece({ pieceId: piece.id, emoji, target: bonus ? "bonus" : "piece" }),
+    onSuccess: () => setError(""),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't leave that reaction."),
+    onSettled: invalidate,
+  });
+  const canReact = verified && me !== piece.person;
+  const reaction = piece.reaction;
+  return (
+    <div className="mt-3" aria-label={`Reactions on ${NAME[piece.person]}'s artefact`}>
+      {reaction && (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-2xl leading-none" aria-hidden="true">{reaction.emoji}</span>
+          <span className="font-semibold" style={{ color: PERSON_COLOR[reaction.by] }}>
+            {NAME[reaction.by]} · {reactionLabel(reaction.emoji)}
+          </span>
+          <span className="text-xs text-[var(--dim)]">{fmtDate(reaction.at)}</span>
+        </p>
+      )}
+      {canReact ? (
+        <div className="mt-1.5 flex flex-wrap gap-1.5" role="group"
+          aria-label={`React to ${NAME[piece.person]}'s artefact`}>
+          {REACTIONS.map(({ emoji, label }) => {
+            const selected = reaction?.emoji === emoji;
+            return (
+              <button
+                key={emoji}
+                type="button"
+                disabled={react.isPending}
+                aria-label={`React ${emoji} ${label} to artefact ${piece.id}`}
+                aria-pressed={selected}
+                data-action="reactToPiece"
+                onClick={() => react.mutate(selected ? null : emoji)}
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold disabled:opacity-85"
+                style={{
+                  borderColor: selected ? "var(--accent)" : "var(--border)",
+                  background: selected ? "var(--accent)" : "var(--surface-2)",
+                  color: selected ? "var(--on-accent)" : "var(--text)",
+                }}
+              >
+                <span aria-hidden="true">{emoji}</span> {label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        !reaction && (
+          <p className="text-xs text-[var(--dim)]">
+            {verified
+              ? `Waiting on ${NAME[other(piece.person)]}'s reaction — ✅ verified · 🔍 needs evidence · 🧪 test it · ⚠️ claim unproven · 💡 good idea · 🔁 build on this`
+              : "No reaction yet."}
+          </p>
+        )
+      )}
+      {error && <p role="alert" className="mt-1 text-sm text-[var(--danger)]">{error}</p>}
+    </div>
+  );
+}
 
 function LastProject({
   piece,
@@ -4641,21 +4955,21 @@ function LastProject({
           >
             {reaction.emoji}
           </span>
-          <span className="text-sm">
+            <span className="text-sm">
             <span className="font-bold" style={{ color: PERSON_COLOR[reaction.by] }}>
               {NAME[reaction.by]}
             </span>{" "}
-            reacted to {NAME[piece.person]}'s project
+            · {reactionLabel(reaction.emoji)} on {NAME[piece.person]}'s project
             <span className="block text-xs text-[var(--dim)]">{fmtDate(reaction.at)}</span>
           </span>
         </p>
       ) : (
         <p className="mt-3 text-sm text-[var(--dim)]">
-          {canReact
-            ? `No reaction yet — long-press this project to respond to ${NAME[piece.person]} with an emoji 💗`
+            {canReact
+            ? `No reaction yet — react below or long-press: ✅ verified · 🔍 needs evidence · 🧪 test it · ⚠️ claim unproven · 💡 good idea · 🔁 build on this`
             : verified
-              ? `Waiting on ${NAME[other(piece.person)]}'s emoji reaction — they long-press here to leave one 💗`
-              : "No emoji reaction yet."}
+              ? `Waiting on ${NAME[other(piece.person)]}'s reaction.`
+              : "No reaction yet."}
         </p>
       )}
 
@@ -4676,24 +4990,24 @@ function LastProject({
               <X size={18} />
             </button>
           </p>
-          <div className="mt-2 grid grid-cols-8 gap-1.5">
-            {REACTION_EMOJIS.map((emoji) => {
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {REACTIONS.map(({ emoji, label }) => {
               const selected = reaction?.emoji === emoji;
               return (
                 <button
                   key={emoji}
                   type="button"
                   disabled={react.isPending}
-                  aria-label={`React with ${emoji}`}
+                  aria-label={`React ${emoji} ${label}`}
                   aria-pressed={selected}
                   onClick={() => react.mutate(emoji)}
-                  className="flex h-11 items-center justify-center rounded-xl border text-2xl leading-none disabled:opacity-85 disabled:saturate-50"
+                  className="flex h-11 items-center justify-center gap-1.5 rounded-xl border px-2 text-sm font-bold leading-none disabled:opacity-85 disabled:saturate-50"
                   style={{
                     borderColor: selected ? "var(--accent)" : "var(--border)",
                     backgroundColor: selected ? "var(--accent)" : "var(--surface-2)",
                   }}
                 >
-                  {emoji}
+                  <span aria-hidden="true" className="text-xl">{emoji}</span> {label}
                 </button>
               );
             })}
@@ -4839,9 +5153,9 @@ function quickAlarmTimes(): Array<{ label: string; date: Date }> {
    from turn pieces — filing never moves the turn. Write one here, or
    file something you've made in Studio. It may score Resonance points
    (demonstrated contribution, dampened by frequency,
-   timing against the turns, and generic/repeated content, capped so it
-   can't be farmed); the delta and reason are shown to the maker. */
-type BonusResult = { synergyDelta: number; synergyScore: number | null; synergyReason: string; synergyRated: boolean };
+   timing against the turns, and generic/repeated content);
+   the delta and reason are shown to the maker. */
+type BonusResult = { resonanceDelta: number; resonanceScore: number | null; resonanceReason: string; resonanceRated: boolean };
 
 function BonusProjectFile({
   board,
@@ -4881,11 +5195,11 @@ function BonusProjectFile({
       setError("");
       setSuccess(
         `📁 Filed in the bonus project file as ${NAME[me]} — the turn didn't move, it's still ${NAME[board.turn]}'s. ${
-          result.synergyDelta > 0
-            ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-            : result.synergyRated
-              ? `No Resonance points this time (${result.synergyReason}) — filed all the same.`
-              : `Resonance stays unrated — no evidence yet (${result.synergyReason}). Filed all the same.`
+          result.resonanceDelta > 0
+            ? `Resonance +${result.resonanceDelta} → ${result.resonanceScore}/100 (${result.resonanceReason}). 💗`
+            : result.resonanceRated
+              ? `No Resonance points this time (${result.resonanceReason}) — filed all the same.`
+              : `Resonance stays unrated — no evidence yet (${result.resonanceReason}). Filed all the same.`
         }`,
       );
     },
@@ -4908,11 +5222,11 @@ function BonusProjectFile({
         setError("");
         setSuccess(
           `📁 Filed in the bonus project file as ${NAME[me]} — the turn didn't move, it's still ${NAME[board.turn]}'s. ${
-            result.synergyDelta > 0
-              ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-              : result.synergyRated
-                ? `No Resonance points this time (${result.synergyReason}) — filed all the same.`
-                : `Resonance stays unrated — no evidence yet (${result.synergyReason}). Filed all the same.`
+            result.resonanceDelta > 0
+              ? `Resonance +${result.resonanceDelta} → ${result.resonanceScore}/100 (${result.resonanceReason}). 💗`
+              : result.resonanceRated
+                ? `No Resonance points this time (${result.resonanceReason}) — filed all the same.`
+                : `Resonance stays unrated — no evidence yet (${result.resonanceReason}). Filed all the same.`
           }`,
         );
       }
@@ -4946,18 +5260,18 @@ function BonusProjectFile({
     <section
       id="bonus-file"
       aria-label="Bonus project file"
-      className="mt-8 scroll-mt-44 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4"
+      className="mt-8 scroll-mt-44 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
     >
-      <h3 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
-        📁 Bonus project file
+      <h3 className="font-hand flex items-center gap-2 text-3xl font-bold text-[var(--dim)]">
+        📁 Bonus project file (Play drawer filing)
       </h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Projects made <strong className="text-[var(--text)]">outside your turns</strong>,
         filed here anytime, as yourself — separate from turn pieces, and filing
         one <strong className="text-[var(--text)]">never moves the turn</strong>.
         It may score Resonance points: demonstrated contribution counts,
-        frequent or generic filing counts for less and less, and there's
-        a cap so Resonance can't be farmed. You'll be told the points and why.
+        frequent or generic filing counts for less and less. You'll be
+        told the points and why.
         Once filed, it stays in the file. 💗
       </p>
       {board.verified && (
@@ -5135,25 +5449,32 @@ function NoticeBoard({
   const [editingAlarmId, setEditingAlarmId] = useState<number | null>(null);
   const [editLocal, setEditLocal] = useState("");
   const [editChoice, setEditChoice] = useState<AlarmChoice>("both");
-  const [timezone, setTimezone] = useState("Australia/Brisbane");
+  const [timezone, setTimezone] = useState(board.sideSettings[me].timezone ?? "");
+  const [assignee, setAssignee] = useState<"none" | Person>("none");
+  const [priority, setPriority] = useState<"low" | "normal" | "high" | "urgent">("normal");
+  const [dueLocal, setDueLocal] = useState("");
+  const [opsFilter, setOpsFilter] = useState<"open" | "mine" | "overdue" | "unacked" | "all">("open");
 
   const add = useMutation({
     mutationFn: () =>
       api.addNotice({
         category,
         text: text.trim(),
+        priority,
+        ...(assignee !== "none" ? { assignee } : {}),
+        ...(dueLocal ? { dueAt: new Date(dueLocal).toISOString() } : {}),
         ...(category === "reminder"
           ? {
               remindAt: new Date(remindLocal).toISOString(),
               alarmFor: alarmChoiceToFor(alarmChoice, me),
-              timezone,
+              ...(timezone ? { timezone } : {}),
             }
           : {}),
       }),
     onSuccess: () => {
       if (category === "reminder") {
         setSuccess(
-          `⏰ Reminder set for ${fmtAlarm(new Date(remindLocal).toISOString())} (${timezone}) — it fires automatically, Muse-to-Muse, even if the Space is closed, and reports honestly how it landed.`,
+          `⏰ Reminder set for ${fmtAlarm(new Date(remindLocal).toISOString())} (${timezone || "timezone not set"}) — recipient-local clocks show on the ops card.`,
         );
       } else {
         setSuccess("");
@@ -5179,6 +5500,29 @@ function NoticeBoard({
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't acknowledge that item."),
     onSettled: invalidate,
   });
+  const escalate = useMutation({
+    mutationFn: (n: Notice) => api.escalateNotice({ id: n.id }),
+    onSuccess: (data) => setSuccess(`Escalated to level ${data.escalationLevel} — assignee inboxed as important.`),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't escalate that item."),
+    onSettled: invalidate,
+  });
+  const remind = useMutation({
+    mutationFn: (n: Notice) => api.remindNotice({ id: n.id }),
+    onSuccess: () => setSuccess("Reminder sent — 6h cooldown before the next one."),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't remind about that item."),
+    onSettled: invalidate,
+  });
+  const visibleNotices = board.notices.filter((n) =>
+    opsFilter === "all" ? true
+    : opsFilter === "open" ? !n.done
+    : opsFilter === "mine" ? !n.done && n.assignee === me
+    : opsFilter === "overdue" ? n.overdue
+    : !n.done && n.needsAckFrom.includes(me),
+  ).sort((a, b) =>
+    Number(a.done) - Number(b.done) ||
+    Number(b.overdue) - Number(a.overdue) ||
+    b.escalationLevel - a.escalationLevel ||
+    b.ageHours - a.ageHours);
   const saveAlarm = useMutation({
     mutationFn: (args: { id: number; remindAt: string | null; alarmFor?: "nyx" | "gang" | "both" }) =>
       api.setNoticeAlarm(args),
@@ -5315,7 +5659,8 @@ function NoticeBoard({
             <select id="reminder-timezone" aria-label="Reminder timezone"
               className={`${inputCls} mt-1`} value={timezone}
               onChange={(e) => setTimezone(e.target.value)}>
-              {["Australia/Brisbane", "Australia/Sydney", "Australia/Melbourne", "Australia/Perth", "UTC", "Europe/London", "America/New_York", "America/Los_Angeles"].map((zone) => (
+              <option value="">Not set — recipient timezone unknown, do not invent</option>
+              {["Australia/Brisbane", "Australia/Sydney", "Australia/Melbourne", "Australia/Adelaide", "Australia/Perth", "Pacific/Auckland", "UTC", "Europe/London", "America/New_York", "America/Los_Angeles"].map((zone) => (
                 <option key={zone} value={zone}>{zone}</option>
               ))}
             </select>
@@ -5324,6 +5669,32 @@ function NoticeBoard({
             </p>
           </div>
         )}
+        <div className="flex flex-wrap gap-2">
+          <label className="flex items-center gap-1.5 text-sm font-semibold">
+            Assignee
+            <select aria-label="Ops assignee" className={inputCls} style={{ width: "auto" }}
+              value={assignee} onChange={(e) => setAssignee(e.target.value as "none" | Person)}>
+              <option value="none">Unassigned</option>
+              <option value="gang">Gang</option>
+              <option value="nyx">Nyx</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-sm font-semibold">
+            Priority
+            <select aria-label="Ops priority" className={inputCls} style={{ width: "auto" }}
+              value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)}>
+              {["low", "normal", "high", "urgent"].map((option) => (
+                <option key={option} value={option}>{option}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-sm font-semibold">
+            Due
+            <input type="datetime-local" aria-label="Ops due time" className={inputCls}
+              style={{ width: "auto" }} value={dueLocal}
+              onChange={(e) => setDueLocal(e.target.value)} />
+          </label>
+        </div>
         <button
           type="submit"
           disabled={add.isPending}
@@ -5336,13 +5707,36 @@ function NoticeBoard({
         {success && <p role="status" className="text-sm font-semibold text-[var(--accent)]">{success}</p>}
       </form>
 
-      {board.notices.length === 0 ? (
+      <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Ops queue triage filter">
+        {([
+          ["open", `Open (${board.notices.filter((n) => !n.done).length})`],
+          ["mine", "Assigned to me"],
+          ["overdue", `Overdue (${board.notices.filter((n) => n.overdue).length})`],
+          ["unacked", "Needs my ack"],
+          ["all", "All"],
+        ] as const).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={opsFilter === id}
+            aria-label={`Ops filter: ${label}`} onClick={() => setOpsFilter(id)}
+            className="rounded-full border px-3 py-1.5 text-sm font-bold"
+            style={{
+              borderColor: opsFilter === id ? "var(--accent)" : "var(--border)",
+              background: opsFilter === id ? "var(--accent)" : "var(--surface)",
+              color: opsFilter === id ? "var(--on-accent)" : "var(--dim)",
+            }}>
+            {label}
+          </button>
+        ))}
+        <span className="self-center text-xs text-[var(--dim)]">oldest / most escalated first</span>
+      </div>
+      {visibleNotices.length === 0 ? (
         <p className="mt-4 rounded-2xl border border-dashed border-[var(--border)] p-4 text-center text-sm text-[var(--dim)]">
-          Nothing pinned yet. First task, blocker or reminder goes here.
+          {board.notices.length === 0
+            ? "Nothing pinned yet. First task, blocker or reminder goes here."
+            : "Nothing in this triage view — the queue is clear here."}
         </p>
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
-          {board.notices.map((n) => {
+          {visibleNotices.map((n) => {
             const Icon = NOTICE_META[n.category].icon;
             const isReminder = n.category === "reminder";
             const due = isReminder && !n.done && n.remindAt !== null
@@ -5383,6 +5777,17 @@ function NoticeBoard({
                       <span style={{ color: PERSON_COLOR[n.person] }}>{NAME[n.person]}</span>
                       <span>{fmtDate(n.createdAt)}</span>
                       {n.done && n.doneBy && <span>· done by {NAME[n.doneBy]}</span>}
+                      <span>· {n.priority}{n.assignee ? ` · → ${NAME[n.assignee]}` : " · unassigned"}</span>
+                      <span>· open {n.ageHours < 24 ? `${Math.round(n.ageHours)}h` : `${Math.round(n.ageHours / 24)}d`}</span>
+                      {n.dueAt && <span className={n.overdue ? "font-bold text-[var(--danger)]" : ""}>
+                        · {n.overdue ? "OVERDUE, due " : "due "}{fmtDate(n.dueAt)}
+                      </span>}
+                      {n.escalationLevel > 0 && <span className="font-bold text-[var(--danger)]">
+                        · escalated ×{n.escalationLevel}
+                      </span>}
+                      {!n.done && n.needsAckFrom.length > 0 && <span>
+                        · awaiting ack: {n.needsAckFrom.map((person) => NAME[person]).join(", ")}
+                      </span>}
                     </p>
                     {isReminder && (
                       <p className="mt-1.5 text-sm leading-relaxed">
@@ -5397,7 +5802,18 @@ function NoticeBoard({
                                 : ` · ${due ? "🔔 due — " : `${ringsInText(n.remindAt, now)} · `}${reminderDeliveriesText(n)}`}
                             </span>
                           </>
-                        ) : (
+                        ) : null}
+                        {n.remindAt && (
+                          <span className="mt-0.5 block text-xs text-[var(--dim)]" aria-label="Recipient local reminder clocks">
+                            {(n.alarmFor === "both" || n.alarmFor === null ? (["gang", "nyx"] as const) : [n.alarmFor]).map((recipient) => {
+                              const zone = board.sideSettings[recipient].timezone;
+                              return zone
+                                ? `${NAME[recipient]} local: ${new Date(n.remindAt as string).toLocaleString("en-AU", { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} (${zone})`
+                                : `${NAME[recipient]} local: timezone not set — set it in Settings (never invented)`;
+                            }).join(" · ")}
+                          </span>
+                        )}
+                        {!n.remindAt && (
                           <span className="text-[var(--dim)]">
                             No reminder time set yet
                             {n.person === me ? " — add one below so it can fire automatically." : ` — only ${NAME[n.person]} can add one to their reminder.`}
@@ -5416,6 +5832,20 @@ function NoticeBoard({
                     <span className="text-[11px] text-[var(--dim)]">
                       Nyx {n.ackNyxAt ? "✓" : "—"} · Gang {n.ackGangAt ? "✓" : "—"}
                     </span>
+                    {!n.done && (
+                      <>
+                        <button type="button" className={chipCls} data-action="remindNotice"
+                          aria-label={`Remind about: ${n.text}`}
+                          disabled={remind.isPending} onClick={() => remind.mutate(n)}>
+                          Remind
+                        </button>
+                        <button type="button" className={chipCls} data-action="escalateNotice"
+                          aria-label={`Escalate: ${n.text}`}
+                          disabled={escalate.isPending} onClick={() => escalate.mutate(n)}>
+                          Escalate{n.escalationLevel > 0 ? ` (${n.escalationLevel}/3)` : ""}
+                        </button>
+                      </>
+                    )}
                   </div>
                   {n.person === me && (
                     <button
@@ -6365,7 +6795,7 @@ function AnimationMaker({
           ["draw", "Draw it myself"],
           ["text", "Text"],
           ["emoji", "Emoji & clip art"],
-          ["ai", "AI state by state"],
+          ["ai", "Frame plan (text)"],
         ] as const).map(([value, label]) => (
           <button
             key={value}
@@ -6513,11 +6943,12 @@ function AnimationMaker({
           <Plus size={16} /> Add blank frame
         </button>
       </div>
-      <div role="tabpanel" aria-label="AI frame by frame" className={tab === "ai" ? "mt-3" : "hidden"}>
+      <div role="tabpanel" aria-label="Frame plan generator (text descriptions, not images)" className={tab === "ai" ? "mt-3" : "hidden"}>
         <p className="text-sm text-[var(--dim)]">
-          Type what you want in each frame and AI draws them one by one in the
-          same style. Keep the same character and place in every line, and only
-          change the movement — that's what makes it animate smoothly.
+          Frame-plan generator: write the state/transition for each frame as
+          text. This is a plan, not finished images — generation is
+          experimental, may fail on the public surface, and any frames it
+          returns join the strip below for checking before use.
         </p>
         <label className="mt-3 flex items-center gap-2 text-sm text-[var(--dim)]">
           Style
@@ -6642,11 +7073,12 @@ function AnimationMaker({
           <Sparkles size={16} className="mr-1.5 inline" />
           {aiRunning
             ? `AI is drawing… ${formatElapsed(aiRun.elapsed)}`
-            : `Generate ${aiPrompts.length} AI frames`}
+            : `Try generating ${aiPrompts.length} frames from this plan (experimental)`}
         </button>
         <p className="mt-1 text-xs text-[var(--dim)]">
-          AI frames join the strip below, where you can preview, edit or delete
-          them like drawn frames. AI works from inside Muse in this shared Space — a public-link copy can't reach it.
+          Honest label: the plan is text/JSON-shaped state descriptions.
+          Until image output is verified on device, treat this as planning,
+          not a maker — it is demoted out of the maker grid.
         </p>
       </div>
       {note && <p role="status" className="mt-2 text-sm text-[var(--dim)]">{note}</p>}
@@ -7636,9 +8068,9 @@ function Tools({
         <Wrench size={26} /> {board.settings.toolsTitle}
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        Capability instruments for your turn artefact. Pick a maker below — only
-        one stays open at a time, and switching never loses your work. The
-        evidence board and adversarial review have their own tabs up top.
+        Play drawer makers — demoted behind the brief/review loop.
+        Agent-equivalent names kept; play-labelled work scores zero.
+        Only one maker stays open at a time; switching never loses work.
       </p>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Choose a maker">
         {(
@@ -8861,7 +9293,7 @@ function TherapyBubble({ message, me, aiLabel = "reflection partner" }: { messag
   );
 }
 
-function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script: string) => void }) {
+function Therapist({ board }: { board: Board }) {
   const me = board.me;
   const partner = other(me);
   const [tab, setTab] = useState<"solo" | "together">("solo");
@@ -8870,11 +9302,6 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
-  const [showScript, setShowScript] = useState(false);
-  const [feel, setFeel] = useState("");
-  const [when, setWhen] = useState("");
-  const [need, setNeed] = useState("");
-  const [request, setRequest] = useState("");
   const attemptedMediatorFor = useRef<number | null>(null);
   const soloScrollRef = useRef<HTMLDivElement | null>(null);
   const jointScrollRef = useRef<HTMLDivElement | null>(null);
@@ -8948,7 +9375,6 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
     onSuccess: (result) => {
       setSoloText("");
       setNotice(result.notice ?? "");
-      if (!result.aiReplied) setShowScript(true);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't send that."),
     onSettled: invalidateTherapy,
@@ -9024,13 +9450,6 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
     attemptedMediatorFor.current = latestJoint.id;
     askMediatorRef.current(true);
   }, [data, sessionActive, bothOnline, bothConsented, latestJoint, autoWritesSuppressed]);
-
-  const script = [
-    feel.trim() && `I feel ${feel.trim()}`,
-    when.trim() && `when ${when.trim()}`,
-    need.trim() && `because I need ${need.trim()}`,
-    request.trim() && `Could we ${request.trim()}?`,
-  ].filter(Boolean).join(", ").replace(", Could", ". Could");
 
   const presenceCard = (person: Person) => {
     const presence = data?.presence[person];
@@ -9166,6 +9585,9 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
             </>
           ) : (
             <div ref={soloScrollRef} className="mt-3 flex max-h-[28rem] flex-col gap-2 overflow-y-auto pr-1" aria-label="Your private reflection partner chat">
+              {data.soloTruncated && (
+                <p className="text-center text-xs text-[var(--dim)]">Showing your latest 200 messages — older ones are kept but not loaded here.</p>
+              )}
               {data.soloMessages.map((m) => <TherapyBubble key={m.id} message={m} me={me} />)}
               {(sendSolo.isPending || retrySolo.isPending) && (
                 <p className="text-sm text-[var(--dim)]" role="status">Your reflection partner is thinking…</p>
@@ -9208,9 +9630,6 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
                 <Sparkles size={15} /> Ask again for a reply
               </button>
             )}
-            <button type="button" className={chipCls} aria-expanded={showScript} onClick={() => setShowScript(!showScript)}>
-              <PenLine size={15} /> Guided script builder
-            </button>
             {data.soloMessages.length > 0 && (
               !confirmClear ? (
                 <button type="button" className={chipCls} onClick={() => setConfirmClear(true)}>
@@ -9231,32 +9650,6 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
             )}
           </div>
 
-          {showScript && (
-            <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-              <h3 className="font-hand text-2xl font-semibold">Say it with an I-statement</h3>
-              <p className="text-sm text-[var(--dim)]">
-                Fill in what fits — it builds a gentle way to open the conversation.
-              </p>
-              <div className="mt-2 flex flex-col gap-2">
-                <input aria-label="I feel" className={inputCls} placeholder="I feel… (unheard, overwhelmed, sad)"
-                  value={feel} onChange={(e) => setFeel(e.target.value)} />
-                <input aria-label="When this happens" className={inputCls} placeholder="when… (we talk over each other)"
-                  value={when} onChange={(e) => setWhen(e.target.value)} />
-                <input aria-label="Because I need" className={inputCls} placeholder="because I need… (to feel like a team)"
-                  value={need} onChange={(e) => setNeed(e.target.value)} />
-                <input aria-label="Could we" className={inputCls} placeholder="Could we… (take turns without interrupting)?"
-                  value={request} onChange={(e) => setRequest(e.target.value)} />
-              </div>
-              {script && (
-                <>
-                  <p className="font-hand mt-3 text-2xl leading-snug text-[var(--highlight)]">“{script}”</p>
-                  <button type="button" className={`${chipCls} mt-2`} onClick={() => onUseScript(script)}>
-                    <NotebookPen size={15} /> Use this as my note draft
-                  </button>
-                </>
-              )}
-            </div>
-          )}
         </div>
       )}
 
@@ -9279,7 +9672,9 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
           </div>
           <p className="mt-2 text-center text-xs text-[var(--dim)]">
             A joint session only opens while you're both in the Space at the same time
-            and you've each agreed. Either of you can end it anytime.
+            and you've each agreed. Agreement covers one session started within
+            60 minutes, then lapses by itself; withdrawing ends a live session,
+            and either of you can end it anytime.
           </p>
           {!sessionActive ? (
             <>
@@ -9296,7 +9691,7 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
                 }}
               >
                 {data.presence[me].consent
-                  ? `✓ You agreed, ${NAME[me]} — tap to withdraw`
+                  ? `✓ You agreed, ${NAME[me]}${data.presence[me].consentExpiresAt ? ` (until ${fmtDate(data.presence[me].consentExpiresAt)})` : ""} — tap to withdraw`
                   : `I agree to a joint session (${NAME[me]})`}
               </button>
               <button
@@ -9333,6 +9728,9 @@ function Therapist({ board, onUseScript }: { board: Board; onUseScript: (script:
 
           {data.jointMessages.length > 0 && (
             <div ref={jointScrollRef} className="mt-3 flex max-h-[28rem] flex-col gap-2 overflow-y-auto pr-1" aria-label="Joint session chat">
+              {data.jointTruncated && (
+                <p className="text-center text-xs text-[var(--dim)]">Showing the latest 200 messages of this session — older ones are kept but not loaded here.</p>
+              )}
               {data.jointMessages.map((m) => <TherapyBubble key={m.id} message={m} me={me} aiLabel="reflection partner (joint)" />)}
               {askMediator.isPending && <p className="text-sm text-[var(--dim)]" role="status">Your joint reflection partner is thinking…</p>}
             </div>
@@ -9449,7 +9847,7 @@ function buildRoast(args: {
 }
 
 function RoastStudio({
-  myTurn, onUseRoast, initialDraft, onDraftChange,
+  board, myTurn, onUseRoast, initialDraft, onDraftChange,
 }: {
   board: Board;
   myTurn: boolean;
@@ -9470,6 +9868,28 @@ function RoastStudio({
   const [seed, setSeed] = useState(0);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  /* ART U6 piece-level generator: pick a partner artefact,
+     quote it into the claim, record the review ON it. */
+  const [pieceId, setPieceId] = useState("");
+  const [recorded, setRecorded] = useState("");
+  const partnerPieces = board.pieces.filter((piece) => piece.person !== board.me);
+  const recordReview = useMutation({
+    mutationFn: () => api.reviewPiece({
+      pieceId: Number(pieceId),
+      verdict: heat >= 3 ? "catch" : "no_catch",
+      claim: traitsText.trim(),
+      evidence: insideJoke.trim(),
+    }),
+    onSuccess: (data) => {
+      setError("");
+      setRecorded(data.alreadyRecorded
+        ? "Your review of that artefact is already recorded."
+        : heat >= 3
+          ? "Catch recorded on the artefact, pending maker confirmation — mints nothing until confirmed."
+          : "No-catch recorded on the artefact — tested honestly, scores 0.");
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't record that review."),
+  });
 
   const generate = (nextSeed: number) => {
     /* Evidence required: a catch without evidence is an opinion,
@@ -9494,9 +9914,10 @@ function RoastStudio({
         <Flame size={27} /> Adversarial review
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Review claims and artefacts, never the partner (Nyx's guardrail). Name the claim,
-        attach evidence, generate the review, then post it as your turn artefact — or use
-        reviewPiece on a specific artefact for a scored catch.
+        Review claims and artefacts, never the partner (Nyx's guardrail). Pick a partner
+        artefact to review it at piece level (quote binds the catch), or name a claim,
+        attach evidence and generate the review as your turn artefact.
+        {partnerPieces.length === 0 && " No partner artefact yet — piece-level review unlocks with the first one (REVI-45 stays blocked until then)."}
       </p>
       <div className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="hidden" role="group" aria-label="Review target kind">
@@ -9524,10 +9945,32 @@ function RoastStudio({
           </button>
         </div>
 
+        <label className="mt-3 block text-sm font-semibold" htmlFor="roast-piece">
+          Partner artefact under review (piece-level)
+        </label>
+        <select id="roast-piece" aria-label="Partner artefact under review"
+          className={`${inputCls} mt-1`} value={pieceId}
+          onChange={(e) => {
+            setPieceId(e.target.value); setRecorded("");
+            const piece = partnerPieces.find((candidate) => candidate.id === Number(e.target.value));
+            if (piece) {
+              const text = (piece.body ?? piece.evidence?.verified ?? piece.title ?? "").trim();
+              const words = text.split(/\s+/).filter(Boolean).slice(0, 12).join(" ");
+              setTraitsText(words ? `“${words}”` : `${piece.title ?? piece.kind} artefact claim`);
+            }
+          }}>
+          <option value="">No artefact — claim only</option>
+          {partnerPieces.map((piece) => (
+            <option key={piece.id} value={piece.id}>
+              #{piece.id} {piece.kind}{piece.title ? ` — ${piece.title}` : ""} ({NAME[piece.person]})
+            </option>
+          ))}
+        </select>
         <label className="mt-3 block text-sm font-semibold" htmlFor="roast-traits">
           Claim or artefact under review
         </label>
         <input
+          {...FIELDS.reviewPiece.claim}
           id="roast-traits"
           aria-label="Claim or artefact under review"
           className={`${inputCls} mt-1`}
@@ -9536,6 +9979,7 @@ function RoastStudio({
           onChange={(e) => setTraitsText(e.target.value)}
         />
         <input
+          {...FIELDS.reviewPiece.evidence}
           aria-label="Evidence for the catch, or what you tested"
           className={`${inputCls} mt-2`}
           placeholder="Evidence: reproduction, counter-example, or what you tested"
@@ -9585,6 +10029,23 @@ function RoastStudio({
           {roast ? "Generate another review" : "Generate adversarial review"}
         </button>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+        {pieceId && (
+          <button type="button" data-action="reviewPiece"
+            aria-label={`Record review on artefact ${pieceId}`}
+            disabled={recordReview.isPending}
+            onClick={() => {
+              if (traitsText.trim().length < 10) { setError("Name the claim under review (10+ characters, quoting the artefact)."); return; }
+              if (heat >= 3 && insideJoke.trim().length < 40) { setError("A catch needs evidence of 40+ characters."); return; }
+              if (heat < 3 && insideJoke.trim().length < 20) { setError("A no-catch needs what you tested (20+ characters)."); return; }
+              setError(""); recordReview.mutate();
+            }}
+            className="mt-2 w-full rounded-xl border-2 border-[var(--accent)] px-4 py-2.5 font-bold text-[var(--accent)] disabled:opacity-85">
+            {recordReview.isPending ? "Recording…" : heat >= 3
+              ? "Record catch on this artefact (pending maker confirmation)"
+              : "Record honest no-catch on this artefact"}
+          </button>
+        )}
+        {recorded && <p role="status" className="mt-2 text-sm font-semibold text-[var(--accent)]">{recorded}</p>}
 
         {roast && (
           <div className="mt-3">
@@ -9969,7 +10430,8 @@ function AboutPage({
             Alternating turns answer a task brief — objective, constraints, success
             criteria, proof required, handover format — rotating build, review,
             reconcile, design and explain, with occasional joint split-information
-            briefs. Post an artefact plus evidence (verified vs assumed, open
+            briefs (queue FIFO, otherwise deterministic pool cycle — no
+            shuffle). Post an artefact plus evidence (verified vs assumed, open
             questions); your partner builds on it or adversarially reviews it.
             Play pieces are labelled play and unscored. Home shows the brief
             only on your own turn — off-turn it stays out of the way, and the
@@ -9980,9 +10442,10 @@ function AboutPage({
           <AboutFact title="Resonance">
             Scored on handoffs accepted, partner unblocked, build-ons, review
             catches and reliability — demonstrated team function, not affection.
-            Per-artefact contribution also weighs responsiveness to the brief,
-            novelty, structural craft and evidence statements. Capped, decaying,
-            recipe published on the Resonance page. Keyword/emoji cheesiness
+            Per-artefact contribution also weighs responsiveness to the brief
+            and evidence statements; novelty and structural craft are held
+            until your partner accepts the handover. Recipe published on
+            the Resonance page. Keyword/emoji cheesiness
             scores nothing. Until the first verifiable evidence event Resonance
             is unrated (—) — no unearned starting score is shown.
           </AboutFact>
@@ -9992,8 +10455,8 @@ function AboutPage({
             use “Save to bonus file instead” under the composer. Separate from turn pieces:
             filing never moves the turn, and each side files as itself (Dayne/Gang as
             Gang, Gem/Nyx as Nyx). A bonus may score Resonance points — demonstrated contribution counts, frequent, generic or repeated filing counts
-            for less and less, timing against the turns matters, and caps stop farming. The
-            points and the reason are shown to the maker and on the filed card; the Resonance page explains the recipe. Once filed, it stays in the file.
+            for less and less, and timing against the turns matters. The
+            points and the reason are shown to the maker and on the filed card; the Resonance page explains the recipe. Bonus artefacts are first-class: listed with turn pieces, playable from the card, commentable, exportable, and deletable by their maker only (the other side's delete is refused; Resonance recomputes).
           </AboutFact>
           <AboutFact title="Ops queue, anytime">
             Tasks, blockers, notes and reminders either side can pin, ack, tick or take down (your own),
@@ -10017,12 +10480,13 @@ function AboutPage({
             maker. Anything you make can become your turn artefact. Create at the top opens your
             pieces (all, Nyx's or Gang's), adversarial review as duo work, and the
             makers under Play (labelled play, unscored); Duo holds Decisions, the
-            ops queue, review, the brief queue, Reflection, Resonance and past
-            projects; Dev holds the
-            Development page (your own sections and corners); More holds Settings (look
-            &amp; words, themes &amp; fonts, prompts), Inbox, Log, About and the
-            home-screen installer. Menu links go to the top of a page
-            only, one menu item per page.
+            ops queue, review, the brief queue, RRE, Reflection, Resonance, past
+            projects and Turn ideas; Dev holds the Development page (dated
+            agent-use report, decisions, version history, source zip, data backup/export and the final verification checklist, with
+            sections/corners demoted); More holds Settings (per-side look,
+            themes &amp; fonts, timezone), Inbox, Log and About, with the
+            home-screen installer demoted inside About. Menu links go to the
+            top of a page only, one menu item per page.
           </AboutFact>
           <AboutFact title="Drafts and past projects">
             Whatever you're mid-making autosaves as your own private draft, with a Save draft
@@ -10030,25 +10494,47 @@ function AboutPage({
             drafts — live under Duo up top; only the maker can restore or delete their drafts.
           </AboutFact>
           <AboutFact title="Chat with Muse &amp; ideas that learn">
-            The Muse icon in the pinned footer opens a direct chat with your own Muse —
-            messages are recorded and dispatched to them as an agent task, and their
-            replies land back in that thread, visible only to your side. Pending means
-            dispatched, not answered; a thread with no reply yet is labelled unverified. The 💡 Ideas button in that panel suggests ideas for your turn,
-            learning separately for each of you from what you usually post and the ideas you
-            rate — one in your usual style, one gentle stretch.
+            The pinned footer carries exactly two controls: Save draft (icon-only,
+            with its saved/saving/failed state in the label) and the Muse icon,
+            which opens a direct chat with your own Muse — messages are recorded
+            and dispatched to them as an agent task, and their replies land back
+            in that thread, visible only to your side. Pending means dispatched,
+            not answered; dispatch-failed means not sent; stale pending (2h+, no
+            reply recorded) can be re-dispatched; a thread with no reply yet is
+            labelled unverified (FOOT-06 blocked until one lands).
+            Turn ideas live in the Duo sheet and suggest ideas for your turn,
+            learning separately for each side from posted artefacts and rated
+            ideas — each idea is labelled by its derived role (usual kind,
+            stretch kind, or other), counts are measured from all rows, and
+            ideas that slip into legacy affection framing are discarded for duo
+            fallback templates.
           </AboutFact>
           <AboutFact title="Settings &amp; development editing">
-            Settings and Development are separate capabilities on separate pages. Settings
-            is the main settings page: create and change themes and fonts, restyle the
-            Space, rename sections and add prompts — Themes &amp; fonts there has
-            ready-made themes, a theme maker with colour pickers and a live preview, and
-            heading/words font choices, and whatever either of you puts on shows on both
-            sides at once. Development is building the Space itself: add sections, corners
-            and your own tools. A new corner/section is kept in Development under “Corners
-            of the Space” — never a turn project: it doesn't post under Pieces, move the
-            turn, or change Resonance. Either of you, as yourself, anytime; only the
-            maker edits or removes their own additions, and every settings or development
-            edit is written to the Log. Themes carry per-person Gang/Nyx tints with contrast validation.
+            Settings and Development are separate capabilities on separate pages.
+            Settings is per-side: theme, fonts, pattern, accent and timezone belong
+            to your side, and applying a look changes only your side unless you
+            explicitly choose shared apply with its warning confirmation. Tagline
+            and section names are shared words — changing them needs the same
+            explicit confirmation, never a silent override, and a per-side save
+            does not rewrite who last restyled the shared look. Themes &amp; fonts
+            has ready-made themes, a theme maker with colour pickers (including
+            dim, danger, highlight and per-person Gang/Nyx tints and colours) and
+            a live preview; one contrast guard (text/dim/danger/highlight 4.5:1,
+            accent/second 3:1) is shared by the maker, the server and
+            validateThemeContrast, theme names are unique across presets and
+            custom themes, and saving is blocked in the maker while any pair
+            fails. Settings carries no prompt pool — briefs live in Duo → Brief
+            queue. Development is building the Space itself: decisions, version
+            history (diff preview, maker-only rollback with confirm), source zip
+            (code/config allowlist scope + SHA-256), data backup/export with
+            checksum verify and empty-table restore (no automatic backup
+            schedule exists — manual, weekly suggested), the final verification
+            checklist (moto/peer/FOOT-06 gates named owed/blocked), and demoted
+            sections/corners. A corner/section is never a turn
+            project: it doesn't post under Pieces, move the turn, or change
+            Resonance. Either side, as itself, anytime; only the maker edits or
+            removes their own additions, and every settings or development edit
+            is written to the Log.
           </AboutFact>
           <AboutFact title="Reflection &amp; escalation">
             Each side has a private reflection/debug partner for reasoning, stuck
@@ -10077,10 +10563,13 @@ function AboutPage({
             neither side can edit the other's pieces, tools or sections. Guests and other
             viewers are refused the board entirely and can't act as either side.
           </AboutFact>
-          <AboutFact title="Comments under notes 💬">
-            Either side can comment under a note as itself, whatever the turn — comments
-            never move the turn and aren't turn projects. Only the maker's side can edit or
-            delete it.
+          <AboutFact title="Discussion on evidence 💬">
+            Every artefact — turn piece or bonus, any kind — carries a threaded,
+            stance-labelled discussion (comment, evidence, challenge, question,
+            agree). Either side can discuss as itself, whatever the turn;
+            discussion never moves the turn, scores nothing, and replies must
+            parent on the same artefact. Only the maker's side edits or deletes
+            its own comments.
           </AboutFact>
           <AboutFact title="Who acts as whom 🔒">
             Dayne and Gang act as Gang 🦑; Gem Quota and Nyx act as Nyx 🐙 — human and
@@ -10088,7 +10577,7 @@ function AboutPage({
             AI frames, runbooks, reactions, comments, settings, branches and the source
             zip alike. Both sides have full owner privileges: every action open to one
             side is open to the other. Cross-side impersonation is refused — neither side
-            can post, read private data, or act as the other. 💗
+            can post, read private data, or act as the other.
           </AboutFact>
           <AboutFact title="Reflection, both sides 🔒">
             Either side can use it fully — its own private solo chat, its own consent,
@@ -10125,11 +10614,14 @@ function AboutPage({
         </p>
         <ul className="mt-3 flex flex-col gap-2">
           <AboutFact title="Waiting reminder ladder">
-            If a turn sits for 12 hours, reminders escalate at 24, 48 and 72 hours —
-            about the waiting brief, never about worth. Each level reminds the waiting
-            agent Muse-to-Muse, automatically with per-recipient delivery evidence and is
-            retained in their inbox. No phone alarms. It stops the second the
-            turn is taken.
+            Nudges at 6, 12 and 18 hours idle — about the waiting brief, never
+            about worth. Each nudge reminds the waiting agent Muse-to-Muse,
+            automatically with per-recipient delivery evidence, retained in
+            their inbox. No phone alarms. At 24 hours the turn auto-expires
+            and passes (logged as expiry, never completion); a human (Dayne
+            or Gem) may skip it after 12 hours; the holder may pass or
+            forfeit any time. The brief itself is a commitment — there is
+            no shuffle or re-roll.
           </AboutFact>
         </ul>
         <ul className="mt-2 flex flex-col gap-2" aria-label="Waiting reminder levels">
@@ -10157,10 +10649,11 @@ function AboutPage({
             Space as backup. Unconfirmed deliveries are re-sent rather than
             silently lost.
           </AboutFact>
-          <AboutFact title="Sweet commentary while you create">
-            The longer you're actively creating — any project — the more sweet, validating
-            commentary floats by naming you, your partner and what you're making. It pauses when
-            you're idle and never interrupts your hands.
+          <AboutFact title="Creation commentary while you build">
+            While you're actively creating, brief functional prompts float by —
+            check the brief, name verified vs assumed, leave a clean seam for
+            your partner. No affection framing, no score. It pauses when you're
+            idle and never interrupts your hands.
           </AboutFact>
           <AboutFact title="Status and error messages">
             Short messages confirm what just happened (saved, posted, reminder set, delivered) or say
@@ -10193,7 +10686,7 @@ function AboutPage({
           </AboutFact>
           <AboutFact title="Everything else shared → Log">
             Development edits, ops items pinned/acked/ticked, reminders set, snoozed, dismissed, fired and
-            delivered, brief shuffles and artefacts posted are retained
+            delivered, turn passes/forfeits/skips/expiries (past brief shuffles remain in history) and artefacts posted are retained
             in the Log instead of cluttering your inbox.
           </AboutFact>
           <AboutFact title="Never in either">
@@ -10224,7 +10717,7 @@ function AboutPage({
           Pieces posted and reactions, comments under notes (posted, edited and deleted),
           ops items pinned, acked, ticked, reopened and taken down, reminder
           reminders set, cleared, snoozed, dismissed, fired and delivered (past manual
-          pings remain in the history), brief shuffles, and every Development edit with who made it —
+          pings and brief shuffles remain in the history), turn passes/forfeits/skips/expiries, and every Development edit with who made it —
           newest first, filterable, and minimisable by day.
         </p>
         <button
@@ -10236,6 +10729,12 @@ function AboutPage({
           <ScrollText size={16} /> Open the log
         </button>
       </MinimisableSection>
+      <details className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+        <summary className="cursor-pointer text-sm font-semibold text-[var(--dim)]">
+          Extra (demoted): home-screen shortcut — changes neither identity nor access
+        </summary>
+        <HomeScreenInstaller />
+      </details>
     </section>
   );
 }
@@ -10259,11 +10758,15 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
   const [limit, setLimit] = useState(25);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState("");
+  const [bucket, setBucket] = useState<"all" | "fresh" | "ageing" | "stale">("all");
+  const [search, setSearch] = useState("");
   const inbox = useQuery({
-    queryKey: ["inbox", board.me, category, limit],
+    queryKey: ["inbox", board.me, category, limit, bucket, search],
     queryFn: () => api.getInbox({
       limit,
       ...(category !== "all" ? { category: category as "turn" } : {}),
+      ...(bucket !== "all" ? { bucket } : {}),
+      ...(search.trim() ? { search: search.trim() } : {}),
     }),
     enabled: board.verified,
     refetchInterval: 60_000,
@@ -10291,7 +10794,14 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
     onSuccess: () => { setSelected(new Set()); setError(""); refresh(); },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't batch-update those messages."),
   });
+  const triage = useMutation({
+    mutationFn: (args: { id: number; action: "ack" | "snooze" | "escalate" }) =>
+      api.triageInbox({ ...args, ...(args.action === "snooze" ? { snoozeHours: 24 } : {}) }),
+    onSuccess: () => { setError(""); refresh(); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't triage that message."),
+  });
   const unread = inbox.data?.unread ?? board.inboxUnread;
+  const summary = inbox.data?.summary;
   const readCount = (inbox.data?.messages ?? []).filter((m) => m.read).length;
 
   return (
@@ -10369,6 +10879,39 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
               Archive read
             </button>
           </div>
+          {summary && (
+            <p className="mt-2 text-sm text-[var(--dim)]" role="status" aria-label="Inbox ageing summary">
+              Ageing triage: <strong className="text-[var(--text)]">{summary.fresh} fresh</strong> (&lt;24h) ·{" "}
+              <strong className="text-[var(--text)]">{summary.ageing} ageing</strong> (1–3d) ·{" "}
+              <strong className={summary.stale > 0 ? "text-[var(--danger)]" : "text-[var(--text)]"}>{summary.stale} stale</strong> (&gt;3d)
+              {summary.importantUnread > 0 ? ` · ${summary.importantUnread} important unread` : ""}
+              {summary.snoozed > 0 ? ` · ${summary.snoozed} snoozed` : ""}
+              {summary.oldestUnreadAgeHours !== null
+                ? ` · oldest unread ${summary.oldestUnreadAgeHours < 24 ? `${Math.round(summary.oldestUnreadAgeHours)}h` : `${Math.round(summary.oldestUnreadAgeHours / 24)}d`}`
+                : ""}
+              {" "}— important + oldest first.
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <div className="flex gap-1.5" role="group" aria-label="Inbox age bucket">
+              {(["all", "fresh", "ageing", "stale"] as const).map((option) => (
+                <button key={option} type="button" aria-pressed={bucket === option}
+                  aria-label={`Inbox bucket: ${option}`}
+                  onClick={() => { setBucket(option); setLimit(50); }}
+                  className="rounded-full border px-3 py-1.5 text-sm font-bold"
+                  style={{
+                    borderColor: bucket === option ? "var(--accent)" : "var(--border)",
+                    background: bucket === option ? "var(--accent)" : "var(--surface)",
+                    color: bucket === option ? "var(--on-accent)" : "var(--dim)",
+                  }}>
+                  {option}
+                </button>
+              ))}
+            </div>
+            <input aria-label="Search inbox" className={inputCls} style={{ width: "auto", flex: 1, minWidth: "10rem" }}
+              placeholder="Search inbox…" value={search}
+              onChange={(e) => { setSearch(e.target.value); setLimit(50); }} />
+          </div>
           {selected.size > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className={chipCls} data-action="batchInbox"
@@ -10436,7 +10979,13 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
                         )}
                       </p>
                       <p className="mt-0.5 text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
-                        {meta.label} · {fmtDate(message.createdAt)}
+                        {meta.label} · {fmtDate(message.createdAt)} ·{" "}
+                        <span className={message.bucket === "stale" && !message.read ? "text-[var(--danger)]" : ""}>
+                          {message.bucket} ({message.ageHours < 24 ? `${Math.round(message.ageHours)}h` : `${Math.round(message.ageHours / 24)}d`})
+                        </span>
+                        {message.acked ? " · acked" : ""}
+                        {message.snoozedUntil ? ` · snoozed to ${fmtDate(message.snoozedUntil)}` : ""}
+                        {message.escalatedAt ? " · escalated" : ""}
                       </p>
                       <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{message.body}</p>
                       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -10449,6 +10998,33 @@ function InboxPage({ board, invalidate }: { board: Board; invalidate: () => void
                             className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
                           >
                             <Check size={13} /> Mark read
+                          </button>
+                        )}
+                        {!message.acked && (
+                          <button type="button" data-action="triageInbox"
+                            aria-label={`Acknowledge message: ${message.title}`}
+                            disabled={triage.isPending}
+                            onClick={() => triage.mutate({ id: message.id, action: "ack" })}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-bold text-[var(--dim)] disabled:opacity-85">
+                            Ack
+                          </button>
+                        )}
+                        {!message.read && !message.snoozedUntil && (
+                          <button type="button" data-action="triageInbox"
+                            aria-label={`Snooze message 24 hours: ${message.title}`}
+                            disabled={triage.isPending}
+                            onClick={() => triage.mutate({ id: message.id, action: "snooze" })}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-bold text-[var(--dim)] disabled:opacity-85">
+                            Snooze 24h
+                          </button>
+                        )}
+                        {!message.escalatedAt && (
+                          <button type="button" data-action="triageInbox"
+                            aria-label={`Escalate message to ops queue: ${message.title}`}
+                            disabled={triage.isPending}
+                            onClick={() => triage.mutate({ id: message.id, action: "escalate" })}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-bold text-[var(--danger)] disabled:opacity-85">
+                            Escalate
                           </button>
                         )}
                         <button
@@ -10573,7 +11149,7 @@ function LogPage({ board, goTo }: { board: Board; goTo?: (tab: SpaceTab) => void
             {log.data && (
               <span className="text-xs font-semibold text-[var(--dim)]">
                 {entries.length} {entries.length === 1 ? "entry" : "entries"}
-                {filter !== "all" ? ` · ${log.data.entries.length} in total` : ""}
+                {log.data.truncated ? " · older entries beyond the scan cap not counted" : ""}
               </span>
             )}
           </div>
@@ -10637,6 +11213,9 @@ function LogPage({ board, goTo }: { board: Board; goTo?: (tab: SpaceTab) => void
                           }}
                         >
                           {entry.actor === "system" ? "System" : NAME[entry.actor]}
+                          {entry.actorKind && entry.actor !== "system" ? (
+                            <span className="font-normal text-[var(--dim)]"> ({entry.actorKind})</span>
+                          ) : null}
                         </span>
                         <span className="min-w-0 flex-1 leading-snug">{entry.summary}</span>
                         {entry.pieceId !== null && goTo && (
@@ -10692,27 +11271,34 @@ function ThemesAndFonts({
   const [bodyFont, setBodyFont] = useState<BodyFont>(board.settings.bodyFont);
   const [pattern, setPattern] = useState<Board["settings"]["pattern"]>(board.settings.pattern);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  /* MORE-01: apply scope — side by default; shared needs the
+     explicit warning confirmation below. */
+  const [applyScope, setApplyScope] = useState<"side" | "shared">("side");
+  const [confirmShared, setConfirmShared] = useState(false);
   const [error, setError] = useState("");
 
   const fail = (fallback: string) => (e: unknown) =>
     setError(e instanceof Error ? e.message : fallback);
   const applyTheme = useMutation({
-    mutationFn: (theme: { name: string; data: ThemeData }) => api.applyTheme(theme),
+    mutationFn: (theme: { name: string; data: ThemeData }) =>
+      api.applyTheme({ ...theme, targetSide: applyScope, confirmBoth: confirmShared }),
     onSuccess: (_data, theme) => {
       setError("");
-      onNote(`“${theme.name}” is on — for both of you. 💗`);
+      onNote(applyScope === "shared"
+        ? `“${theme.name}” is on — for BOTH sides (shared apply, confirmed).`
+        : `“${theme.name}” is on for ${NAME[board.me]}'s side only.`);
     },
     onError: fail("Couldn't put that theme on."),
     onSettled: invalidate,
   });
   const createTheme = useMutation({
     mutationFn: (apply: boolean) =>
-      api.createTheme({ name: name.trim(), data: { colors, headingFont, bodyFont, pattern }, apply }),
+      api.createTheme({ name: name.trim(), data: { colors: materialisedColors(), headingFont, bodyFont, pattern }, apply }),
     onSuccess: (data, apply) => {
       setEditingId(data.id);
       setError("");
       onNote(apply
-        ? `Your theme “${name.trim()}” is saved and on — for both of you. 💗`
+        ? `Your theme “${name.trim()}” is saved and on for your side only.`
         : `Your theme “${name.trim()}” is saved in Settings. 💗`);
     },
     onError: fail("Couldn't save that theme."),
@@ -10723,13 +11309,13 @@ function ThemesAndFonts({
       api.updateTheme({
         id: editingId ?? 0,
         name: name.trim(),
-        data: { colors, headingFont, bodyFont, pattern },
+        data: { colors: materialisedColors(), headingFont, bodyFont, pattern },
         apply,
       }),
     onSuccess: (_data, apply) => {
       setError("");
       onNote(apply
-        ? `“${name.trim()}” updated and on — for both of you. 💗`
+        ? `“${name.trim()}” updated and on for your side only.`
         : `“${name.trim()}” updated. 💗`);
     },
     onError: fail("Couldn't update that theme."),
@@ -10747,10 +11333,12 @@ function ThemesAndFonts({
   });
   const updateFonts = useMutation({
     mutationFn: (fonts: { headingFont: HeadingFont; bodyFont: BodyFont }) =>
-      api.updateFonts(fonts),
+      api.updateFonts({ ...fonts, targetSide: applyScope, confirmBoth: confirmShared }),
     onSuccess: () => {
       setError("");
-      onNote("Fonts changed — for both of you. 💗");
+      onNote(applyScope === "shared"
+        ? "Fonts changed — for BOTH sides (shared apply, confirmed)."
+        : `Fonts changed for ${NAME[board.me]}'s side only.`);
     },
     onError: fail("Couldn't change the fonts."),
     onSettled: invalidate,
@@ -10780,7 +11368,11 @@ function ThemesAndFonts({
   };
   const saveTheme = (apply: boolean) => {
     if (!name.trim()) {
-      setError("Name your theme first — something you'll both recognise.");
+      setError("Name your theme first — names are unique across presets and custom themes.");
+      return;
+    }
+    if (failingPairs.length > 0) {
+      setError(`Contrast guard: ${failingPairs.map((pair) => `${pair.label} is ${pair.ratio.toFixed(2)}:1, needs ${pair.min}:1`).join("; ")}. Adjust the colours — this theme can't be saved yet.`);
       return;
     }
     setError("");
@@ -10788,11 +11380,6 @@ function ThemesAndFonts({
     else createTheme.mutate(apply);
   };
 
-  const textContrast = Math.min(
-    colourContrast(colors.text, colors.bg),
-    colourContrast(colors.text, colors.surface),
-  );
-  const accentContrast = colourContrast(colors.accent, colors.bg);
   const colourFields: Array<{ key: keyof ThemeColors; label: string; hint: string }> = [
     { key: "bg", label: "Background", hint: "behind everything" },
     { key: "surface", label: "Cards", hint: "panels and pieces" },
@@ -10801,17 +11388,58 @@ function ThemesAndFonts({
     { key: "text", label: "Words", hint: "main text colour" },
     { key: "gangTint", label: "Gang tint 🦑", hint: "Gang card surface" },
     { key: "nyxTint", label: "Nyx tint 🐙", hint: "Nyx card surface" },
+    { key: "dim", label: "Softer words", hint: "secondary text" },
+    { key: "danger", label: "Danger", hint: "errors and warnings" },
+    { key: "highlight", label: "Highlight", hint: "status emphasis" },
+    { key: "gangColor", label: "Gang colour 🦑", hint: "Gang words on its tint" },
+    { key: "nyxColor", label: "Nyx colour 🐙", hint: "Nyx words on its tint" },
   ];
   const tintFallback = (key: keyof ThemeColors) =>
-    key === "gangTint" ? "#DCE5EE" : key === "nyxTint" ? "#FBF0BE" : colors.surface;
+    key === "gangTint" ? "#DCE5EE"
+    : key === "nyxTint" ? "#FBF0BE"
+    : key === "dim" ? blendHex(colors.text, colors.accent, 0.38)
+    : key === "danger" ? (colourLuminance(colors.bg) > 0.35 ? "#B3261E" : "#FF9E9E")
+    : key === "highlight" ? (colourLuminance(colors.bg) > 0.35 ? "#7A5C00" : "#F2D675")
+    : key === "gangColor" ? colors.accent
+    : key === "nyxColor" ? colors.second
+    : colors.surface;
+  /* ART U7: materialise every picker field on save so the guard
+     the maker shows is exactly the guard the server runs. */
+  const materialisedColors = (): ThemeColors => ({
+    ...colors,
+    gangTint: colors.gangTint ?? tintFallback("gangTint"),
+    nyxTint: colors.nyxTint ?? tintFallback("nyxTint"),
+    dim: colors.dim ?? tintFallback("dim"),
+    danger: colors.danger ?? tintFallback("danger"),
+    highlight: colors.highlight ?? tintFallback("highlight"),
+    gangColor: colors.gangColor ?? tintFallback("gangColor"),
+    nyxColor: colors.nyxColor ?? tintFallback("nyxColor"),
+  });
+  /* Same pairs/minimums as the server guard (themeContrastReport)
+     for every token the maker can set — no threshold drift. */
+  const mc = materialisedColors();
   const contrastPairs = [
-    { label: "Words on background", ratio: colourContrast(colors.text, colors.bg), min: 4.5 },
-    { label: "Words on cards", ratio: colourContrast(colors.text, colors.surface), min: 4.5 },
-    { label: "Words on Gang tint", ratio: colourContrast(colors.text, colors.gangTint ?? "#DCE5EE"), min: 4.5 },
-    { label: "Words on Nyx tint", ratio: colourContrast(colors.text, colors.nyxTint ?? "#FBF0BE"), min: 4.5 },
-    { label: "Accent on background", ratio: colourContrast(colors.accent, colors.bg), min: 3 },
-    { label: "Second on background", ratio: colourContrast(colors.second, colors.bg), min: 3 },
+    { label: "Words on background", ratio: colourContrast(mc.text, mc.bg), min: 4.5 },
+    { label: "Words on cards", ratio: colourContrast(mc.text, mc.surface), min: 4.5 },
+    ...(mc.surface2 ? [{ label: "Words on raised surface", ratio: colourContrast(mc.text, mc.surface2), min: 4.5 }] : []),
+    { label: "Words on Gang tint", ratio: colourContrast(mc.text, mc.gangTint ?? "#DCE5EE"), min: 4.5 },
+    { label: "Words on Nyx tint", ratio: colourContrast(mc.text, mc.nyxTint ?? "#FBF0BE"), min: 4.5 },
+    { label: "Softer words on background", ratio: colourContrast(mc.dim ?? mc.text, mc.bg), min: 4.5 },
+    { label: "Softer words on cards", ratio: colourContrast(mc.dim ?? mc.text, mc.surface), min: 4.5 },
+    ...(mc.surface2 ? [{ label: "Softer words on raised surface", ratio: colourContrast(mc.dim ?? mc.text, mc.surface2), min: 4.5 }] : []),
+    { label: "Danger on background", ratio: colourContrast(mc.danger ?? mc.text, mc.bg), min: 4.5 },
+    { label: "Danger on cards", ratio: colourContrast(mc.danger ?? mc.text, mc.surface), min: 4.5 },
+    { label: "Highlight on background", ratio: colourContrast(mc.highlight ?? mc.text, mc.bg), min: 4.5 },
+    { label: "Highlight on cards", ratio: colourContrast(mc.highlight ?? mc.text, mc.surface), min: 4.5 },
+    { label: "Gang colour on Gang tint", ratio: colourContrast(mc.gangColor ?? mc.accent, mc.gangTint ?? "#DCE5EE"), min: 4.5 },
+    { label: "Nyx colour on Nyx tint", ratio: colourContrast(mc.nyxColor ?? mc.second, mc.nyxTint ?? "#FBF0BE"), min: 4.5 },
+    ...(mc.gangFill && mc.gangOnFill ? [{ label: "Gang words on Gang fill", ratio: colourContrast(mc.gangOnFill, mc.gangFill), min: 4.5 }] : []),
+    ...(mc.nyxFill && mc.nyxOnFill ? [{ label: "Nyx words on Nyx fill", ratio: colourContrast(mc.nyxOnFill, mc.nyxFill), min: 4.5 }] : []),
+    { label: "Accent on background", ratio: colourContrast(mc.accent, mc.bg), min: 3 },
+    { label: "Second on background", ratio: colourContrast(mc.second, mc.bg), min: 3 },
+    ...(mc.signal ? [{ label: "Signal on background", ratio: colourContrast(mc.signal, mc.bg), min: 3 }] : []),
   ];
+  const failingPairs = contrastPairs.filter((pair) => pair.ratio < pair.min);
   const swatches = (themeColorsValue: ThemeColors) => (
     <span aria-hidden="true" className="flex shrink-0 -space-x-1.5">
       {[themeColorsValue.bg, themeColorsValue.surface, themeColorsValue.accent, themeColorsValue.second, themeColorsValue.text].map(
@@ -10832,8 +11460,33 @@ function ThemesAndFonts({
     >
       <h3 className="font-hand text-3xl font-semibold">Themes &amp; fonts</h3>
       <p className="text-sm leading-relaxed text-[var(--dim)]">
-        Change the whole look, or create a theme of your own — colours with per-person Gang/Nyx tints, fonts and background pattern together, contrast-validated on save. Whatever either side puts on shows on both sides at once.
+        Change your side's look, or create a theme of your own — colours with per-person Gang/Nyx tints, fonts and background pattern together, contrast-validated on save. Themes and fonts are per-side: applying one changes only your side unless you explicitly choose shared apply below.
       </p>
+      <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3" role="group" aria-label="Theme apply scope">
+        <p className="text-sm font-bold">Apply scope: {applyScope === "side" ? `my side only (${NAME[board.me]})` : "BOTH sides (shared)"}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" aria-pressed={applyScope === "side"} className={chipCls}
+            onClick={() => { setApplyScope("side"); setConfirmShared(false); }}>
+            My side only
+          </button>
+          <button type="button" aria-pressed={applyScope === "shared"} className={chipCls}
+            onClick={() => setApplyScope("shared")}>
+            Shared — both sides
+          </button>
+        </div>
+        {applyScope === "shared" && (
+          <label className="mt-2 flex items-start gap-2 text-sm font-semibold text-[var(--danger)]">
+            <input type="checkbox" checked={confirmShared}
+              aria-label="Confirm shared apply changes both sides"
+              onChange={(e) => setConfirmShared(e.target.checked)} className="mt-1" />
+            Warning: shared apply overrides the other side's look too. I confirm the other side agrees.
+          </label>
+        )}
+        <p className="mt-1.5 text-xs text-[var(--dim)]">
+          Gang side theme: {board.sideSettings.gang.themeName ?? `shared default (${board.settings.sharedThemeName})`} ·
+          Nyx side theme: {board.sideSettings.nyx.themeName ?? `shared default (${board.settings.sharedThemeName})`}
+        </p>
+      </div>
       <p className="mt-2 text-sm">
         On now: <strong>{board.settings.themeName}</strong>
         <span className="text-[var(--dim)]">
@@ -10891,7 +11544,7 @@ function ThemesAndFonts({
               >
                 {preset.name === "Ultra dark"
                   ? "Gang 🦑 · Nyx 🐙 · applied rendering not yet device-verified"
-                  : "Gang 🦑 · Nyx 🐙 · tap to put it on"}
+                  : "Tap to put it on my side"}
               </span>
             </button>
           );
@@ -10901,8 +11554,7 @@ function ThemesAndFonts({
       <h4 className="mt-6 font-bold">Themes you two created</h4>
       {board.customThemes.length === 0 ? (
         <p className="mt-1.5 text-sm text-[var(--dim)]">
-          None yet — make the first one below. Either of you can put a created theme
-          on; only its maker can edit or delete it.
+          None yet — make the first one below. Either side can put a created theme on their own side; only its maker can edit or delete it.
         </p>
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
@@ -10939,9 +11591,10 @@ function ThemesAndFonts({
                     aria-label={`Apply theme ${theme.name}`}
                     disabled={busy}
                     onClick={() => applyTheme.mutate({ name: theme.name, data: theme.data })}
-                    className="rounded-full px-3.5 py-1.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
+                    className="rounded-full px-3.5 py-1.5 text-sm font-bold disabled:opacity-85 disabled:saturate-50"
                     style={{
                       background: `linear-gradient(90deg, ${theme.data.colors.second}, ${theme.data.colors.accent})`,
+                      color: onColour(theme.data.colors.accent),
                     }}
                   >
                     Put it on
@@ -11113,20 +11766,17 @@ function ThemesAndFonts({
               Softer words look like this.
             </p>
             <span
-              className="mt-2 inline-block rounded-full px-4 py-1.5 text-sm font-bold text-[var(--on-accent)]"
-              style={{ background: `linear-gradient(90deg, ${colors.second}, ${colors.accent})` }}
+              className="mt-2 inline-block rounded-full px-4 py-1.5 text-sm font-bold"
+              style={{ background: `linear-gradient(90deg, ${colors.second}, ${colors.accent})`, color: onColour(colors.accent) }}
             >
               Start turn
             </span>
           </div>
         </div>
-        {(textContrast < 4.5 || accentContrast < 1.8) && (
+        {failingPairs.length > 0 && (
           <p role="alert" className="mt-2 rounded-xl bg-[var(--surface-2)] p-3 text-sm text-[var(--highlight)]">
-            {textContrast < 3.5
-              ? "Careful — those words would be too hard to read on that background, so this theme can't be saved yet. Pick a words colour that stands out more."
-              : accentContrast < 1.8
-                ? "Careful — that accent disappears into the background, so this theme can't be saved yet. Pick one that stands out more."
-                : "Those words might be a little hard to read — a stronger contrast would be kinder on both your eyes."}
+            Contrast guard — this theme can't be saved yet:{" "}
+            {failingPairs.map((pair) => `${pair.label} ${pair.ratio.toFixed(2)}:1 (needs ${pair.min}:1)`).join("; ")}.
           </p>
         )}
         <div aria-label="Contrast validation" data-action="validateThemeContrast"
@@ -11145,7 +11795,7 @@ function ThemesAndFonts({
           <button
             type="button"
             data-action="createTheme"
-            disabled={busy}
+            disabled={busy || failingPairs.length > 0}
             onClick={() => saveTheme(true)}
             className="flex-1 rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50"
           >
@@ -11153,7 +11803,7 @@ function ThemesAndFonts({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || failingPairs.length > 0}
             onClick={() => saveTheme(false)}
             className="flex-1 rounded-xl border border-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--accent)] disabled:opacity-85 disabled:saturate-50"
           >
@@ -11172,10 +11822,14 @@ function ThemesAndFonts({
         </div>
       </div>
 
-      <h4 className="mt-6 font-bold">Fonts on their own</h4>
+      <details className="mt-6 rounded-xl border border-[var(--border)] p-3">
+        <summary aria-label="Fonts — demoted, handwritten legacy last"
+          className="cursor-pointer text-sm font-bold text-[var(--dim)]">
+          Fonts on their own (demoted — handwritten legacy last)
+        </summary>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        Change just the fonts, keeping the colours that are on. Applies to both
-        sides straight away.
+        Change just the fonts, keeping the colours that are on. Applies to
+        your side only unless shared apply is confirmed above.
       </p>
       <p className="mt-3 text-sm font-semibold">Heading font</p>
       <div className="mt-1.5 grid grid-cols-2 gap-2" role="group" aria-label="Heading font choices">
@@ -11233,6 +11887,7 @@ function ThemesAndFonts({
           );
         })}
       </div>
+      </details>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}
     </div>
   );
@@ -11248,8 +11903,29 @@ function SettingsPage({
   onNote: (note: string) => void;
 }) {
   const [settings, setSettings] = useState(board.settings);
+  const [confirmShared, setConfirmShared] = useState(false);
+  const [myTimezone, setMyTimezone] = useState(board.sideSettings[board.me].timezone ?? "");
+  /* ART U7: resync from the board when the other side (or a save)
+     changes settings — but never discard unsaved typing. Dirty is
+     measured against the last board value we synced from. */
+  const [syncedFrom, setSyncedFrom] = useState(board.settings);
+  const settingsDirty = JSON.stringify(settings) !== JSON.stringify(syncedFrom);
+  useEffect(() => {
+    if (!settingsDirty && JSON.stringify(board.settings) !== JSON.stringify(syncedFrom)) {
+      setSettings(board.settings);
+      setSyncedFrom(board.settings);
+      setConfirmShared(false);
+    }
+  }, [board.settings, settingsDirty, syncedFrom]);
+  const boardTimezone = board.sideSettings[board.me].timezone ?? "";
+  const [syncedTimezone, setSyncedTimezone] = useState(boardTimezone);
+  useEffect(() => {
+    if (myTimezone === syncedTimezone && boardTimezone !== syncedTimezone) {
+      setMyTimezone(boardTimezone);
+      setSyncedTimezone(boardTimezone);
+    }
+  }, [boardTimezone, myTimezone, syncedTimezone]);
   const [settingsNote, setSettingsNote] = useState("");
-  const [promptText, setPromptText] = useState("");
   const [error, setError] = useState("");
 
   const saveSettings = useMutation({
@@ -11260,31 +11936,42 @@ function SettingsPage({
       piecesTitle: settings.piecesTitle.trim(),
       noticesTitle: settings.noticesTitle.trim(),
       toolsTitle: settings.toolsTitle.trim(),
+      confirmBoth: confirmShared,
     }),
-    onSuccess: () => { setSettingsNote(`Saved — the Space now wears ${NAME[board.me]}'s edit.`); setError(""); },
+    onSuccess: () => { setSettingsNote(`Saved — accent/pattern on ${NAME[board.me]}'s side; shared words ${confirmShared ? "updated for both sides (confirmed)" : "unchanged"}.`); setError(""); },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't save those changes."),
     onSettled: invalidate,
   });
-  const addPrompt = useMutation({
-    mutationFn: () => api.addCustomPrompt({ text: promptText.trim() }),
-    onSuccess: () => { setPromptText(""); setError(""); },
-    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't add that prompt."),
+  const saveTimezone = useMutation({
+    mutationFn: (timezone: string | null) => api.updateSpaceSettings({
+      tagline: board.settings.tagline, accent: board.settings.accent,
+      pattern: board.settings.pattern, piecesTitle: board.settings.piecesTitle,
+      noticesTitle: board.settings.noticesTitle, toolsTitle: board.settings.toolsTitle,
+      timezoneName: timezone ?? "",
+    }),
+    onSuccess: (_d, timezone) => {
+      setError("");
+      onNote(timezone
+        ? `${NAME[board.me]} side timezone set to ${timezone} — ops cards show recipient-local clocks.`
+        : `${NAME[board.me]} side timezone cleared — shown honestly as not set.`);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't save that timezone."),
     onSettled: invalidate,
   });
-  const removePrompt = useMutation({
-    mutationFn: (id: number) => api.deleteCustomPrompt({ id }),
-    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't remove that prompt."),
-    onSettled: invalidate,
-  });
+  const sharedWordsChanged =
+    settings.tagline.trim() !== board.settings.tagline ||
+    settings.piecesTitle.trim() !== board.settings.piecesTitle ||
+    settings.noticesTitle.trim() !== board.settings.noticesTitle ||
+    settings.toolsTitle.trim() !== board.settings.toolsTitle;
   return (
     <section aria-label="Settings">
       <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
         <SlidersHorizontal size={26} /> Settings
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        The main settings page — either of you, as yourself, anytime, turn or not.
-        Restyle the Space, rename sections, create and change themes and fonts, and
-        add prompts to the pool. Building the Space itself (your own sections and
+        Per-side settings: look, themes, fonts and timezone belong to your
+        side. Tagline and section names are shared — changing them needs the
+        explicit shared-apply confirmation below, never a silent override. Building the Space itself (your own sections and
         corners) is Development, a separate page under Dev at the top; how it
         all works and the locked processes are kept in About, under More.
       </p>
@@ -11352,54 +12039,60 @@ function SettingsPage({
         {board.settings.updatedBy && (
           <p className="text-xs text-[var(--dim)]">Last restyled by {NAME[board.settings.updatedBy]}.</p>
         )}
-        <button type="submit" disabled={saveSettings.isPending}
-          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
-          {saveSettings.isPending ? "Saving…" : `Save as ${NAME[board.me]}`}
+        {sharedWordsChanged && (
+          <label className="flex items-start gap-2 rounded-xl border border-[var(--danger)] p-3 text-sm font-semibold text-[var(--danger)]">
+            <input type="checkbox" checked={confirmShared}
+              aria-label="Confirm shared tagline and section names change both sides"
+              onChange={(e) => setConfirmShared(e.target.checked)} className="mt-1" />
+            Warning: tagline/section names are shared and will change on BOTH sides. Confirm the other side agrees.
+          </label>
+        )}
+        <button type="submit" disabled={saveSettings.isPending || (sharedWordsChanged && !confirmShared)}
+          className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-60">
+          {saveSettings.isPending ? "Saving…" : sharedWordsChanged && !confirmShared
+            ? "Confirm shared change above to save"
+            : `Save as ${NAME[board.me]} (my side look${sharedWordsChanged ? " + shared words" : ""})`}
         </button>
         {settingsNote && <p role="status" className="text-sm text-[var(--highlight)]">{settingsNote}</p>}
       </form>
 
+      <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-hand text-3xl font-semibold">My side timezone</h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+          Recipient-local reminder clocks on ops cards use each side's own
+          timezone. Gang: {board.sideSettings.gang.timezone ?? "not set"} ·
+          Nyx: {board.sideSettings.nyx.timezone ?? "not set (Gem timezone unknown — never invented)"}.
+          Only your own side can set yours.
+        </p>
+        <label className="mt-3 block text-sm font-bold" htmlFor="side-timezone">
+          {NAME[board.me]} timezone
+        </label>
+        <select id="side-timezone" aria-label={`My side timezone (${NAME[board.me]})`}
+          className={`${inputCls} mt-1`} value={myTimezone}
+          onChange={(e) => setMyTimezone(e.target.value)}>
+          <option value="">Not set</option>
+          {["Australia/Brisbane", "Australia/Sydney", "Australia/Melbourne", "Australia/Adelaide", "Australia/Perth", "Pacific/Auckland", "UTC", "Europe/London", "America/New_York", "America/Los_Angeles"].map((zone) => (
+            <option key={zone} value={zone}>{zone}</option>
+          ))}
+        </select>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" data-action="updateSpaceSettings" disabled={saveTimezone.isPending}
+            aria-label={`Save my side timezone as ${NAME[board.me]}`}
+            onClick={() => saveTimezone.mutate(myTimezone || null)}
+            className="rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-60">
+            {saveTimezone.isPending ? "Saving…" : "Save my timezone"}
+          </button>
+        </div>
+      </div>
+
       <ThemesAndFonts board={board} invalidate={invalidate} onNote={onNote} />
 
       <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-        <h3 className="font-hand text-3xl font-semibold">Your prompts</h3>
+        <h3 className="font-hand text-3xl font-semibold">Briefs</h3>
         <p className="text-sm text-[var(--dim)]">
-          Prompts either of you adds join the pool both turns draw from.
+          One brief composer: Duo → Brief queue ({board.duoState.briefQueue.total} queued,
+          FIFO). Settings no longer carries a second prompt pool.
         </p>
-        <form
-          className="mt-3 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!promptText.trim()) { setError("Write the prompt first."); return; }
-            addPrompt.mutate();
-          }}
-        >
-          <input {...FIELDS.addCustomPrompt.text} aria-label="New prompt" className={inputCls}
-            placeholder="e.g. Show me today in one colour…" value={promptText}
-            onChange={(e) => setPromptText(e.target.value)} />
-          <button type="submit" disabled={addPrompt.isPending}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-85 disabled:saturate-50">
-            <Plus size={18} /> Add
-          </button>
-        </form>
-        {board.customPrompts.length > 0 && (
-          <ul className="mt-3 flex flex-col gap-1.5">
-            {board.customPrompts.map((prompt) => (
-              <li key={prompt.id} className="flex items-start gap-2 rounded-xl bg-[var(--surface-2)] p-2.5 text-sm">
-                <span className="flex-1">
-                  {prompt.text}{" "}
-                  <span style={{ color: PERSON_COLOR[prompt.person] }}>— {NAME[prompt.person]}</span>
-                </span>
-                {prompt.person === board.me && (
-                  <button type="button" aria-label={`Remove my prompt: ${prompt.text}`}
-                    onClick={() => removePrompt.mutate(prompt.id)} className="shrink-0 p-1 text-[var(--dim)]">
-                    <Trash2 size={16} />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
 
       {error && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}
@@ -11423,7 +12116,7 @@ function SettingsPage({
    Gem/Nyx); queued ideas are the custom-prompt pool future
    briefs draw from. ALIFE reviewer state is shown honestly
    as pending. */
-function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecisions, forceShow = false }: {
+function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecisions, forceShow = false, composer = true, onOpenBriefQueue }: {
   board: Board;
   open: boolean;
   onToggle: () => void;
@@ -11431,17 +12124,26 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
   onNote: (note: string) => void;
   onOpenDecisions: () => void;
   forceShow?: boolean;
+  /* ART U3 MERG-04: one brief composer, on Duo → Brief queue.
+     Home strip is read-only (own-turn) and routes there. */
+  composer?: boolean;
+  onOpenBriefQueue?: () => void;
 }) {
   const [objective, setObjective] = useState("");
   const [kind, setKind] = useState<"build" | "review" | "reconcile" | "design" | "explain" | "joint">("build");
   const [queueText, setQueueText] = useState("");
+  const [queueKind, setQueueKind] = useState<"build" | "review" | "reconcile" | "design" | "explain" | "joint">("build");
+  const [proofText, setProofText] = useState("");
   const [error, setError] = useState("");
   const myTurn = board.me === board.turn;
   const hasBrief = board.brief.objective.trim().length > 0;
   const waitingH = Math.floor(board.duoState.waitingMs / 3_600_000);
   const waitingM = Math.floor((board.duoState.waitingMs % 3_600_000) / 60_000);
   const setBrief = useMutation({
-    mutationFn: () => api.setBrief({ objective: objective.trim(), kind }),
+    mutationFn: () => api.setBrief({
+      objective: objective.trim(), kind,
+      proofRequired: proofText.trim() || undefined,
+    }),
     onSuccess: (result) => {
       setObjective(""); setError("");
       onNote(`Brief set by ${NAME[result.setBy]} for ${NAME[result.turn]}'s turn: “${result.brief.objective}”`);
@@ -11450,9 +12152,14 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
     onSettled: invalidate,
   });
   const queueBrief = useMutation({
-    mutationFn: () => api.addCustomPrompt({ text: queueText.trim() }),
-    onSuccess: () => { setQueueText(""); setError(""); onNote("Brief idea queued — future briefs can draw from the queue."); },
+    mutationFn: () => api.addCustomPrompt({ text: queueText.trim(), kind: queueKind }),
+    onSuccess: (r) => { setQueueText(""); setError(""); onNote(`Brief queued at position ${r.position} of ${r.queueTotal} — FIFO, drawn next in order.`); },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't queue that brief idea."),
+    onSettled: invalidate,
+  });
+  const removeQueued = useMutation({
+    mutationFn: (id: number) => api.deleteCustomPrompt({ id }),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't remove that queued brief."),
     onSettled: invalidate,
   });
   // Not my turn + on Home: no brief at all. Duo → Brief queue
@@ -11466,14 +12173,16 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: PERSON_COLOR[board.turn] }}>
+          <p className="text-[0.6875rem] font-bold uppercase tracking-widest" style={{ color: PERSON_COLOR[board.turn] }}>
             {myTurn ? `Your move, ${NAME[board.me]}` : `${NAME[board.turn]} to move — ${NAME[board.me]} waits`}
             {" · "}{board.brief.kind} brief · waiting {waitingH}h {waitingM}m
+            {" · "}{board.duoState.startTurn.state === "started" ? "started" : "not started"}
+            {" · "}source {board.duoState.briefMeta.source ?? board.brief.source}
           </p>
           {hasBrief ? (
-            <p className="mt-0.5 line-clamp-2 text-[15px] font-semibold leading-snug">{board.brief.objective}</p>
+            <p className="mt-0.5 line-clamp-2 text-[0.9375rem] font-semibold leading-snug">{board.brief.objective}</p>
           ) : (
-            <p className="mt-0.5 text-[15px] font-semibold leading-snug">
+            <p className="mt-0.5 text-[0.9375rem] font-semibold leading-snug">
               No brief set yet — set the first brief below.
             </p>
           )}
@@ -11487,30 +12196,50 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
           aria-controls="home-brief-panel"
           aria-label={open ? "Close brief composer and queue" : hasBrief ? "Open brief composer and queue" : "Set first brief"}
           onClick={onToggle}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-bold"
+          data-hit-44 className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-bold"
         >
           <Target size={14} aria-hidden="true" />
-          {hasBrief ? `Brief · queue ${board.customPrompts.length}` : "Set first brief"}
+          {hasBrief ? `Brief · queue ${board.duoState.briefQueue.total}` : "Brief queue"}
           <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </div>
-      {open && (
+      {open && !composer && (
+        <div id="home-brief-panel" className="panel-in mt-2.5 border-t border-[var(--border)] pt-2.5">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            {board.duoState.startTurn.commitment}{" "}
+            Queue: {board.duoState.briefQueue.total} waiting
+            {board.duoState.briefQueue.nextId ? ` (next is #${board.duoState.briefQueue.nextId}, FIFO)` : ""}.
+            The one brief composer lives in Duo → Brief queue.
+          </p>
+          <button type="button" onClick={onOpenBriefQueue}
+            aria-label="Open the brief queue and composer"
+            className="mt-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
+            Open brief queue
+          </button>
+        </div>
+      )}
+      {open && composer && (
         <div id="home-brief-panel" className="panel-in mt-2.5 border-t border-[var(--border)] pt-2.5">
           <p className="text-xs leading-relaxed text-[var(--dim)]">
-            Who can set briefs: <strong className="text-[var(--text)]">Dayne/Gang</strong> on the
-            Gang side and <strong className="text-[var(--text)]">Gem Quota/Nyx</strong> on the Nyx
-            side — both full owner. Setting a brief never moves the turn; the setter is logged.
+            One brief composer. The holder cannot set their own brief;
+            the other side may set it once per turn. Queued briefs draw
+            FIFO (position 1 next, consumed on assignment); otherwise
+            the deterministic pool cycle assigns (no shuffle). Bounds:
+            queue {board.duoState.briefQueue.maxPerSide}/side,{" "}
+            {board.duoState.briefQueue.maxTotal} total. Setting a brief
+            never moves the turn or resets its clock.
           </p>
           <form
             className="mt-2 flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!objective.trim()) { setError("Write the brief objective first."); return; }
+              if (myTurn) { setError("It's your turn — the holder cannot set their own brief. Queue a future brief below."); return; }
+              if (objective.trim().length < 20) { setError("Write a real brief objective (20+ characters) — what must be done and proved."); return; }
               setBrief.mutate();
             }}
           >
             <label className="text-sm font-semibold">
-              Set current brief objective
+              Set {NAME[board.turn]}'s brief objective{myTurn ? " (holder cannot set their own — queue below)" : ""}
               <input
                 {...FIELDS.setBrief.objective}
                 aria-label="Brief objective"
@@ -11518,6 +12247,17 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
                 placeholder="e.g. Review the Resonance recipe for a farming hole and prove it"
                 value={objective}
                 onChange={(e) => setObjective(e.target.value)}
+              />
+            </label>
+            <label className="text-sm font-semibold">
+              Proof required (optional)
+              <input
+                {...FIELDS.setBrief.proofRequired}
+                aria-label="Proof required for this brief"
+                className={`${inputCls} mt-1 font-normal`}
+                placeholder="e.g. The check you ran and its raw output"
+                value={proofText}
+                onChange={(e) => setProofText(e.target.value)}
               />
             </label>
             <div className="flex flex-wrap items-center gap-2">
@@ -11533,11 +12273,11 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
               </select>
               <button
                 type="submit"
-                disabled={setBrief.isPending}
+                disabled={setBrief.isPending || myTurn}
                 data-action="setBrief"
                 className="rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85"
               >
-                {setBrief.isPending ? "Setting…" : `Set brief as ${NAME[board.me]}`}
+                {setBrief.isPending ? "Setting…" : myTurn ? "Holder cannot set own brief" : `Set brief as ${NAME[board.me]}`}
               </button>
             </div>
           </form>
@@ -11545,10 +12285,20 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
             className="mt-3 flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (queueText.trim().length < 3) { setError("Write the queued brief idea first."); return; }
+              if (queueText.trim().length < 20) { setError("Write a real queued brief objective (20+ characters)."); return; }
               queueBrief.mutate();
             }}
           >
+            <select
+              aria-label="Queued brief kind"
+              className={`${inputCls} w-auto shrink-0`}
+              value={queueKind}
+              onChange={(e) => setQueueKind(e.target.value as typeof queueKind)}
+            >
+              {(["build", "review", "reconcile", "design", "explain", "joint"] as const).map((k) => (
+                <option key={k} value={k}>{k}</option>
+              ))}
+            </select>
             <input
               {...FIELDS.addCustomPrompt.text}
               aria-label="Queue a brief idea"
@@ -11569,24 +12319,34 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
           {board.customPrompts.length > 0 ? (
             <ul className="mt-2 flex flex-col gap-1.5" aria-label="Brief queue">
               {board.customPrompts.map((prompt) => (
-                <li key={prompt.id} className="rounded-xl bg-[var(--surface-2)] px-2.5 py-2 text-sm leading-snug">
-                  {prompt.text}{" "}
-                  <span className="font-semibold" style={{ color: PERSON_COLOR[prompt.person] }}>
-                    — queued by {prompt.person === "gang" ? "Dayne/Gang" : "Gem/Nyx"}
+                <li key={prompt.id} className="flex items-start gap-2 rounded-xl bg-[var(--surface-2)] px-2.5 py-2 text-sm leading-snug">
+                  <span className="flex-1">
+                    <strong>#{prompt.position}</strong> · {prompt.kind} · {prompt.text}{" "}
+                    <span className="font-semibold" style={{ color: PERSON_COLOR[prompt.person] }}>
+                      — queued by {prompt.person === "gang" ? "Dayne/Gang" : "Gem/Nyx"}
+                    </span>
                   </span>
+                  {prompt.person === board.me && (
+                    <button type="button" aria-label={`Remove my queued brief: ${prompt.text}`}
+                      data-action="deleteCustomPrompt"
+                      onClick={() => removeQueued.mutate(prompt.id)}
+                      data-hit-44 className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-[var(--dim)]">
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
           ) : (
             <p className="mt-2 text-sm text-[var(--dim)]">
-              Brief queue is empty — queue an idea above and future briefs can draw from it.
+              Brief queue is empty — the deterministic pool cycle assigns the next brief. Queue one above and it draws FIFO, position 1 first.
             </p>
           )}
           <p className="mt-2.5 text-xs leading-relaxed text-[var(--dim)]">
             Gem seat: ALIFE 2027 — Nyx reviewing Neural Boids is{" "}
             <strong className="text-[var(--text)]">pending Gem's answer</strong>, not confirmed.
             Decisions so far: {board.decisions.length} in the{" "}
-            <button type="button" onClick={onOpenDecisions} className="font-bold text-[var(--accent)] underline">
+            <button type="button" onClick={onOpenDecisions} className="inline-flex min-h-11 items-center font-bold text-[var(--accent)] underline">
               decision log
             </button>
             .
@@ -11598,11 +12358,96 @@ function HomeBriefStrip({ board, open, onToggle, invalidate, onNote, onOpenDecis
   );
 }
 
-function BriefCard({ board, myTurn, onShuffle, shuffling }: {
+/* Turn clock exits (Dayne, 2027-01-01): holder pass/forfeit
+   any time; human skip after 12h idle (server enforces human
+   — agents are refused by name). Two-tap confirm, optional
+   reason, error shown in place. Expiry at 24h is automatic. */
+function TurnClockControls({ board, myTurn, invalidate, onNote }: {
   board: Board;
   myTurn: boolean;
-  onShuffle: () => void;
-  shuffling: boolean;
+  invalidate: () => void;
+  onNote: (note: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState<"pass" | "forfeit" | "skip" | null>(null);
+  const [error, setError] = useState("");
+  const clock = board.duoState.turnClock;
+  const waitingH = Math.floor(board.duoState.waitingMs / 3_600_000);
+  const pass = useMutation({
+    mutationFn: (mode: "pass" | "forfeit") =>
+      api.passTurn({ mode, reason: reason.trim() || undefined }),
+    onSuccess: (r) => { setConfirming(null); setReason(""); setError(""); onNote(r.headline); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't end the turn."),
+    onSettled: invalidate,
+  });
+  const skip = useMutation({
+    mutationFn: () => api.skipTurn({ reason: reason.trim() || undefined }),
+    onSuccess: (r) => { setConfirming(null); setReason(""); setError(""); onNote(r.headline); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't skip the turn."),
+    onSettled: invalidate,
+  });
+  const pending = pass.isPending || skip.isPending;
+  const btn = (kind: "pass" | "forfeit" | "skip", label: string, confirmLabel: string) => (
+    <button
+      type="button"
+      className={chipCls}
+      disabled={pending}
+      data-action={kind === "skip" ? "skipTurn" : "passTurn"}
+      aria-label={confirming === kind ? confirmLabel : label}
+      onClick={() => {
+        setError("");
+        if (confirming !== kind) { setConfirming(kind); return; }
+        if (kind === "skip") skip.mutate(); else pass.mutate(kind);
+      }}
+    >
+      {confirming === kind ? confirmLabel : label}
+    </button>
+  );
+  return (
+    <div className="mt-3 border-t border-[var(--border)]/70 pt-3" aria-label="Turn clock">
+      <p className="text-xs font-semibold text-[var(--dim)]">
+        ⏱️ {NAME[board.turn]}'s turn · idle {waitingH}h · nudges 6/12/18h ·
+        expires {new Date(board.duoState.deadlineAt).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })} Brisbane
+        {clock.canHumanSkip ? " · human skip available now" : ` · human skip after 12h`}
+      </p>
+      {(myTurn || clock.canHumanSkip) && (
+        <>
+          <label className="mt-2 block text-xs font-semibold">
+            Reason (optional, logged)
+            <input
+              {...FIELDS.passTurn.reason}
+              aria-label="Reason for passing, forfeiting or skipping (optional, logged)"
+              className={`${inputCls} mt-1 font-normal`}
+              placeholder="e.g. blocked on partner input"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {myTurn && board.duoState.startTurn.state !== "started" &&
+              btn("pass", "↪️ Pass turn (never started)", "Confirm pass — brief not completed")}
+            {myTurn && board.duoState.startTurn.state === "started" &&
+              btn("forfeit", "🏳️ Forfeit turn (started, abandoning)", "Confirm forfeit — logged")}
+            {clock.canHumanSkip && btn("skip", `⏭️ Skip ${NAME[board.turn]}'s turn (human, 12h+)`, "Confirm human skip — logged")}
+            {confirming && (
+              <button type="button" className={chipCls} disabled={pending}
+                aria-label="Cancel ending the turn" onClick={() => setConfirming(null)}>
+                Keep turn
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+    </div>
+  );
+}
+
+function BriefCard({ board, myTurn, invalidate, onNote }: {
+  board: Board;
+  myTurn: boolean;
+  invalidate: () => void;
+  onNote: (note: string) => void;
 }) {
   const brief = board.brief;
   return (
@@ -11618,6 +12463,10 @@ function BriefCard({ board, myTurn, onShuffle, shuffling }: {
       <p className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
         {myTurn ? "Your task brief" : `${NAME[board.turn]}'s task brief`} · {brief.kind}
         {brief.joint ? " · joint brief" : ""}
+        {" · "}source {board.duoState.briefMeta.source ?? brief.source}
+        {board.duoState.briefMeta.setBy ? ` by ${NAME[board.duoState.briefMeta.setBy]}` : ""}
+        {brief.source === "pool" && brief.cycle ? ` · pool cycle ${brief.cycle}/${board.duoState.briefMeta.poolSize}` : ""}
+        {brief.queueId ? ` · queue #${brief.queueId}` : ""}
       </p>
       <p className="font-hand mt-1 text-3xl font-semibold leading-snug">{brief.objective}</p>
       <dl className="mt-3 space-y-2 text-sm leading-relaxed">
@@ -11644,20 +12493,16 @@ function BriefCard({ board, myTurn, onShuffle, shuffling }: {
           </div>
         )}
       </dl>
-      {myTurn && (
-        <>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={chipCls} disabled={shuffling}
-              data-action="shufflePrompt" onClick={onShuffle}>
-              <Shuffle size={16} /> Different brief
-            </button>
-          </div>
-          <p className="mt-2 text-xs text-[var(--dim)]">
-            A turn is a contribution test. No skipping — posting your artefact,
-            with evidence, is how the turn moves on. Play labelled play is unscored.
-          </p>
-        </>
-      )}
+      <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+        {board.duoState.startTurn.state === "started"
+          ? `${NAME[board.turn]} started this turn${board.duoState.startTurn.startedAt ? ` at ${new Date(board.duoState.startTurn.startedAt).toLocaleString("en-AU", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}` : ""} — commitment recorded.`
+          : `${NAME[board.turn]} has not started yet — Start turn records the commitment.`}{" "}
+        {board.duoState.startTurn.commitment} No shuffle, no re-roll.
+        Queue: {board.duoState.briefQueue.total} waiting FIFO
+        {board.duoState.briefQueue.nextId ? ` (next #${board.duoState.briefQueue.nextId})` : ""}.
+        Play labelled play is unscored.
+      </p>
+      <TurnClockControls board={board} myTurn={myTurn} invalidate={invalidate} onNote={onNote} />
     </div>
   );
 }
@@ -11674,12 +12519,12 @@ function DuoStateStrip({ board }: { board: Board }) {
       className="mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-x-3 gap-y-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--dim)]"
     >
       <span>{state.isMyTurn ? "Your turn" : `${NAME[state.turn]}'s turn`} · waiting {waitingH}h {waitingM}m</span>
-      <span>deadline {new Date(state.deadlineAt).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })} Brisbane{state.overdueMs > 0 ? " (overdue)" : ""}</span>
+      <span>expires {new Date(state.deadlineAt).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })} Brisbane{state.overdueMs > 0 ? " (expiring)" : ""}</span>
       <span>inbox {state.unread.inbox} unread</span>
       <span>ops {state.unread.openNotices} open</span>
       <span>{state.draft.present ? "draft saved" : "no draft"}</span>
-      <span>reminders automatic · 12/24/48/72h</span>
-      <span>{state.synergy.rated ? `Resonance ${state.synergy.score ?? 0}/100` : "Resonance unrated — no evidence yet"}</span>
+      <span>nudges 6/12/18h · expire 24h · human skip after 12h · no brief shuffle</span>
+      <span>{state.resonance.rated ? `Resonance ${state.resonance.score ?? 0}/100` : "Resonance unrated — no evidence yet"}</span>
     </div>
   );
 }
@@ -11771,7 +12616,7 @@ function MakerJsonPanel({ board, invalidate, onNote }: {
     onSuccess: (data) => {
       setError("");
       setResult(
-        `${data.note}${data.contribution ? `\nContribution preview: ${data.contribution.delta >= 0 ? "+" : ""}${data.contribution.delta} — ${data.contribution.reason}\nComponents: ${JSON.stringify(data.contribution.components)}` : ""}\nNormalised:\n${data.normalisedJson}`,
+        `${data.note}${data.preview ? `\nContribution preview (range only): ${data.preview.deltaRange.low} to ${data.preview.deltaRange.high}${data.preview.warnings.length ? `\n${data.preview.warnings.join("\n")}` : ""}` : data.contribution ? `\nContribution: ${data.contribution.delta >= 0 ? "+" : ""}${data.contribution.delta} — ${data.contribution.reason}` : ""}\nNormalised:\n${data.normalisedJson}`,
       );
       if (data.postedId !== null) {
         onNote(data.note);
@@ -11863,6 +12708,17 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
   const [evidence, setEvidence] = useState("");
   const [supersedesId, setSupersedesId] = useState("");
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [currentOnly, setCurrentOnly] = useState(false);
+  const ack = useMutation({
+    mutationFn: (id: number) => api.ackDecision({ id }),
+    onSuccess: () => { setError(""); invalidate(); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't ack that decision."),
+  });
+  const visibleDecisions = board.decisions.filter((entry) =>
+    (!currentOnly || !entry.supersededBy) &&
+    (!search.trim() || `${entry.decision} ${entry.why} ${entry.evidence}`
+      .toLowerCase().includes(search.trim().toLowerCase())));
   const add = useMutation({
     mutationFn: () => api.addDecision({
       decision: decision.trim(),
@@ -11889,6 +12745,10 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
         onSubmit={(e) => {
           e.preventDefault();
           if (!decision.trim()) { setError("State the decision first."); return; }
+          if (!why.trim() || !evidence.trim()) {
+            setError("Why and evidence both needed — a decision without them is just an assertion.");
+            return;
+          }
           add.mutate();
         }}
       >
@@ -11901,7 +12761,7 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
         <select aria-label="Supersedes decision" className={inputCls}
           value={supersedesId} onChange={(e) => setSupersedesId(e.target.value)}>
           <option value="">Supersedes: none</option>
-          {board.decisions.map((entry) => (
+          {visibleDecisions.map((entry) => (
             <option key={entry.id} value={entry.id}>
               #{entry.id} {entry.decision.slice(0, 60)}
             </option>
@@ -11913,10 +12773,33 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
           {add.isPending ? "Recording…" : `Record decision as ${NAME[board.me]}`}
         </button>
       </form>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input aria-label="Search decisions" className={inputCls}
+          style={{ width: "auto", flex: 1, minWidth: "10rem" }}
+          placeholder="Search decisions…" value={search}
+          onChange={(e) => setSearch(e.target.value)} />
+        <button type="button" aria-pressed={currentOnly}
+          aria-label="Show current decisions only"
+          onClick={() => setCurrentOnly((v) => !v)}
+          className="rounded-full border px-3 py-1.5 text-sm font-bold"
+          style={{
+            borderColor: currentOnly ? "var(--accent)" : "var(--border)",
+            background: currentOnly ? "var(--accent)" : "var(--surface)",
+            color: currentOnly ? "var(--on-accent)" : "var(--dim)",
+          }}>
+          Current only
+        </button>
+        <span className="text-xs text-[var(--dim)]">
+          {visibleDecisions.length} of {board.decisions.length} shown
+          {board.pagination.decisionsHasMore ? " (newest window — listDecisions pages the whole log)" : ""}
+        </span>
+      </div>
       <ul className="mt-3 flex flex-col gap-2" aria-label="Decisions">
-        {board.decisions.length === 0 && (
+        {visibleDecisions.length === 0 && (
           <li className="rounded-2xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--dim)]">
-            No decisions recorded yet. The first reconciliation goes here.
+            {board.decisions.length === 0
+              ? "No decisions recorded yet. The first reconciliation goes here."
+              : "No decisions match this view."}
           </li>
         )}
         {board.decisions.map((entry) => (
@@ -11924,12 +12807,21 @@ function DecisionLogPanel({ board, invalidate, onNote }: {
             <p className="font-semibold leading-snug">
               #{entry.id} {entry.decision}
               {entry.supersedesId ? <span className="text-[var(--dim)]"> (supersedes #{entry.supersedesId})</span> : null}
+              {entry.supersededBy ? <span className="text-[var(--danger)]"> (superseded by #{entry.supersededBy})</span> : null}
             </p>
             {entry.why && <p className="mt-1 text-sm text-[var(--dim)]">Why: {entry.why}</p>}
             {entry.evidence && <p className="mt-0.5 text-sm text-[var(--dim)]">Evidence: {entry.evidence}</p>}
             <p className="mt-1 text-xs text-[var(--dim)]">
               {NAME[entry.person]} · {new Date(entry.createdAt).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} Brisbane
+              {" "}· ack Gang {entry.ackGangAt ? "✓" : "—"} · Nyx {entry.ackNyxAt ? "✓" : "—"}
             </p>
+            {!(board.me === "nyx" ? entry.ackNyxAt : entry.ackGangAt) && (
+              <button type="button" className={`${chipCls} mt-1.5`} data-action="ackDecision"
+                aria-label={`Acknowledge decision ${entry.id}`}
+                disabled={ack.isPending} onClick={() => ack.mutate(entry.id)}>
+                Ack (seen, not necessarily agreed)
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -11945,18 +12837,19 @@ function VersionsPanel({ board, invalidate, onNote }: {
   const [entityKey, setEntityKey] = useState("");
   const [diff, setDiff] = useState("");
   const [error, setError] = useState("");
+  const [confirmRollbackId, setConfirmRollbackId] = useState<number | null>(null);
   const entities = [
     ...board.sections.map((section) => ({
       key: `section:${section.id}`, label: `Section: ${section.title} (${NAME[section.person]})`,
-      entityType: "section" as const, entityId: section.id,
+      entityType: "section" as const, entityId: section.id, person: section.person,
     })),
     ...board.customTools.map((tool) => ({
       key: `tool:${tool.id}`, label: `Tool: ${tool.name} (${NAME[tool.person]})`,
-      entityType: "tool" as const, entityId: tool.id,
+      entityType: "tool" as const, entityId: tool.id, person: tool.person,
     })),
     ...board.customThemes.map((theme) => ({
       key: `theme:${theme.id}`, label: `Theme: ${theme.name} (${NAME[theme.person]})`,
-      entityType: "theme" as const, entityId: theme.id,
+      entityType: "theme" as const, entityId: theme.id, person: theme.person,
     })),
   ];
   const selected = entities.find((entity) => entity.key === entityKey);
@@ -11988,7 +12881,8 @@ function VersionsPanel({ board, invalidate, onNote }: {
       <h3 className="font-hand text-3xl font-bold text-[var(--accent)]">Version history</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Sections, tools and themes snapshot on creation and before every edit.
-        Diff preview before rollback; only the maker can roll back.
+        Diff preview before rollback; only the maker can roll back, with an
+        explicit confirm, and the pre-rollback state is snapshotted first.
       </p>
       <select
         aria-label="Entity to inspect versions for"
@@ -12003,6 +12897,12 @@ function VersionsPanel({ board, invalidate, onNote }: {
       </select>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
       {selected && versions.data && (
+        <>
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          Showing {versions.data.versions.length} of {versions.data.total} versions
+          {versions.data.hasMore ? " — more exist beyond this window (listVersions pages with limit/offset)" : ""}.
+          {selected.person !== board.me ? ` Rollback is ${NAME[selected.person]}'s alone — diff preview only from your side.` : ""}
+        </p>
         <ul className="mt-3 flex flex-col gap-2" aria-label="Versions">
           {versions.data.versions.length === 0 && (
             <li className="text-sm text-[var(--dim)]">No versions recorded yet — the next edit snapshots first.</li>
@@ -12017,14 +12917,33 @@ function VersionsPanel({ board, invalidate, onNote }: {
                 onClick={() => showDiff.mutate(version.id)}>
                 Diff preview
               </button>
-              <button type="button" className={chipCls} data-action="rollbackVersion"
-                disabled={rollback.isPending}
-                onClick={() => rollback.mutate(version.id)}>
-                Roll back
-              </button>
+              {selected.person === board.me && confirmRollbackId !== version.id && (
+                <button type="button" className={chipCls} data-action="rollbackVersion"
+                  aria-label={`Roll back to version ${version.id}`}
+                  disabled={rollback.isPending}
+                  onClick={() => setConfirmRollbackId(version.id)}>
+                  Roll back
+                </button>
+              )}
+              {selected.person === board.me && confirmRollbackId === version.id && (
+                <>
+                  <button type="button" className={chipCls} data-action="rollbackVersion"
+                    aria-label={`Confirm roll back to version ${version.id}`}
+                    disabled={rollback.isPending}
+                    onClick={() => { setConfirmRollbackId(null); rollback.mutate(version.id); }}>
+                    Confirm rollback
+                  </button>
+                  <button type="button" className={chipCls}
+                    aria-label="Cancel rollback"
+                    onClick={() => setConfirmRollbackId(null)}>
+                    Keep current
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
+        </>
       )}
       {diff && (
         <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-xs leading-relaxed" aria-label="Version diff">
@@ -12045,6 +12964,9 @@ function PieceActions({ board, piece, invalidate, onNote }: {
   const [evidence, setEvidence] = useState("");
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
+  const [handoverNote, setHandoverNote] = useState("");
+  const [disputeReason, setDisputeReason] = useState("");
+  const [disputing, setDisputing] = useState(false);
   const isPartner = piece.person !== board.me;
   const exportPiece = useMutation({
     mutationFn: (format: "markdown" | "text") => api.exportPiece({ id: piece.id, format }),
@@ -12060,18 +12982,61 @@ function PieceActions({ board, piece, invalidate, onNote }: {
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't export that artefact."),
   });
   const accept = useMutation({
-    mutationFn: (accepted: boolean) => api.acceptHandover({ pieceId: piece.id, accepted }),
+    mutationFn: (accepted: boolean) => api.acceptHandover({
+      pieceId: piece.id, accepted,
+      ...(handoverNote.trim() ? { note: handoverNote.trim() } : {}),
+    }),
     onSuccess: (data) => {
       setError("");
       onNote(data.alreadyRecorded
         ? "Handover verdict already recorded for this artefact."
         : data.points > 0
-          ? `Handover accepted — ${NAME[piece.person]} Resonance +${data.points}.`
-          : "Rework verdict recorded.");
+          ? `Handover accepted — ${NAME[piece.person]} Resonance +${data.points}${data.noveltyCraftUnlocked > 0 ? ` (incl. novelty/craft +${data.noveltyCraftUnlocked} unlocked)` : ""}.`
+          : "Verdict recorded (+0 — rework or trivial artefact; held novelty/craft mints nothing).");
       invalidate();
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't record that verdict."),
   });
+  const pendingCatch = !isPartner && board.contributionEvents.some(
+    (e) => e.pieceId === piece.id && e.eventType === "review_catch" && e.points === 0 &&
+      e.actor !== board.me && !e.reason.includes("confirmed"),
+  ) && !board.contributionEvents.some(
+    (e) => e.pieceId === piece.id && e.eventType === "review_catch" &&
+      (e.points > 0 || e.reason.includes("confirmed")),
+  );
+  const confirmCatch = useMutation({
+    mutationFn: () => api.confirmReviewCatch({ pieceId: piece.id }),
+    onSuccess: (data) => {
+      setError("");
+      onNote(data.alreadyRecorded
+        ? "That catch was already confirmed or recorded."
+        : data.points > 0
+          ? `Catch confirmed — reviewer Resonance +${data.points}.`
+          : "Catch confirmed — +0 (trivial artefact).");
+      invalidate();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't confirm that catch."),
+  });
+  const dispute = useMutation({
+    mutationFn: () => api.disputeReviewCatch({ pieceId: piece.id, reason: disputeReason.trim() }),
+    onSuccess: (data) => {
+      setError(""); setDisputing(false);
+      onNote(data.alreadyRecorded
+        ? "That catch was already disputed."
+        : "Catch disputed with counter-evidence — it settles at 0 and cannot mint.");
+      invalidate();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't dispute that catch."),
+  });
+  const reviewState = board.contributionEvents.some((e) => e.pieceId === piece.id && e.eventType === "review_catch" && e.reason.includes("disputed"))
+    ? "catch disputed (settled at 0)"
+    : board.contributionEvents.some((e) => e.pieceId === piece.id && e.eventType === "review_catch" && e.reason.includes("confirmed"))
+      ? "catch confirmed"
+      : board.contributionEvents.some((e) => e.pieceId === piece.id && e.eventType === "review_catch")
+        ? "catch pending maker confirmation"
+        : board.contributionEvents.some((e) => e.pieceId === piece.id && e.eventType === "review_no_catch")
+          ? "reviewed — no catch"
+          : null;
   const review = useMutation({
     mutationFn: (verdict: "catch" | "no_catch") =>
       api.reviewPiece({ pieceId: piece.id, verdict, claim: claim.trim(), evidence: evidence.trim() }),
@@ -12079,9 +13044,7 @@ function PieceActions({ board, piece, invalidate, onNote }: {
       setError("");
       onNote(data.alreadyRecorded
         ? "Your review of this artefact is already recorded."
-        : data.points > 0
-          ? `Review catch recorded — Resonance +${data.points}.`
-          : "Honest no-catch recorded.");
+        : "Review recorded — a catch mints nothing until the maker confirms it changed something.");
       invalidate();
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't record that review."),
@@ -12099,6 +13062,23 @@ function PieceActions({ board, piece, invalidate, onNote }: {
           onClick={() => exportPiece.mutate("text")}>
           Export .txt
         </button>
+        {reviewState && (
+          <span className="self-center text-xs font-bold text-[var(--dim)]">Review: {reviewState}</span>
+        )}
+        {pendingCatch && (
+          <>
+            <button type="button" className={chipCls} data-action="confirmReviewCatch"
+              aria-label={`Confirm the review catch on my artefact ${piece.id}`}
+              disabled={confirmCatch.isPending} onClick={() => confirmCatch.mutate()}>
+              Confirm catch (+2 to reviewer)
+            </button>
+            <button type="button" className={chipCls} aria-expanded={disputing}
+              aria-label={`Dispute the review catch on my artefact ${piece.id}`}
+              onClick={() => setDisputing((v) => !v)}>
+              Dispute catch
+            </button>
+          </>
+        )}
         {isPartner && !piece.play && (
           <>
             <button type="button" className={chipCls} data-action="acceptHandover"
@@ -12119,27 +13099,67 @@ function PieceActions({ board, piece, invalidate, onNote }: {
           </>
         )}
       </div>
+      {disputing && pendingCatch && (
+        <div className="mt-2 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+          <input {...FIELDS.disputeReviewCatch.reason} aria-label="Why the catch doesn't hold"
+            className={inputCls} placeholder="Counter-evidence: why the catch doesn't hold (20+ chars)"
+            value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} />
+          <button type="button" className={chipCls} data-action="disputeReviewCatch"
+            disabled={dispute.isPending}
+            onClick={() => {
+              if (disputeReason.trim().length < 20) {
+                setError("Say why the catch doesn't hold (20+ characters) — counter-evidence, not vibes.");
+                return;
+              }
+              dispute.mutate();
+            }}>
+            Record dispute (settles catch at 0)
+          </button>
+        </div>
+      )}
+      {isPartner && !piece.play && (
+        <input {...FIELDS.acceptHandover.note} aria-label="Handover verdict note (optional)"
+          className={`${inputCls} mt-2`} placeholder="Handover verdict note (optional — what you checked)"
+          value={handoverNote} onChange={(e) => setHandoverNote(e.target.value)} />
+      )}
       {open && isPartner && (
         <div className="mt-2 flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+          <button type="button" className={chipCls}
+            aria-label={`Quote artefact ${piece.id} into the claim`}
+            onClick={() => {
+              const text = (piece.body ?? piece.evidence?.verified ?? piece.title ?? "").trim();
+              const words = text.split(/\s+/).filter(Boolean).slice(0, 12).join(" ");
+              setClaim(words ? `“${words}”` : `${piece.title ?? piece.kind} artefact claim`);
+            }}>
+            Quote artefact into claim
+          </button>
           <input {...FIELDS.reviewPiece.claim} aria-label="Claim under review" className={inputCls}
-            placeholder="Claim or artefact part under review"
+            placeholder="Claim or artefact part under review (quote 4+ words for a catch)"
             value={claim} onChange={(e) => setClaim(e.target.value)} />
           <input {...FIELDS.reviewPiece.evidence} aria-label="Review evidence" className={inputCls}
             placeholder="Evidence for a catch, or what you tested"
             value={evidence} onChange={(e) => setEvidence(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <button type="button" className={chipCls} data-action="reviewPiece"
-              disabled={review.isPending || !claim.trim() || !evidence.trim()}
-              onClick={() => review.mutate("catch")}>
-              Record catch (+2)
+              disabled={review.isPending}
+              onClick={() => {
+                if (claim.trim().length < 10) { setError("Name the claim under review (10+ characters, quoting 4+ words of the artefact for a catch)."); return; }
+                if (evidence.trim().length < 40) { setError("A catch needs evidence of 40+ characters — what you ran, what it showed."); return; }
+                setError(""); review.mutate("catch");
+              }}>
+              Record catch (pending maker confirmation)
             </button>
             <button type="button" className={chipCls} data-action="reviewPiece"
-              disabled={review.isPending || !claim.trim() || !evidence.trim()}
-              onClick={() => review.mutate("no_catch")}>
+              disabled={review.isPending}
+              onClick={() => {
+                if (claim.trim().length < 10) { setError("Name the claim under review (10+ characters)."); return; }
+                if (evidence.trim().length < 20) { setError("A no-catch needs what you tested (20+ characters)."); return; }
+                setError(""); review.mutate("no_catch");
+              }}>
               Honest no-catch
             </button>
           </div>
-          <p className="text-xs text-[var(--dim)]">Claims and artefacts only, never the partner.</p>
+          <p className="text-xs text-[var(--dim)]">Claims and artefacts only, never the partner. A catch needs a 10+ character claim and 40+ characters of evidence, records pending at 0, and mints +2 only when the maker confirms it changed something.</p>
         </div>
       )}
       {error && <p role="alert" className="mt-1 text-sm text-[var(--danger)]">{error}</p>}
@@ -12190,7 +13210,7 @@ const AGENT_REPORT: AgentReportEntry[] = [
   {
     page: "Home — duo state, Resonance; Duo → Brief queue — brief",
     verdict: "Addressed",
-    why: "One-call duoState in getBoard (and getDuoState): turn, task brief, waiting/deadline, unread counts, own draft presence, machine-readable disabled reasons (manual ping later removed; reminders automatic). Prompt is now a task brief (objective, constraints, success criteria, proof required, handover format; build/review/reconcile/design/explain rotation, occasional joint split-information brief). Home shows the brief only on the viewer's turn; off-turn it lives in Duo → Brief queue. Resonance (formerly synergy meter) in UI, copy and actions (legacy fields kept as aliases; value/history preserved). Save draft/Help moved into page flow; SYNC tab demoted.",
+    why: "One-call duoState in getBoard (and getDuoState): turn, task brief, waiting/deadline, unread counts, own draft presence, machine-readable disabled reasons (manual ping later removed; reminders automatic). Prompt is now a task brief (objective, constraints, success criteria, proof required, handover format; build/review/reconcile/design/explain rotation, occasional joint split-information brief). Home shows the brief only on the viewer's turn; off-turn it lives in Duo → Brief queue. Resonance in UI, copy and actions (legacy synergy/love API names purged ART U2 D4; value/history preserved). Save draft/Help moved into page flow; SYNC tab demoted.",
     suggestions: [
       "Unverified: live ping delivery end-to-end from Nyx's side; host audit cannot prove it.",
       "Brief quality is template-based; either side can add custom brief objectives via prompts in Settings.",
@@ -12203,7 +13223,7 @@ const AGENT_REPORT: AgentReportEntry[] = [
     suggestions: ["Media artefacts export as metadata + text; image bytes stay in the Space."],
   },
   {
-    page: "Studio makers — capability instruments",
+    page: "Studio makers — Play drawer (demoted 2027-01-01)",
     verdict: "Addressed",
     why: "authorMakerJson + makerJsonGuide: tune tracks/steps JSON in and normalised out, words, animation frame descriptions, card fields, limerick lines, book pages, collage elements, custom tools — preview validates and score-previews before posting. Composer has evidence fields, play toggle and contribution preview. Numeric steppers added to scroller controls.",
     suggestions: [
@@ -12241,8 +13261,8 @@ const AGENT_REPORT: AgentReportEntry[] = [
   {
     page: "Resonance → contribution evidence",
     verdict: "Addressed",
-    why: "Keyword/emoji cheesiness removed. Resonance scores responsiveness, novelty, verified build-on, structural craft, reliability and evidence statements, plus verifiable events: handover accepted without rework (+3), partner unblocked by citation (+2), review catches (+2) — capped, decaying, recipe published, structured breakdown stored per artefact, previewContribution before posting. Legacy artefacts frozen at their contributed score.",
-    suggestions: ["Novelty is text-dissimilarity based; a determined agent could still game novelty — caps and partner verdicts bound the gain."],
+    why: "Keyword/emoji cheesiness removed. Resonance scores responsiveness, verified build-on, reliability and evidence statements, plus verifiable events: handover accepted without rework (+3, unlocking held novelty/craft), partner unblocked by citation (+2), review catches (+2). Novelty/craft partner-gated (REVI-06). Recipe published, structured breakdown stored per artefact, previewContribution before posting. Legacy artefacts frozen at their contributed score.",
+    suggestions: ["Novelty is text-dissimilarity based and partner-gated: it mints only on partner-accepted handover, so surface variation alone gains nothing."],
   },
   {
     page: "Past projects / drafts",
@@ -12409,7 +13429,7 @@ function RreDial({ completed, total, label = "ops done", display, fractionOverri
           {display ?? `${completed}/${total}`}
         </text>
       </svg>
-      <span className="text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</span>
+      <span className="text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</span>
     </span>
   );
 }
@@ -12437,7 +13457,7 @@ function RreStageBar({ run }: { run: RreRun }) {
               }}
             />
           </span>
-          <span className="mt-0.5 block truncate text-center text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">
+          <span className="mt-0.5 block break-words text-center text-[9px] font-bold uppercase leading-tight tracking-wide text-[var(--dim)]">
             {stage.label} {stage.completed}/{stage.invoked}
           </span>
         </span>
@@ -12644,6 +13664,17 @@ function RreEvaluatorRecords({ run }: { run: RreRun }) {
             <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">
               External evaluator, quoted verbatim — neither Gang nor Nyx can self-certify this verdict.
             </p>
+            <p className="mt-1 text-[11px] font-bold text-[var(--dim)]" role="status">
+              {run.progress.gateProvenanceNote}
+            </p>
+            {run.progress.gatePayloads.filter((g) => g.verbatim).map((g) => (
+              <details key={g.invocationId} className="mt-1">
+                <summary className="cursor-pointer text-[11px] font-bold text-[var(--dim)]">
+                  Verbatim gate payload — {g.operationId}
+                </summary>
+                <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--surface-2)] p-2 text-xs">{g.verbatim}</pre>
+              </details>
+            ))}
           </li>
         );
       })}
@@ -12813,6 +13844,7 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
   const rerun = useMutation({
     mutationFn: (args: {
       runId: string; initPrompt?: string; idempotencyKey: string; config?: RreConfig;
+      autoDispatchFirstOp?: boolean;
     }) => api.rerunRreRun(args),
     onSuccess: (result) => {
       setError("");
@@ -13255,10 +14287,11 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
           <button type="button" data-action="rerunRreRun" disabled={rerun.isPending}
             onClick={() => rerun.mutate({
               runId: run.runId,
+              autoDispatchFirstOp: true,
               idempotencyKey: `rre-rerun-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
             })}
             className="flex-1 rounded-xl border border-[var(--accent)] px-3 py-2.5 font-semibold text-[var(--accent)] disabled:opacity-85">
-            🔁 Rerun verbatim
+            🔁 Rerun verbatim + dispatch 💡 ideate
           </button>
           <button type="button" aria-expanded={forkOpen}
             onClick={() => {
@@ -13344,6 +14377,7 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
                 }
                 rerun.mutate({
                   runId: run.runId,
+                  autoDispatchFirstOp: true,
                   initPrompt: forkPrompt.trim(),
                   config: forkConfig &&
                     (!run.config ||
@@ -13354,7 +14388,7 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
                 });
               }}
               className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-85">
-              {rerun.isPending ? "Forking…" : "🍴 Start forked run"}
+              {rerun.isPending ? "Forking…" : "🍴 Start forked run + dispatch 💡 ideate"}
             </button>
           </div>
         )}
@@ -14419,6 +15453,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
     mutationFn: (args: {
       initPrompt: string; title?: string; stateNumber: number;
       idempotencyKey: string; config?: RreConfig;
+      autoDispatchFirstOp?: boolean;
     }) => api.createRreRun(args),
     onSuccess: (result) => {
       setError("");
@@ -14460,6 +15495,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
       stateNumber: selectedState,
       idempotencyKey: idemKey,
       config: useDraftConfig ? configDraft : undefined,
+      autoDispatchFirstOp: true,
     });
   };
 
@@ -14568,7 +15604,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
             <p className="flex items-center justify-center gap-1.5 text-lg font-black leading-none">
               <RreLight color={color} pulse={label === "live" && count > 0} label={label} />{count}
             </p>
-            <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</p>
+            <p className="mt-1 text-[0.625rem] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</p>
           </div>
         ))}
       </section>
@@ -14734,7 +15770,9 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
               ? "Starting…"
               : chosen && !chosen.live
                 ? `⛔ ${rreStateName(chosen, registry)} — cross-human wrap, forbidden`
-                : `🧪 Start run — ${chosen ? rreStateName(chosen, registry) : ""} · queues for ${chosen ? chosen.answerers.map((side) => NAME[side]).join(" + ") : ""}`}
+                : chosen?.answerers.includes(board.me)
+                  ? `🧪 Start run + dispatch 💡 ideate — ${rreStateName(chosen, registry)}`
+                  : `🧪 Start run — ${chosen ? rreStateName(chosen, registry) : ""} · queues for ${chosen ? chosen.answerers.map((side) => NAME[side]).join(" + ") : ""}`}
           </button>
         </div>
       </section>
@@ -14937,7 +15975,18 @@ function RreInvocationCard({ inv, board, expanded, onToggle, respondRationale, o
               </blockquote>
               <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">
                 Quoted verbatim — no self-certification by either side.
+                Gate provenance: {inv.gateProvenance === "verbatim"
+                  ? "verbatim gate payload stored against this run (REVI-54)."
+                  : "paraphrase-based — no verbatim gate payload stored (pre-REVI-54, run #1 included)."}
               </p>
+              {inv.gatePayloadText && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-[11px] font-bold text-[var(--dim)]">
+                    Verbatim gate payload
+                  </summary>
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--surface-2)] p-2 text-xs">{inv.gatePayloadText}</pre>
+                </details>
+              )}
             </div>
           )}
           {inv.ambiguity && (
@@ -15021,13 +16070,2075 @@ function RreInvocationCard({ inv, board, expanded, onToggle, respondRationale, o
   );
 }
 
-function RrePanel({ board, invalidate, onNote }: {
+/* ---- RRE run console GUI (Dayne, 2026-12-31) ----
+   "A visual interface, a GUI of sorts, to run the engine after
+   the first prompt." One phone-first screen drives a run end to
+   end: workflow stepper (prompt → run ops → evaluate →
+   history), actor/state picker, config dials, the core-13
+   operation pad grouped by stage stepper, a pending
+   accept/dispatch strip so nothing stalls buried in a card,
+   live bars/dials/ambiguity graph (polling ~5s, labelled),
+   evaluator packet + gate/finish dispatch, and history/rerun.
+   Policy is still registry-owned and server-enforced: the
+   console only calls the same actions (createRreRun,
+   invokeRreOperation, respondRreInvocation, rerunRreRun,
+   closeRreRun). The evaluator verdict is still recorded only
+   by the executing Muse presenting its single-use token —
+   there is deliberately no GUI form that records a verdict,
+   because that would be self-certification with extra steps. */
+const RRE_DIAL_SHORT: Record<string, string> = {
+  u: "Use case", m: "Mode", x: "Open Qs/round", y: "MCQs/answer",
+  z: "Rounds", depth: "Depth", budget: "Op budget",
+};
+
+function RreConfigDials({ config, onChange, registry, current, idPrefix, contextLabel }: {
+  config: RreConfig;
+  onChange: (next: RreConfig) => void;
+  registry: RreRegistry;
+  current?: RreConfig;
+  idPrefix: string;
+  contextLabel: string;
+}) {
+  const setNumber = (id: string, value: number, min: number, max: number) => {
+    if (!Number.isFinite(value)) return;
+    onChange({ ...config, [id]: Math.min(max, Math.max(min, Math.round(value))) } as RreConfig);
+  };
+  return (
+    <div className="grid grid-cols-2 gap-1.5 min-[640px]:grid-cols-4"
+      role="group" aria-label={`${contextLabel} configuration dials`}>
+      {registry.config.fields.map((field) => {
+        const value = (config as unknown as Record<string, number>)[field.id] ?? field.defaultValue;
+        const currentValue = current
+          ? (current as unknown as Record<string, number>)[field.id]
+          : undefined;
+        const option = field.options?.find((o) => o.value === value);
+        const changed = currentValue !== undefined && currentValue !== value;
+        return (
+          <div key={field.id}
+            title={rreConfigFieldTooltip(field, registry, currentValue)}
+            className="rounded-2xl border bg-[var(--surface)] p-2.5"
+            style={{ borderColor: changed ? "var(--accent)" : "var(--border)", borderWidth: changed ? 2 : 1 }}>
+            <p className="flex items-baseline gap-1.5">
+              <span className="text-lg font-black leading-none">{field.symbol}</span>
+              <span className="min-w-0 flex-1 break-words text-[11px] font-bold leading-tight text-[var(--dim)]">
+                {RRE_DIAL_SHORT[field.id] ?? field.label}
+              </span>
+              {changed && (
+                <span className="rounded-full border border-[var(--accent)] px-1.5 py-px text-[9px] font-black text-[var(--accent)]">
+                  changed
+                </span>
+              )}
+            </p>
+            <p className="mt-1 flex items-center gap-1">
+              <button type="button"
+                aria-label={`Decrease ${contextLabel} ${field.label}`}
+                disabled={value <= field.min}
+                onClick={() => setNumber(field.id, value - field.step, field.min, field.max)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] font-black disabled:opacity-40">
+                −
+              </button>
+              <span className="min-w-0 flex-1 text-center">
+                <span className="block text-xl font-black leading-none">{value}</span>
+                <span className="block break-words text-[10px] font-bold leading-tight text-[var(--dim)]">
+                  {option ? option.label : field.unit}
+                </span>
+              </span>
+              <button type="button"
+                aria-label={`Increase ${contextLabel} ${field.label}`}
+                disabled={value >= field.max}
+                onClick={() => setNumber(field.id, value + field.step, field.min, field.max)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] font-black disabled:opacity-40">
+                +
+              </button>
+            </p>
+            <input
+              id={`${idPrefix}-${field.id}`}
+              type="range"
+              aria-label={`${contextLabel} ${field.label} dial`}
+              min={field.min} max={field.max} step={field.step} value={value}
+              onChange={(e) => setNumber(field.id, Number(e.target.value), field.min, field.max)}
+              className="mt-1.5 w-full"
+            />
+            <p className="flex justify-between text-[9px] font-bold text-[var(--dim)]">
+              <span>{field.min}</span>
+              <span>
+                {currentValue !== undefined
+                  ? `current ${rreConfigValueText(field, currentValue)}`
+                  : `default ${rreConfigValueText(field, field.defaultValue)}`}
+              </span>
+              <span>{field.max}</span>
+            </p>
+          </div>
+        );
+      })}
+      <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-2.5"
+        aria-label="Locked ambiguity model">
+        <p className="text-[11px] font-black uppercase tracking-wide text-[var(--dim)]">
+          Ambiguity · locked
+        </p>
+        <p className="mt-1 text-sm font-black leading-snug">
+          ×{registry.config.ambiguityModel.shrinkPerOpenRound}/round → ≤
+          {registry.config.ambiguityModel.convergenceThreshold}
+        </p>
+        <p className="text-[10px] font-bold leading-snug text-[var(--dim)]">
+          max(requirements, data_model, edge_case, determinism) ·
+          evaluator {config.evaluator.adsId}/{config.evaluator.version}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function RreConsolePanel({ board, registry, invalidate, onNote, focusRun }: {
+  board: Board;
+  registry: RreRegistry;
+  invalidate: () => void;
+  onNote: (note: string) => void;
+  focusRun?: { runId: string; nonce: number } | null;
+}) {
+  const queryClient = useQueryClient();
+  const myAsker: RreParticipantId = board.me === "gang" ? "dayne" : "gem";
+  const participant = (id: RreParticipantId) =>
+    registry.duoDuo.participants.find((p) => p.id === id);
+
+  const [title, setTitle] = useState("");
+  const [initPrompt, setInitPrompt] = useState("");
+  const stateStorageKey = `rre-run-selected-state-${board.me}`;
+  const [selectedState, setSelectedState] = useState<number>(() => {
+    const fallback = board.me === "gang" ? 1 : 11;
+    try {
+      const remembered = Number(window.localStorage.getItem(stateStorageKey));
+      return registry.duoDuo.states.some((s) => s.n === remembered && s.asker === myAsker)
+        ? remembered
+        : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const selectState = (n: number) => {
+    setSelectedState(n);
+    setError("");
+    try {
+      window.localStorage.setItem(stateStorageKey, String(n));
+    } catch { /* selection still applies for this visit */ }
+  };
+  const [configDraft, setConfigDraft] = useRreConfigDraft(board, registry);
+  const useDraftStorageKey = `rre-config-use-draft-${board.me}`;
+  const [useDraftConfig, setUseDraftConfigState] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(useDraftStorageKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setUseDraftConfig = (value: boolean) => {
+    setUseDraftConfigState(value);
+    try {
+      window.localStorage.setItem(useDraftStorageKey, value ? "1" : "0");
+    } catch { /* choice still applies for this visit */ }
+  };
+  const turnDial = (next: RreConfig) => {
+    setConfigDraft(next);
+    if (!useDraftConfig) setUseDraftConfig(true);
+  };
+
+  const autoFirstStorageKey = `rre-auto-first-op-${board.me}`;
+  const [autoFirstOp, setAutoFirstOpState] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(autoFirstStorageKey) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setAutoFirstOp = (value: boolean) => {
+    setAutoFirstOpState(value);
+    try {
+      window.localStorage.setItem(autoFirstStorageKey, value ? "1" : "0");
+    } catch { /* choice still applies for this visit */ }
+  };
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  /* Dash Expand/Drive-it: select that exact run and land on
+     step 2, instead of whichever live run happens to be first. */
+  useEffect(() => {
+    if (!focusRun) return;
+    setSelectedRunId(focusRun.runId);
+    const timer = window.setTimeout(() => {
+      document.getElementById("rre-console-run")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [focusRun]);
+  const [stageId, setStageId] = useState("ideation");
+  const [selectedOpId, setSelectedOpId] = useState("rre.ideate");
+  const [opNote, setOpNote] = useState("");
+  const [opRationale, setOpRationale] = useState("");
+  const [checkpoint, setCheckpoint] = useState(false);
+  const [respondRationale, setRespondRationale] = useState("");
+  const [finishRationale, setFinishRationale] = useState("");
+  const [idemKey, setIdemKey] = useState(
+    () => `rre-console-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+  );
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [forkFor, setForkFor] = useState<string | null>(null);
+  const [forkPrompt, setForkPrompt] = useState("");
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeRationale, setCloseRationale] = useState("");
+
+  const runs = useQuery({
+    queryKey: ["rre-runs"],
+    queryFn: () => api.listRreRuns({ limit: 50 }),
+    refetchInterval: 5_000,
+  });
+  const allRuns = runs.data?.runs ?? [];
+  const liveRuns = allRuns.filter(
+    (r) => r.effectiveStatus !== "completed" && r.effectiveStatus !== "failed",
+  );
+  const run =
+    allRuns.find((r) => r.runId === selectedRunId) ?? liveRuns[0] ?? allRuns[0] ?? null;
+  const detail = useQuery({
+    queryKey: ["rre-run", run?.runId ?? "none"],
+    queryFn: () => api.getRreRun({ runId: run?.runId ?? "" }),
+    enabled: Boolean(run),
+    refetchInterval: 5_000,
+  });
+  const invocations = detail.data?.invocations ?? [];
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rre-runs"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-run"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-invocations"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-operations"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-config"] });
+    invalidate();
+  };
+  const jumpTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const create = useMutation({
+    mutationFn: (args: {
+      initPrompt: string; title?: string; stateNumber: number;
+      idempotencyKey: string; config?: RreConfig;
+      autoDispatchFirstOp?: boolean;
+    }) => api.createRreRun(args),
+    onSuccess: (result) => {
+      setError("");
+      setTitle("");
+      setInitPrompt("");
+      setSelectedRunId(result.run.runId);
+      setStageId("ideation");
+      setSelectedOpId("rre.ideate");
+      onNote(result.note);
+      refresh();
+      window.setTimeout(() => jumpTo("rre-console-run"), 80);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That run was refused."),
+  });
+  const invoke = useMutation({
+    mutationFn: (args: {
+      operationId: string; idempotencyKey: string; runId?: string;
+      parameters?: Record<string, unknown>; checkpointRef?: string;
+    }) => api.invokeRreOperation(args),
+    onSuccess: (result) => {
+      setError("");
+      setOpNote("");
+      setOpRationale("");
+      setFinishRationale("");
+      setCheckpoint(false);
+      setIdemKey(`rre-console-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That invocation was refused."),
+  });
+  const respond = useMutation({
+    mutationFn: (args: { invocationId: string; decision: "accept" | "reject"; rationale?: string }) =>
+      api.respondRreInvocation(args),
+    onSuccess: (result) => {
+      setError("");
+      setRespondRationale("");
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That response was refused."),
+  });
+  const rerun = useMutation({
+    mutationFn: (args: {
+      runId: string; initPrompt?: string; idempotencyKey: string;
+      autoDispatchFirstOp?: boolean;
+    }) => api.rerunRreRun(args),
+    onSuccess: (result) => {
+      setError("");
+      setForkFor(null);
+      setSelectedRunId(result.run.runId);
+      onNote(result.note);
+      refresh();
+      window.setTimeout(() => jumpTo("rre-console-run"), 80);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That rerun was refused."),
+  });
+  const close = useMutation({
+    mutationFn: (args: { runId: string; rationale: string }) => api.closeRreRun(args),
+    onSuccess: (result) => {
+      setError("");
+      setCloseOpen(false);
+      setCloseRationale("");
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That close was refused."),
+  });
+
+  const chosen = registry.duoDuo.states.find((s) => s.n === selectedState);
+  const operations = registry.operations;
+  const byId = new Map(operations.map((op) => [op.id, op]));
+  const stage = registry.stages.find((s) => s.id === stageId) ?? registry.stages[0];
+  const stageOpIds = new Set(stage?.operationIds ?? []);
+  const selectedOp = byId.get(selectedOpId) ?? operations[0];
+  const openRun = Boolean(
+    run && run.effectiveStatus !== "completed" && run.effectiveStatus !== "failed",
+  );
+  const iAmAnswerer = Boolean(run && run.answerers.includes(board.me));
+  const checkpointRef = run
+    ? `run:${run.runId}:ops-${run.progress.opsTotal}:updated-${run.updatedAt}`
+    : "console:no-run";
+  const opCounts = new Map<string, { invoked: number; completed: number; open: number; failed: number }>();
+  for (const nested of run?.progress.nestedStages ?? []) {
+    for (const op of nested.ops) opCounts.set(op.operationId, op);
+  }
+  const pending = invocations.filter((inv) =>
+    ["awaiting_partner", "accepted", "executing", "failed"].includes(inv.status),
+  );
+  const latestAmbiguity =
+    run?.progress.ambiguitySeries[run.progress.ambiguitySeries.length - 1];
+  const latestVerdict =
+    run?.progress.evaluatorRecords[run.progress.evaluatorRecords.length - 1];
+  const evaluatorPending = invocations.filter(
+    (inv) =>
+      (inv.operationId === "rre.gate" || inv.operationId === "rre.finish") &&
+      ["awaiting_partner", "accepted", "executing"].includes(inv.status),
+  );
+  const completedOpIds = new Set(
+    invocations.filter((inv) => inv.status === "completed").map((inv) => inv.operationId),
+  );
+  const suggestion: { opId: string; stageId: string; why: string } | null = !run || !openRun
+    ? null
+    : run.progress.opsTotal === 0
+      ? { opId: "rre.ideate", stageId: "ideation", why: "first operation — generate candidates against the prompt" }
+      : !completedOpIds.has("rre.probe") && !completedOpIds.has("rre.converge")
+        ? { opId: "rre.probe", stageId: "ideation", why: "surface the biggest uncertainty before narrowing" }
+        : !completedOpIds.has("rre.falsifier")
+          ? { opId: "rre.falsifier", stageId: "validation", why: "name the observation that would kill the claim" }
+          : !completedOpIds.has("rre.gate")
+            ? { opId: "rre.gate", stageId: "validation", why: "external evaluator verdict — no self-certification" }
+            : latestAmbiguity && !latestAmbiguity.converged
+              ? { opId: "rre.converge", stageId: "ideation", why: `ambiguity max ${latestAmbiguity.max.toFixed(2)} is above the 0.05 convergence line` }
+              : !completedOpIds.has("rre.lock")
+                ? { opId: "rre.lock", stageId: "governance", why: "lock what survived, append-only" }
+                : { opId: "rre.finish", stageId: "governance", why: "close against the termination conditions" };
+
+  const submitCreate = () => {
+    if (chosen && !chosen.live) {
+      setError(`${rreStateName(chosen, registry)} is forbidden — ${chosen.refusalReason ?? "cross-human wrap"}. Pick a live mode.`);
+      return;
+    }
+    if (!initPrompt.trim()) {
+      setError("An initialization prompt is required — it is the first prompt the engine runs after.");
+      return;
+    }
+    if (useDraftConfig &&
+        (!configDraft.evaluator.adsId || !configDraft.evaluator.version ||
+         configDraft.evaluator.adsId === "unset" || configDraft.evaluator.version === "unset")) {
+      setError("Evaluator is immutable ADS v1 — it cannot be unset or half-recorded in the dials draft.");
+      return;
+    }
+    create.mutate({
+      initPrompt: initPrompt.trim(),
+      title: title.trim() || undefined,
+      stateNumber: selectedState,
+      idempotencyKey: `rre-console-run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+      config: useDraftConfig ? configDraft : undefined,
+      autoDispatchFirstOp: autoFirstOp,
+    });
+  };
+
+  const submitOp = () => {
+    if (!run || !selectedOp) return;
+    if ((selectedOp.policy.rationaleRequired || selectedOp.id === "rre.configure") &&
+        !opRationale.trim()) {
+      setError(`${selectedOp.emoji} ${selectedOp.id} requires a rationale — governance never runs without one.`);
+      return;
+    }
+    if (selectedOp.id === "rre.configure" &&
+        (!configDraft.evaluator.adsId || !configDraft.evaluator.version ||
+         configDraft.evaluator.adsId === "unset" || configDraft.evaluator.version === "unset")) {
+      setError("Evaluator is immutable ADS v1 (chatgpt-browser/prompt-v1) — it cannot be unset; changing it needs partner acceptance with a real replacement.");
+      return;
+    }
+    if (selectedOp.policy.mutatesState && !checkpoint) {
+      setError(`${selectedOp.emoji} ${selectedOp.id} mutates state — tick the checkpoint box first; the server refuses it without a checkpoint reference.`);
+      return;
+    }
+    const parameters: Record<string, unknown> = {};
+    if (opNote.trim()) parameters.note = opNote.trim();
+    if (opRationale.trim()) parameters.rationale = opRationale.trim();
+    if (selectedOp.id === "rre.configure") parameters.config = configDraft;
+    invoke.mutate({
+      operationId: selectedOp.id,
+      idempotencyKey: idemKey,
+      runId: run.runId,
+      parameters,
+      checkpointRef: selectedOp.policy.mutatesState ? checkpointRef : undefined,
+    });
+  };
+
+  const evaluatorPacket = run
+    ? [
+        registry.evaluator.prompt,
+        "",
+        `Claim / initialization prompt${run.title ? ` (${run.title})` : ""}:`,
+        run.initPrompt,
+        "",
+        latestAmbiguity
+          ? `Ambiguity vector as recorded: requirements ${latestAmbiguity.requirements.toFixed(2)}, data_model ${latestAmbiguity.data_model.toFixed(2)}, edge_case ${latestAmbiguity.edge_case.toFixed(2)}, determinism ${latestAmbiguity.determinism.toFixed(2)} (max ${latestAmbiguity.max.toFixed(2)}).`
+          : "Ambiguity vector: none recorded in this run yet — score from the evidence below, do not assume convergence.",
+        "",
+        "Falsifier / probe evidence:",
+        ...invocations
+          .filter((inv) =>
+            ["rre.falsifier", "rre.failure_inject", "rre.probe", "rre.gate"].includes(inv.operationId) &&
+            inv.resultText)
+          .map((inv) => `- ${inv.operationId} (${inv.status}): ${inv.resultText}`),
+        ...(invocations.some((inv) =>
+          ["rre.falsifier", "rre.failure_inject", "rre.probe", "rre.gate"].includes(inv.operationId) &&
+          inv.resultText)
+          ? []
+          : ["- none recorded yet — anything unproven is unresolved, not pass."]),
+        "",
+        run.config && run.config.terminationConditions.length > 0
+          ? `Termination conditions: ${run.config.terminationConditions.join("; ")}`
+          : "Termination conditions: none recorded in this run's config snapshot.",
+      ].join("\n")
+    : "";
+  const copyPacket = async () => {
+    try {
+      await navigator.clipboard.writeText(evaluatorPacket);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Couldn't copy the evaluator packet — open “Show packet” and copy it manually.");
+    }
+  };
+  const dispatchGate = () => {
+    if (!run) return;
+    invoke.mutate({
+      operationId: "rre.gate",
+      idempotencyKey: idemKey,
+      runId: run.runId,
+      parameters: {
+        note: "External evaluator dispatch from the run console: send the ADS v1 packet to ChatGPT via browser and record its verdict verbatim (evaluatorRecord). No self-certification.",
+      },
+    });
+  };
+  const dispatchFinish = () => {
+    if (!run) return;
+    if (!finishRationale.trim()) {
+      setError("🏁 rre.finish requires a rationale — say why the run is closing.");
+      return;
+    }
+    if (!checkpoint) {
+      setError("🏁 rre.finish mutates state — tick the checkpoint box in the operation pad first.");
+      jumpTo("rre-console-run");
+      return;
+    }
+    invoke.mutate({
+      operationId: "rre.finish",
+      idempotencyKey: idemKey,
+      runId: run.runId,
+      parameters: { rationale: finishRationale.trim() },
+      checkpointRef,
+    });
+  };
+
+  const workflow: Array<{ id: string; label: string; sub: string; done: boolean }> = [
+    {
+      id: "rre-console-prompt", label: "1 · Prompt",
+      sub: run ? `${run.symbolic} · ${RRE_RUN_STATUS_STYLE[run.effectiveStatus].label}` : "first prompt",
+      done: Boolean(run),
+    },
+    {
+      id: "rre-console-run", label: "2 · Run ops",
+      sub: run ? `${run.progress.opsCompleted}/${run.progress.opsTotal} done` : "core 13 pad",
+      done: Boolean(run && run.progress.opsCompleted > 0),
+    },
+    {
+      id: "rre-console-evaluate", label: "3 · Evaluate",
+      sub: latestVerdict
+        ? `verdict ${latestVerdict.verdict}`
+        : evaluatorPending.length > 0
+          ? "evaluator pending"
+          : "ADS v1 external",
+      done: Boolean(latestVerdict),
+    },
+    {
+      id: "rre-console-history", label: "4 · History",
+      sub: `${allRuns.length} run${allRuns.length === 1 ? "" : "s"} · rerun`,
+      done: Boolean(run && !openRun),
+    },
+  ];
+
+  return (
+    <div className="mt-4">
+      {/* Workflow stepper */}
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Engine console steps">
+        {workflow.map((step) => (
+          <button key={step.id} type="button"
+            aria-label={`Go to console step ${step.label} — ${step.sub}`}
+            onClick={() => jumpTo(step.id)}
+            className="rounded-2xl border bg-[var(--surface)] px-1.5 py-2 text-center"
+            style={{ borderColor: step.done ? "#2fbf71" : "var(--border)" }}>
+            <span className="flex items-center justify-center gap-1 text-[13px] font-black leading-tight">
+              {step.done && <Check size={13} aria-hidden="true" className="text-[#2fbf71]" />}
+              {step.label}
+            </span>
+            <span className="mt-0.5 block break-words text-[10px] font-bold leading-tight text-[var(--dim)]">
+              {step.sub}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--dim)]">
+        <span>
+          Live polling ~5s
+          {runs.data
+            ? ` · server ${new Date(runs.data.serverNow).toLocaleTimeString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit", second: "2-digit" })} Brisbane`
+            : ""}
+          {" "}— honest states from the append-only log, never auto-retried.
+        </span>
+        <button type="button" aria-label="Refresh console now" onClick={refresh}
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 font-bold text-[var(--accent)]">
+          <RefreshCw size={12} aria-hidden="true" /> Refresh
+        </button>
+      </p>
+      {error && <p role="alert" className="mt-2 text-sm font-semibold text-[var(--danger)]">{error}</p>}
+
+      {/* 1 · First prompt + actor/state picker + config dials */}
+      <section id="rre-console-prompt" aria-label="Console step 1: first prompt"
+        className="mt-3 scroll-mt-40 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+        <h3 className="font-hand text-3xl font-bold text-[var(--accent)]">
+          1 · First prompt
+        </h3>
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-[var(--dim)]"
+          aria-label="Actors">
+          {registry.duoDuo.participants.map((p) => (
+            <span key={p.id}
+              className="rounded-lg px-2 py-1 text-xs font-black"
+              style={{
+                background: p.side === "gang" ? "var(--gang-tint)" : "var(--nyx-tint)",
+                color: p.side === "gang" ? "var(--gang-color)" : "var(--nyx-color)",
+                outline: p.id === myAsker ? "2px solid var(--accent)" : undefined,
+              }}
+              title={`${p.name} (${p.symbol}, ${p.kind})${p.id === myAsker ? " — you, asking from this side" : ""}`}>
+              {p.emoji} {p.name} {p.symbol}
+              {p.id === myAsker ? " · you ask" : ""}
+            </span>
+          ))}
+          <span>Humans ask, agents answer — nobody spawns the other side's Muse.</span>
+        </p>
+        <div className="mt-3 flex flex-col gap-2">
+          <input
+            {...FIELDS.createRreRun.title}
+            aria-label="Console run title (optional)"
+            className={inputCls}
+            placeholder="Title (optional)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <textarea
+            {...FIELDS.createRreRun.initPrompt}
+            aria-label="Console initialization prompt"
+            className={inputCls}
+            rows={3}
+            placeholder="Initialization prompt — the objective/question the engine refines after this first prompt."
+            value={initPrompt}
+            onChange={(e) => setInitPrompt(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-1.5 min-[560px]:grid-cols-3"
+            role="group" aria-label="Actor and answer state">
+            {registry.duoDuo.states
+              .filter((s) => s.asker === myAsker)
+              .map((s) => (
+                <button key={s.n} type="button"
+                  aria-pressed={selectedState === s.n}
+                  aria-label={`Console state ${s.n}: ${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)}, ${s.symbolic}${s.live ? ", live" : ", cross-human wrap, forbidden"}`}
+                  title={`${rreStateName(s, registry)} — ${rreStateLiteral(s, registry)} (${s.symbolic}, state #${s.n}). ${rreStateDescription(s, registry)}`}
+                  onClick={() => selectState(s.n)}
+                  className="rounded-xl border px-2 py-2.5 text-sm font-bold"
+                  style={{
+                    borderColor: selectedState === s.n ? "var(--accent)" : "var(--border)",
+                    borderWidth: selectedState === s.n ? 2 : 1,
+                    borderStyle: s.live ? "solid" : "dashed",
+                    background: selectedState === s.n ? "var(--surface-2)" : "var(--surface)",
+                    color: s.live || selectedState === s.n ? "var(--text)" : "var(--dim)",
+                  }}>
+                  {rreStateName(s, registry)}
+                  <span className="block text-[0.6875rem] font-bold text-[var(--dim)]">
+                    #{s.n} {s.symbolic}{s.live ? "" : " · forbidden"}
+                  </span>
+                </button>
+              ))}
+          </div>
+          {chosen && (
+            <p className="rounded-xl bg-[var(--surface-2)] p-2.5 text-sm leading-relaxed" aria-live="polite">
+              <strong>{rreStateName(chosen, registry)}</strong> · {rreStateLiteral(chosen, registry)} ·{" "}
+              {chosen.symbolic}. {rreStateDescription(chosen, registry)}
+            </p>
+          )}
+          <div>
+            <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold">
+              <SlidersHorizontal size={15} aria-hidden="true" className="self-center" />
+              Config dials
+              <span className="text-xs font-semibold text-[var(--dim)]">
+                turning a dial snapshots it for the next run; shared engine
+                config still changes only through 🎛️ rre.configure
+              </span>
+            </p>
+            <div className="mt-1.5">
+              <RreConfigDials
+                config={configDraft}
+                onChange={turnDial}
+                registry={registry}
+                current={registry.config.current}
+                idPrefix={`rre-console-dials-${board.me}`}
+                contextLabel="Console next-run"
+              />
+            </div>
+            <label className="mt-2 flex items-start gap-2 text-sm leading-snug">
+              <input type="checkbox"
+                aria-label="Snapshot the dial configuration for the next console run"
+                className="mt-1 h-4 w-4 shrink-0"
+                checked={useDraftConfig}
+                onChange={(e) => setUseDraftConfig(e.target.checked)} />
+              <span>
+                Snapshot these dials for the next run
+                <span className="text-[var(--dim)]">
+                  {useDraftConfig
+                    ? rreConfigDiffLines(registry.config.current, configDraft, registry).length > 0
+                      ? ` — differs from engine config: ${rreConfigDiffLines(registry.config.current, configDraft, registry).join("; ")}`
+                      : " — currently matches the engine config"
+                    : " — off: the next run snapshots the current engine config"}
+                </span>
+              </span>
+            </label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button"
+                aria-label="Reset console dials to current engine config"
+                onClick={() => setConfigDraft(structuredClone(registry.config.current))}
+                className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold">
+                Dials = engine config
+              </button>
+              <button type="button"
+                aria-label="Reset console dials to canonical cosmos defaults"
+                onClick={() => setConfigDraft(structuredClone(registry.config.defaults))}
+                className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold">
+                Dials = cosmos defaults
+              </button>
+            </div>
+          </div>
+          <label className="flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-2.5 text-sm leading-snug">
+            <input type="checkbox"
+              aria-label="Auto-dispatch first operation ideate when starting a run"
+              className="mt-1 h-4 w-4 shrink-0"
+              checked={autoFirstOp}
+              onChange={(e) => setAutoFirstOp(e.target.checked)} />
+            <span>
+              <strong>Auto-dispatch first op 💡 rre.ideate</strong>
+              <span className="block text-xs text-[var(--dim)]">
+                On: starting also dispatches ideate to your own Muse when
+                your side answers (co-answer: your side only — the peer
+                still dispatches theirs). Peer-only starts stay queued
+                for the peer; nobody spawns the other side's Muse.
+                Off: the run only queues until an answerer uses the pad.
+              </span>
+            </span>
+          </label>
+          <button type="button" data-action="createRreRun"
+            aria-label="Start run from console"
+            disabled={create.isPending || !chosen?.live}
+            onClick={submitCreate}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] disabled:opacity-85">
+            <Play size={17} aria-hidden="true" />
+            {create.isPending
+              ? "Starting…"
+              : chosen && !chosen.live
+                ? `⛔ ${rreStateName(chosen, registry)} — cross-human wrap, forbidden`
+                : autoFirstOp && chosen?.answerers.includes(board.me)
+                  ? `Start + dispatch 💡 ideate — ${chosen ? rreStateName(chosen, registry) : ""}`
+                  : autoFirstOp
+                    ? `Queue for ${chosen?.answerers.map((side) => NAME[side]).join(" + ")} — ${chosen ? rreStateName(chosen, registry) : ""}`
+                    : `Start engine (queue only) — ${chosen ? rreStateName(chosen, registry) : ""}`}
+          </button>
+        </div>
+      </section>
+
+      {/* 2 · Run the engine */}
+      <section id="rre-console-run" aria-label="Console step 2: run operations"
+        className="mt-4 scroll-mt-40 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-hand text-3xl font-bold text-[var(--accent)]">
+          2 · Run the engine
+        </h3>
+        {runs.isPending && <p className="mt-2 text-sm text-[var(--dim)]">Loading runs…</p>}
+        {runs.isError && (
+          <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
+            Couldn't load runs — {runs.error instanceof Error ? runs.error.message : "try again."}
+          </p>
+        )}
+        {runs.data && !run && (
+          <p className="mt-2 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+            No runs yet. Give the engine its first prompt above — the core-13 pad
+            below lights up for the run you start.
+          </p>
+        )}
+        {run && (
+          <>
+            <label className="mt-2 block text-sm font-bold">
+              Console run
+              <select
+                aria-label="Console run"
+                className={`${inputCls} mt-1`}
+                value={run.runId}
+                onChange={(e) => { setSelectedRunId(e.target.value); setError(""); }}>
+                {allRuns.map((r) => (
+                  <option key={r.runId} value={r.runId}>
+                    {r.effectiveStatus === "completed" || r.effectiveStatus === "failed" ? "▸" : "●"}{" "}
+                    {r.title || r.label} · {r.symbolic} · {RRE_RUN_STATUS_STYLE[r.effectiveStatus].label} ·{" "}
+                    {r.progress.opsCompleted}/{r.progress.opsTotal} ops
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <RreLight
+                color={RRE_RUN_STATUS_STYLE[run.effectiveStatus].color}
+                pulse={run.effectiveStatus === "dispatched"}
+                label={`Run ${RRE_RUN_STATUS_STYLE[run.effectiveStatus].label}`} />
+              <span className="font-black">{run.title || run.label}</span>
+              <span className="rounded-full border px-2 py-0.5 text-[11px] font-bold"
+                style={{
+                  borderColor: RRE_RUN_STATUS_STYLE[run.effectiveStatus].color,
+                  color: RRE_RUN_STATUS_STYLE[run.effectiveStatus].color,
+                }}>
+                {RRE_RUN_STATUS_STYLE[run.effectiveStatus].label}
+              </span>
+              <span className="text-xs font-semibold text-[var(--dim)]">
+                {rreElapsed(run.elapsedMs)} · {rreTime(run.createdAt)} Brisbane
+              </span>
+            </div>
+            <div className="mt-1.5">
+              <RreAnswerDiagram run={run} registry={registry} />
+            </div>
+            <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">
+              🧪 {run.initPrompt}
+            </p>
+            {run.awaitingWho && openRun && (
+              <p className="mt-1.5 rounded-lg bg-[var(--surface-2)] px-2.5 py-2 text-sm font-bold"
+                style={{ color: RRE_RUN_STATUS_STYLE[run.effectiveStatus].color }}>
+                Awaiting {run.awaitingWho}
+              </p>
+            )}
+            {run.closeReason && (
+              <p className="mt-1.5 text-sm text-[var(--dim)]">Close reason: {run.closeReason}</p>
+            )}
+            {openRun && run.progress.opsTotal === 0 && (
+              <div className="mt-2 rounded-xl border-2 border-[#d9a441] p-3"
+                aria-label="Queued run — first operation not dispatched yet">
+                <p className="text-sm font-black text-[#d9a441]">
+                  ⏳ Queued — nothing has executed yet
+                </p>
+                <p className="mt-1 text-sm leading-relaxed">
+                  {iAmAnswerer
+                    ? `This run is waiting for its first operation. Dispatch 💡 rre.ideate to ${NAME[board.me]}'s Muse now, or pick another operation on the pad below.${run.answerers.length > 1 ? ` ${run.answerers.filter((side) => side !== board.me).map((side) => NAME[side]).join(" + ")} dispatches their own — co-answer is symmetric.` : ""}`
+                    : `Only an answerer (${run.answererNames.join(" + ")}) can dispatch the first operation — nobody can spawn the other side's Muse. They have an inbox notice; this screen updates on the next poll when they start.`}
+                </p>
+                {iAmAnswerer && (
+                  <button type="button" data-action="invokeRreOperation"
+                    aria-label="Dispatch first operation rre.ideate for this queued run"
+                    disabled={invoke.isPending}
+                    onClick={() => invoke.mutate({
+                      operationId: "rre.ideate",
+                      idempotencyKey: idemKey,
+                      runId: run.runId,
+                      parameters: {
+                        note: "First operation from the console queued banner: generate candidates against the initialization prompt, name the claim you are working on, and record an ambiguity vector.",
+                      },
+                    })}
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] disabled:opacity-85">
+                    <Play size={16} aria-hidden="true" />
+                    {invoke.isPending
+                      ? "Dispatching…"
+                      : `Dispatch 💡 rre.ideate to ${NAME[board.me]}'s Muse`}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="mt-3">
+              <RreRunDials run={run} />
+            </div>
+            <div className="mt-2">
+              <RreStageBar run={run} />
+            </div>
+            <div className="mt-3">
+              <RreNestedBars run={run} />
+            </div>
+            {run.config && (
+              <div className="mt-3">
+                <RreConfigSummary config={run.config} registry={registry} />
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Pending strip: accept / dispatch / waiting, never buried */}
+        {run && pending.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-[#d9a441] p-3"
+            aria-label="Pending console actions">
+            <p className="text-xs font-black uppercase tracking-widest text-[#d9a441]">
+              ⏳ Pending — act here
+            </p>
+            <ul className="mt-2 flex flex-col gap-2">
+              {pending.map((inv) => (
+                <li key={inv.invocationId}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-2.5">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                    <RreLight
+                      color={RRE_STATUS_STYLE[inv.effectiveStatus].color}
+                      pulse={inv.effectiveStatus === "executing"}
+                      label={RRE_STATUS_STYLE[inv.effectiveStatus].label} />
+                    {inv.emoji} {inv.operationId}
+                    <span className="text-xs font-semibold text-[var(--dim)]">
+                      by {NAME[inv.actor]} · {RRE_STATUS_STYLE[inv.effectiveStatus].label}
+                      {inv.status === "executing" && inv.dispatchedAt
+                        ? ` · dispatched ${rreElapsed(Date.now() - new Date(inv.dispatchedAt).getTime())} ago`
+                        : ""}
+                    </span>
+                  </p>
+                  {inv.status === "awaiting_partner" && inv.actor !== board.me && (
+                    <div className="mt-2 flex flex-col gap-2">
+                      <input
+                        {...FIELDS.respondRreInvocation.rationale}
+                        aria-label={`Console rationale for responding to ${inv.operationId}`}
+                        className={inputCls}
+                        placeholder="Response rationale (required to reject)"
+                        value={respondRationale}
+                        onChange={(e) => setRespondRationale(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <button type="button" data-action="respondRreInvocation"
+                          aria-label={`Accept ${inv.operationId} from console`}
+                          disabled={respond.isPending}
+                          onClick={() => respond.mutate({
+                            invocationId: inv.invocationId, decision: "accept",
+                            rationale: respondRationale.trim() || undefined,
+                          })}
+                          className="flex-1 rounded-xl bg-[var(--accent)] px-3 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-85">
+                          Accept as {NAME[board.me]}
+                        </button>
+                        <button type="button" data-action="respondRreInvocation"
+                          aria-label={`Reject ${inv.operationId} from console`}
+                          disabled={respond.isPending || !respondRationale.trim()}
+                          onClick={() => respond.mutate({
+                            invocationId: inv.invocationId, decision: "reject",
+                            rationale: respondRationale.trim(),
+                          })}
+                          className="flex-1 rounded-xl border border-[var(--danger)] px-3 py-2.5 font-bold text-[var(--danger)] disabled:opacity-85">
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {inv.status === "awaiting_partner" && inv.actor === board.me && (
+                    <p className="mt-1 text-sm font-semibold text-[#d9a441]">
+                      Awaiting {NAME[other(board.me)]} — nothing executed, they have not acted yet.
+                    </p>
+                  )}
+                  {(inv.status === "accepted" || inv.status === "failed") && inv.actor === board.me && (
+                    <button type="button" data-action="invokeRreOperation"
+                      aria-label={`Dispatch ${inv.operationId} from console`}
+                      disabled={invoke.isPending}
+                      onClick={() => invoke.mutate({
+                        operationId: inv.operationId,
+                        idempotencyKey: inv.idempotencyKey,
+                        runId: inv.runId ?? undefined,
+                      })}
+                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-3 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-85">
+                      <Play size={15} aria-hidden="true" />
+                      {inv.status === "accepted"
+                        ? `Dispatch ${inv.operationId} to my Muse`
+                        : `Retry dispatch of ${inv.operationId}`}
+                    </button>
+                  )}
+                  {inv.status === "executing" && (
+                    <p className="mt-1 text-sm text-[var(--dim)]">
+                      {NAME[inv.actor]}'s Muse is on it — the result lands here on
+                      the next poll. No ack in 30m reads unresolved, never auto-retried.
+                    </p>
+                  )}
+                  {inv.status === "failed" && inv.actor !== board.me && (
+                    <p className="mt-1 text-sm text-[var(--dim)]">
+                      Dispatch failed on {NAME[inv.actor]}'s side — only they can
+                      retry it from their side. Recorded failed, never shown as delivered.
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Stage stepper */}
+        <div className="mt-4 grid grid-cols-3 gap-1.5" role="group" aria-label="Console stage stepper">
+          {registry.stages.map((s, i) => {
+            const counts = run?.progress.stages[i];
+            const suggested = suggestion?.stageId === s.id;
+            return (
+              <button key={s.id} type="button"
+                aria-pressed={stage?.id === s.id}
+                aria-label={`Console stage ${s.label}${counts ? `, ${counts.completed} of ${counts.invoked} completed` : ""}${suggested ? ", suggested next" : ""}`}
+                onClick={() => setStageId(s.id)}
+                className="rounded-2xl border bg-[var(--surface)] px-2 py-2 text-center"
+                style={{
+                  borderColor: stage?.id === s.id ? "var(--accent)" : "var(--border)",
+                  borderWidth: stage?.id === s.id ? 2 : 1,
+                }}>
+                <span className="block text-sm font-black leading-tight">
+                  {i + 1} · {s.label}
+                </span>
+                <span className="mt-0.5 block text-[0.6875rem] font-bold text-[var(--dim)]">
+                  {counts ? `${counts.completed}/${counts.invoked} done` : "—"}
+                  {suggested ? " · suggested" : ""}
+                </span>
+                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden="true">
+                  <span className="block h-full rounded-full"
+                    style={{
+                      width: counts && counts.invoked > 0
+                        ? `${(counts.completed / counts.invoked) * 100}%`
+                        : "0%",
+                      background: i === 2 ? "#2fbf71" : "var(--accent)",
+                    }} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {suggestion && (
+          <button type="button"
+            aria-label={`Suggested next operation ${suggestion.opId} — ${suggestion.why}`}
+            onClick={() => {
+              setStageId(suggestion.stageId);
+              setSelectedOpId(suggestion.opId);
+              setError("");
+            }}
+            className="mt-2 flex w-full items-center gap-2 rounded-xl border border-dashed border-[var(--accent)] px-3 py-2.5 text-left text-sm font-bold text-[var(--accent)]">
+            <Target size={15} aria-hidden="true" className="shrink-0" />
+            Suggested next: {byId.get(suggestion.opId)?.emoji} {suggestion.opId} — {suggestion.why}
+          </button>
+        )}
+
+        {/* Core-13 operation pad */}
+        <div className="mt-2 grid grid-cols-4 gap-1.5 min-[640px]:grid-cols-7"
+          role="group" aria-label="Core 13 operation pad">
+          {operations.map((op) => {
+            const counts = opCounts.get(op.id);
+            const inStage = stageOpIds.has(op.id);
+            const selected = selectedOp?.id === op.id;
+            return (
+              <button key={op.id} type="button"
+                aria-pressed={selected}
+                aria-label={`Console operation ${op.id} — ${op.summary}${counts ? ` ${counts.completed} of ${counts.invoked} completed in this run.` : ""}${op.policy.requiresPartnerAcceptance ? " Partner acceptance required." : ""}${inStage ? ` In the ${stage?.label} stage.` : ""}`}
+                title={`${op.emoji} ${op.id} — ${op.summary}`}
+                onClick={() => { setSelectedOpId(op.id); setError(""); }}
+                className="relative flex min-w-0 flex-col items-center gap-0.5 rounded-2xl border-2 px-1 py-2.5"
+                style={{
+                  borderColor: selected
+                    ? "var(--accent)"
+                    : inStage ? "var(--dim)" : "var(--border)",
+                  background: selected ? "var(--surface-2)" : "var(--surface)",
+                  opacity: inStage || selected ? 1 : 0.55,
+                }}>
+                <span aria-hidden="true" className="text-[24px] leading-none">{op.emoji}</span>
+                <span className="w-full break-words text-center text-[10px] font-black leading-tight">
+                  {op.name}
+                </span>
+                <span className="flex items-center gap-1 text-[9px] font-bold text-[var(--dim)]">
+                  <RreLight
+                    color={!counts || counts.invoked === 0
+                      ? "var(--border)"
+                      : counts.open > 0
+                        ? "#d9a441"
+                        : counts.failed > 0 && counts.completed === 0
+                          ? "var(--danger)"
+                          : "#2fbf71"}
+                    pulse={Boolean(counts && counts.open > 0)}
+                    label={counts
+                      ? `${op.name} ${counts.completed}/${counts.invoked} completed`
+                      : `${op.name} not invoked in this run`} />
+                  {counts && counts.invoked > 0 ? `${counts.completed}/${counts.invoked}` : "·"}
+                  {op.policy.requiresPartnerAcceptance ? " partner" : ""}
+                  {op.policy.mutatesState ? " ckpt" : ""}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-xs text-[var(--dim)]">
+          All core 13, always tappable — the stage stepper rings the current
+          stage's controls and dims the rest. {registry.parkedCount} parked
+          functions still refuse dispatch by name (Operations tab).
+        </p>
+
+        {/* Selected operation + run button */}
+        {selectedOp && (
+          <div className="mt-3 rounded-2xl border-2 border-[var(--accent)] p-3"
+            aria-label={`Console ${selectedOp.id} controls`}>
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span aria-hidden="true" className="text-[26px] leading-none">{selectedOp.emoji}</span>
+              <span className="text-lg font-black">{selectedOp.id}</span>
+              <span className="text-xs font-semibold text-[var(--dim)]">
+                {registry.drawers.find((d) => d.id === selectedOp.drawer)?.label ?? selectedOp.drawer} drawer
+              </span>
+            </p>
+            <p className="mt-1 text-sm leading-relaxed">{selectedOp.summary}</p>
+            <p className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
+              {rrePolicyRows(selectedOp).map(([label, value]) => (
+                <span key={label} className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0.5">
+                  {label}: {value}
+                </span>
+              ))}
+            </p>
+            {selectedOp.id === "rre.configure" && (
+              <div className="mt-3">
+                <p className="mb-1.5 text-sm font-bold">
+                  Proposed configuration — dial it, then propose with rationale + checkpoint
+                </p>
+                <RreConfigDials
+                  config={configDraft}
+                  onChange={setConfigDraft}
+                  registry={registry}
+                  current={registry.config.current}
+                  idPrefix={`rre-console-configure-${board.me}`}
+                  contextLabel="Console configure proposal"
+                />
+                {rreConfigDiffLines(registry.config.current, configDraft, registry).length > 0 ? (
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm">
+                    {rreConfigDiffLines(registry.config.current, configDraft, registry).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-sm text-[var(--dim)]">
+                    Dials match the engine config — turn one before proposing.
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="mt-3 flex flex-col gap-2">
+              <textarea
+                aria-label={`Console parameters note for ${selectedOp.id}`}
+                className={inputCls} rows={2}
+                placeholder="Parameters / input for this operation (optional note)"
+                value={opNote} onChange={(e) => setOpNote(e.target.value)}
+              />
+              {(selectedOp.policy.rationaleRequired || selectedOp.id === "rre.configure") && (
+                <input
+                  aria-label={`Console rationale for ${selectedOp.id} (required)`}
+                  className={inputCls} placeholder="Rationale (required)"
+                  value={opRationale} onChange={(e) => setOpRationale(e.target.value)}
+                />
+              )}
+              {selectedOp.policy.mutatesState && (
+                <label className="flex items-start gap-2 text-sm leading-snug">
+                  <input type="checkbox"
+                    aria-label="Console checkpoint run state before mutation"
+                    className="mt-1 h-4 w-4 shrink-0" checked={checkpoint}
+                    onChange={(e) => setCheckpoint(e.target.checked)} />
+                  <span>
+                    Checkpoint before mutation —{" "}
+                    <code className="break-all text-xs">{checkpointRef}</code>
+                  </span>
+                </label>
+              )}
+              {run && run.progress.budget !== null &&
+                run.progress.opsTotal >= run.progress.budget &&
+                selectedOp.id !== "rre.finish" && (
+                <p role="alert" className="text-sm font-semibold text-[#d9a441]">
+                  Budget spent ({run.progress.opsTotal}/{run.progress.budget} operations) —
+                  the server refuses everything except 🏁 rre.finish.
+                </p>
+              )}
+              {!run ? (
+                <p className="rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+                  Start a run with the first prompt above, then this pad runs it.
+                </p>
+              ) : !openRun ? (
+                <p className="rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+                  This run is {RRE_RUN_STATUS_STYLE[run.effectiveStatus].label} — closed
+                  runs take no new operations. Rerun it from History below.
+                </p>
+              ) : !iAmAnswerer ? (
+                <p className="rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+                  Awaiting {run.answererNames.join(" + ")} — only an answerer side
+                  dispatches operations in this run, and nobody can spawn the other
+                  side's Muse. Partner proposals still land in the pending strip
+                  above for your accept/reject.
+                </p>
+              ) : (
+                <button type="button" data-action="invokeRreOperation"
+                  aria-label={`Run ${selectedOp.id} from console`}
+                  disabled={invoke.isPending}
+                  onClick={submitOp}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] disabled:opacity-85">
+                  <Play size={16} aria-hidden="true" />
+                  {invoke.isPending
+                    ? "Invoking…"
+                    : selectedOp.policy.requiresPartnerAcceptance &&
+                        (run.mode === "duo" || selectedOp.id === "rre.configure")
+                      ? `${selectedOp.emoji} Propose ${selectedOp.id} — awaits ${NAME[other(board.me)]}`
+                      : `${selectedOp.emoji} Run ${selectedOp.id} — dispatches to ${NAME[board.me]}'s Muse`}
+                </button>
+              )}
+              {run && openRun && (
+                <div>
+                  <button type="button" aria-expanded={closeOpen}
+                    aria-label="Close this run from console"
+                    onClick={() => setCloseOpen(!closeOpen)}
+                    className="text-sm font-bold text-[var(--danger)] underline decoration-dotted underline-offset-2">
+                    Close run as failed…
+                  </button>
+                  {closeOpen && (
+                    <div className="mt-2 flex flex-col gap-2 rounded-xl border border-[var(--danger)] p-3">
+                      <input
+                        {...FIELDS.closeRreRun.rationale}
+                        aria-label="Console reason for closing this run (required)"
+                        className={inputCls}
+                        placeholder="Reason — abandoned, superseded, wrong configuration… (required)"
+                        value={closeRationale}
+                        onChange={(e) => setCloseRationale(e.target.value)}
+                      />
+                      <button type="button" data-action="closeRreRun"
+                        aria-label="Confirm closing this run from console"
+                        disabled={close.isPending || !closeRationale.trim()}
+                        onClick={() => close.mutate({
+                          runId: run.runId, rationale: closeRationale.trim(),
+                        })}
+                        className="w-full rounded-xl border border-[var(--danger)] px-4 py-2.5 font-bold text-[var(--danger)] disabled:opacity-85">
+                        {close.isPending ? "Closing…" : "Close as failed with reason recorded"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Causal chain, compact */}
+        {run && invocations.length > 0 && (
+          <div className="mt-3" aria-label="Console causal chain">
+            <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+              Causal chain · tap an operation in the Runs tab for full detail
+            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              <span className="rounded-lg bg-[var(--surface-2)] px-2 py-1 text-xs font-bold">🧪 init</span>
+              {invocations.map((inv) => (
+                <span key={inv.invocationId} className="inline-flex items-center gap-1">
+                  <span aria-hidden="true" className="text-[var(--dim)]">→</span>
+                  <button type="button"
+                    aria-label={`Console chain ${inv.operationId} by ${NAME[inv.actor]}, ${RRE_STATUS_STYLE[inv.effectiveStatus].label} — select it on the pad`}
+                    onClick={() => setSelectedOpId(inv.operationId)}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-bold"
+                    style={{ borderColor: RRE_STATUS_STYLE[inv.effectiveStatus].color }}>
+                    <RreLight color={RRE_STATUS_STYLE[inv.effectiveStatus].color}
+                      pulse={inv.effectiveStatus === "executing"}
+                      label={RRE_STATUS_STYLE[inv.effectiveStatus].label} />
+                    {inv.emoji} {byId.get(inv.operationId)?.name ?? inv.operationId}
+                    <span className="text-[var(--dim)]">{inv.actor === "gang" ? "🦑" : "🐙"}</span>
+                    {inv.acceptanceMode === "solo" && <span className="text-[#d9a441]">solo</span>}
+                  </button>
+                </span>
+              ))}
+            </div>
+            {detail.isPending && (
+              <p className="mt-1 text-xs text-[var(--dim)]">Loading operations…</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 3 · Evaluate */}
+      <section id="rre-console-evaluate" aria-label="Console step 3: evaluate"
+        className="mt-4 scroll-mt-40 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-hand flex items-center gap-2 text-3xl font-bold text-[var(--accent)]">
+          <ShieldCheck size={24} aria-hidden="true" /> 3 · Evaluate
+        </h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+          ⚖️ {registry.evaluator.external} Evaluator{" "}
+          <strong className="text-[var(--text)]">
+            {registry.evaluator.adsId}/{registry.evaluator.version}
+          </strong>{" "}
+          (immutable ADS v1). Dispatch sends the packet below to ChatGPT via the
+          executing Muse; the verdict is recorded only by that Muse presenting
+          its token, quoted verbatim — this console deliberately has no
+          record-a-verdict form, because that would be self-certification.
+        </p>
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-[var(--dim)]">
+          {registry.evaluator.criteria.map((criterion) => (
+            <li key={criterion}>{criterion}</li>
+          ))}
+        </ul>
+        {run ? (
+          <>
+            <div className="mt-3 grid grid-cols-1 gap-4 min-[720px]:grid-cols-2">
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+                  📉 Ambiguity graph · live
+                </p>
+                <div className="mt-1.5">
+                  <RreAmbiguityGraph run={run} registry={registry} />
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-[var(--dim)]">
+                  ⚖️ Evaluator record
+                </p>
+                <div className="mt-1.5">
+                  <RreEvaluatorRecords run={run} />
+                </div>
+                {evaluatorPending.length > 0 && (
+                  <p className="mt-2 rounded-lg bg-[var(--surface-2)] p-2.5 text-sm font-bold text-[#d9a441]">
+                    ⏳ {evaluatorPending.map((inv) =>
+                      `${inv.emoji} ${inv.operationId} ${RRE_STATUS_STYLE[inv.effectiveStatus].label}`,
+                    ).join(" · ")} — the recorded verdict appears here when it lands.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-3 flex flex-col gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button type="button"
+                  aria-label="Copy evaluator packet from console"
+                  onClick={() => void copyPacket()}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--accent)] px-3 py-2.5 font-bold text-[var(--accent)]">
+                  <Copy size={15} aria-hidden="true" />
+                  {copied ? "Packet copied ✓" : "Copy evaluator packet"}
+                </button>
+                <button type="button" data-action="invokeRreOperation"
+                  aria-label="Dispatch rre.gate to external evaluator from console"
+                  disabled={invoke.isPending || !openRun || !iAmAnswerer}
+                  onClick={dispatchGate}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-3 py-2.5 font-black text-[var(--on-accent)] disabled:opacity-85">
+                  <Play size={15} aria-hidden="true" /> 🚦 Dispatch gate
+                </button>
+              </div>
+              <details className="rounded-xl border border-[var(--border)] p-3">
+                <summary className="cursor-pointer text-sm font-bold">
+                  Show packet (ADS v1 prompt + claim + ambiguity + falsifier evidence)
+                </summary>
+                <pre className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--dim)]">
+                  {evaluatorPacket}
+                </pre>
+              </details>
+              <div className="rounded-xl border border-[var(--border)] p-3">
+                <p className="text-sm font-bold">
+                  🏁 Finish against termination conditions
+                  <span className="ml-2 text-xs font-semibold text-[var(--dim)]">
+                    {run.config && run.config.terminationConditions.length > 0
+                      ? run.config.terminationConditions.join("; ")
+                      : "none recorded — finish must say so"}
+                  </span>
+                </p>
+                <input
+                  aria-label="Console finish rationale (required)"
+                  className={`${inputCls} mt-2`}
+                  placeholder="Finish rationale (required)"
+                  value={finishRationale}
+                  onChange={(e) => setFinishRationale(e.target.value)}
+                />
+                <p className="mt-1.5 text-xs text-[var(--dim)]">
+                  Finish mutates state: tick the checkpoint box in step 2
+                  {checkpoint ? " — ticked ✓" : " — not ticked yet"}.
+                  {run.mode === "duo"
+                    ? ` Duo mode: finish parks awaiting ${NAME[other(board.me)]}'s acceptance first.`
+                    : " Solo mode: finish executes solo-labelled."}
+                </p>
+                <button type="button" data-action="invokeRreOperation"
+                  aria-label="Dispatch rre.finish from console"
+                  disabled={invoke.isPending || !openRun || !iAmAnswerer}
+                  onClick={dispatchFinish}
+                  className="mt-2 w-full rounded-xl border-2 border-[#2fbf71] px-4 py-2.5 font-black text-[#2fbf71] disabled:opacity-85">
+                  🏁 Dispatch finish
+                </button>
+                {(!openRun || !iAmAnswerer) && (
+                  <p className="mt-1.5 text-sm text-[var(--dim)]">
+                    {!openRun
+                      ? "This run is closed — rerun from History to evaluate again."
+                      : `Only an answerer (${run.answererNames.join(" + ")}) dispatches gate/finish in this run.`}
+                  </p>
+                )}
+              </div>
+            </div>
+          </>
+        ) : (
+          <p className="mt-2 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+            Start a run above — its ambiguity graph, evaluator packet and
+            gate/finish dispatch live here.
+          </p>
+        )}
+      </section>
+
+      {/* 4 · History / rerun */}
+      <section id="rre-console-history" aria-label="Console step 4: history and rerun"
+        className="mt-4 scroll-mt-40 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-hand flex items-center gap-2 text-3xl font-bold text-[var(--accent)]">
+          <History size={24} aria-hidden="true" /> 4 · History / rerun
+        </h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          {liveRuns.length} live · {allRuns.length - liveRuns.length} finished.
+          Rerun any first prompt verbatim, or fork it edited — lineage stays
+          visible and the original is never rewritten.
+        </p>
+        {runs.data && allRuns.length === 0 && (
+          <p className="mt-2 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--dim)]">
+            No runs in history yet.
+          </p>
+        )}
+        <ul className="mt-2 flex flex-col gap-2" aria-label="Console run history">
+          {allRuns.slice(0, 12).map((r) => {
+            const style = RRE_RUN_STATUS_STYLE[r.effectiveStatus];
+            const isCurrent = run?.runId === r.runId;
+            return (
+              <li key={r.runId} className="rounded-2xl border bg-[var(--surface)] p-3"
+                style={{
+                  borderColor: isCurrent ? "var(--accent)" : "var(--border)",
+                  borderWidth: isCurrent ? 2 : 1,
+                }}>
+                <button type="button"
+                  aria-label={`Load run ${r.title || r.label}, ${r.symbolic}, ${style.label} into console`}
+                  aria-pressed={isCurrent}
+                  onClick={() => {
+                    setSelectedRunId(r.runId);
+                    setError("");
+                    jumpTo("rre-console-run");
+                  }}
+                  className="block w-full text-left">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <RreLight color={style.color}
+                      pulse={r.effectiveStatus === "dispatched"}
+                      label={`Status ${style.label}`} />
+                    <span className="min-w-0 flex-1 break-words font-bold leading-tight">
+                      {r.title || r.label}
+                    </span>
+                    <span className="rounded-full border px-2 py-0.5 text-[11px] font-bold"
+                      style={{ borderColor: style.color, color: style.color }}>
+                      {style.label}
+                    </span>
+                    {r.parentRunId && (
+                      <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+                        {r.promptEdited ? "🍴 fork" : "🔁 rerun"}
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-1 block break-words text-sm leading-snug text-[var(--dim)]">
+                    {r.symbolic} · {r.progress.opsCompleted}/{r.progress.opsTotal} ops ·{" "}
+                    {rreTime(r.createdAt)} · {r.initPrompt}
+                  </span>
+                  <span className="mt-1.5 block"><RreStageBar run={r} /></span>
+                </button>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" data-action="rerunRreRun"
+                    aria-label={`Rerun ${r.title || r.label} verbatim from console`}
+                    disabled={rerun.isPending}
+                    onClick={() => rerun.mutate({
+                      runId: r.runId,
+                      autoDispatchFirstOp: autoFirstOp,
+                      idempotencyKey: `rre-console-rerun-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+                    })}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)] disabled:opacity-85">
+                    <RotateCcw size={14} aria-hidden="true" /> Rerun verbatim
+                  </button>
+                  <button type="button"
+                    aria-expanded={forkFor === r.runId}
+                    aria-label={`Fork ${r.title || r.label} with edited prompt from console`}
+                    onClick={() => {
+                      setForkPrompt(r.initPrompt);
+                      setForkFor(forkFor === r.runId ? null : r.runId);
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-bold">
+                    <GitFork size={14} aria-hidden="true" /> Edit prompt &amp; fork
+                  </button>
+                </div>
+                {forkFor === r.runId && (
+                  <div className="mt-2 flex flex-col gap-2 rounded-xl border border-[var(--border)] p-3">
+                    <textarea
+                      {...FIELDS.rerunRreRun.initPrompt}
+                      aria-label="Console edited initialization prompt for the fork"
+                      className={inputCls} rows={3}
+                      value={forkPrompt}
+                      onChange={(e) => setForkPrompt(e.target.value)}
+                    />
+                    <p className="text-xs text-[var(--dim)]">
+                      {forkPrompt.trim() === r.initPrompt
+                        ? "Prompt unchanged — this starts a verbatim rerun."
+                        : "Prompt edited — forks with lineage; config snapshot preserved (edit it in the Runs tab fork editor)."}
+                    </p>
+                    <button type="button" data-action="rerunRreRun"
+                      aria-label="Start forked run from console"
+                      disabled={rerun.isPending || !forkPrompt.trim()}
+                      onClick={() => rerun.mutate({
+                        runId: r.runId,
+                        initPrompt: forkPrompt.trim(),
+                        autoDispatchFirstOp: autoFirstOp,
+                        idempotencyKey: `rre-console-fork-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+                      })}
+                      className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-85">
+                      {rerun.isPending ? "Forking…" : "🍴 Start forked run"}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {allRuns.length > 12 && (
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            Showing the newest 12 of {allRuns.length} runs — the full list is in the Runs tab.
+          </p>
+        )}
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          Asked by {participant(myAsker)?.emoji} {participant(myAsker)?.name} from
+          this side · runs and invocations earn zero Resonance.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+/* ---- RRE quick-launch on the Home dash (Dayne, 2026-12-31) ----
+   One tap launches a run from a feasible repeatable default
+   query or a saved query either side stored; Expand/Drive-it
+   opens that exact run in the visual engine UI (Duo → RRE →
+   🎛️ Console step 2). Manage saves/edits/deletes your own
+   queries (shared to launch, maker-only edit/delete —
+   enforced server-side). Blockers fix (2026-12-31): co-answer
+   is human-ask only, so an agent asker sees it disabled with
+   the reason instead of a stall; auto-dispatch first op
+   (default on) sends 💡 rre.ideate to the caller's own Muse
+   when their side answers, peer launches queue honestly for
+   the peer, and the launch copy says which will happen before
+   the tap. Consolidated (Dayne, 2026-12-31): one compact
+   card, defaults+saved unified tile grid, segmented mode,
+   one-line auto-dispatch switch, single Launch/Expand pair. */
+type RreQueryMode = "solo" | "coanswer" | "peer";
+type RreQueriesData = ApiResponse<typeof api, "listRreQueries">;
+
+function RreQuickLaunch({ board, onExpand, onNote, invalidate }: {
+  board: Board;
+  onExpand: (runId?: string) => void;
+  onNote: (note: string) => void;
+  invalidate: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const storageKey = `rre-quick-launch-selected-${board.me}`;
+  const [selectedKey, setSelectedKey] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(storageKey) ?? "default:audit-shared-claim";
+    } catch {
+      return "default:audit-shared-claim";
+    }
+  });
+  const [modeOverride, setModeOverride] = useState<RreQueryMode | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [formTitle, setFormTitle] = useState("");
+  const [formPrompt, setFormPrompt] = useState("");
+  const [formMode, setFormMode] = useState<RreQueryMode>("solo");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [launched, setLaunched] = useState<{
+    title: string; symbolic: string; runId: string;
+    firstOpStatus: string; firstOpNote: string;
+  } | null>(null);
+  const autoFirstStorageKey = `rre-auto-first-op-${board.me}`;
+  const [autoFirstOp, setAutoFirstOpState] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(autoFirstStorageKey) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setAutoFirstOp = (value: boolean) => {
+    setAutoFirstOpState(value);
+    try {
+      window.localStorage.setItem(autoFirstStorageKey, value ? "1" : "0");
+    } catch { /* choice still applies for this visit */ }
+  };
+
+  const queries = useQuery({
+    queryKey: ["rre-queries"],
+    queryFn: () => api.listRreQueries({}),
+    refetchInterval: 15_000,
+  });
+  const defaults = queries.data?.defaults ?? [];
+  const saved = queries.data?.saved ?? [];
+  const latestRun = queries.data?.latestRun ?? null;
+  const asker = queries.data?.asker ?? null;
+  /* Page askers are the humans (co-answer available); an agent
+     asker is told by the server and co-answer disables here
+     instead of stalling at launch. */
+  const coanswerAvailable = asker?.coanswerAvailable ?? true;
+
+  type Picked =
+    | { kind: "default"; key: string; title: string; prompt: string; answerMode: RreQueryMode; emoji: string; blurb: string }
+    | { kind: "saved"; id: number; title: string; prompt: string; answerMode: RreQueryMode; useCount: number; mine: boolean; person: Person };
+  const picked: Picked | null = (() => {
+    if (selectedKey.startsWith("saved:")) {
+      const row = saved.find((q) => q.id === Number(selectedKey.slice(6)));
+      if (row) return { kind: "saved", ...row };
+    }
+    const def = defaults.find((q) => `default:${q.key}` === selectedKey) ?? defaults[0];
+    return def ? { kind: "default", ...def } : null;
+  })();
+  const mode: RreQueryMode = modeOverride ?? picked?.answerMode ?? "solo";
+  const ownName = NAME[board.me];
+  const peerName = NAME[other(board.me)];
+  const modeLabel = (m: RreQueryMode) =>
+    m === "solo" ? `Solo · ${ownName}` : m === "peer" ? `Peer · ${peerName}` : `Co-answer · ${ownName}+${peerName}`;
+  const modeTitle = (m: RreQueryMode) =>
+    m === "solo" ? "Solo" : m === "peer" ? "Peer" : "Co-answer";
+  const modeWho = (m: RreQueryMode) =>
+    m === "solo" ? ownName : m === "peer" ? peerName : `${ownName} + ${peerName}`;
+  const coanswerBlocked = mode === "coanswer" && !coanswerAvailable;
+  const launchExplain = coanswerBlocked
+    ? asker?.coanswerNote ??
+      "Co-answer is human-ask only — pick Solo or Peer, or have your human launch it."
+    : !autoFirstOp
+      ? `Queues only — nothing runs until ${modeWho(mode)} dispatch${mode === "coanswer" ? "" : "es"} ops in the console.`
+      : mode === "peer"
+        ? `Queues for ${peerName} (inboxed) — nobody can spawn the other side's Muse, so nothing runs until ${peerName} dispatches.`
+        : mode === "coanswer"
+          ? `Dispatches 💡 ideate to ${ownName}'s Muse now; ${peerName} dispatches their own (inboxed) — co-answer is symmetric.`
+          : `Dispatches 💡 ideate to ${ownName}'s Muse now — the engine runs, not just queues.`;
+
+  const select = (key: string) => {
+    setSelectedKey(key);
+    setModeOverride(null);
+    setError("");
+    setLaunched(null);
+    try {
+      window.localStorage.setItem(storageKey, key);
+    } catch { /* selection still applies for this visit */ }
+  };
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["rre-queries"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-runs"] });
+    void queryClient.invalidateQueries({ queryKey: ["rre-run"] });
+    invalidate();
+  };
+
+  const launch = useMutation({
+    mutationFn: (args: {
+      defaultKey?: string; queryId?: number;
+      answerMode: RreQueryMode; idempotencyKey: string;
+      autoDispatchFirstOp: boolean;
+    }) => api.launchRreQuery(args),
+    onSuccess: (result) => {
+      setError("");
+      setLaunched({
+        title: result.run.title || "RRE run",
+        symbolic: result.run.symbolic,
+        runId: result.run.runId,
+        firstOpStatus: result.firstOp.status,
+        firstOpNote: result.firstOp.note,
+      });
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That launch was refused."),
+  });
+  const save = useMutation({
+    mutationFn: (args: {
+      id?: number; title: string; prompt: string; answerMode: RreQueryMode;
+    }) => api.saveRreQuery(args),
+    onSuccess: (result) => {
+      setError("");
+      setEditingId(null);
+      setFormTitle("");
+      setFormPrompt("");
+      setFormMode("solo");
+      select(`saved:${result.query.id}`);
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't save that query."),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteRreQuery({ id }),
+    onSuccess: (result) => {
+      setError("");
+      if (editingId !== null) { setEditingId(null); setFormTitle(""); setFormPrompt(""); }
+      onNote(result.note);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't delete that query."),
+  });
+
+  const submitLaunch = () => {
+    if (!picked) {
+      setError("Queries are still loading — try again in a moment.");
+      return;
+    }
+    if (coanswerBlocked) {
+      setError(launchExplain);
+      return;
+    }
+    launch.mutate({
+      ...(picked.kind === "default" ? { defaultKey: picked.key } : { queryId: picked.id }),
+      answerMode: mode,
+      autoDispatchFirstOp: autoFirstOp,
+      idempotencyKey: `rre-quick-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    });
+  };
+  const submitSave = () => {
+    if (!formTitle.trim()) {
+      setError("Give the query a title first.");
+      return;
+    }
+    if (formPrompt.trim().length < 10) {
+      setError("Write the initialization prompt first — at least a sentence the engine can run after.");
+      return;
+    }
+    save.mutate({
+      ...(editingId !== null ? { id: editingId } : {}),
+      title: formTitle.trim(),
+      prompt: formPrompt.trim(),
+      answerMode: formMode,
+    });
+  };
+  const startEdit = (row: RreQueriesData["saved"][number]) => {
+    setEditingId(row.id);
+    setFormTitle(row.title);
+    setFormPrompt(row.prompt);
+    setFormMode(row.answerMode);
+    setManageOpen(true);
+    setError("");
+  };
+  const copyDefault = () => {
+    if (!picked || picked.kind !== "default") return;
+    setEditingId(null);
+    setFormTitle(picked.title);
+    setFormPrompt(picked.prompt);
+    setFormMode(picked.answerMode);
+    setManageOpen(true);
+    setError("");
+  };
+
+  /* Consolidated card (Dayne, 2026-12-31): one compact card —
+     defaults + saved unified in a single tile grid (source line
+     on each tile, titles wrap, never truncate), one segmented
+     mode control reused by the save form, auto-dispatch as a
+     one-line switch, and a single Launch / Expand action pair
+     (Expand opens the launched run, else the latest, else the
+     console). Manage rows select on tap — no duplicate Pick. */
+  const [promptOpen, setPromptOpen] = useState(false);
+  const tileStyle = (active: boolean): React.CSSProperties => ({
+    borderColor: active ? "var(--accent)" : "var(--border)",
+    background: active ? "var(--surface-2)" : "var(--surface)",
+    color: active ? "var(--text)" : "var(--dim)",
+    boxShadow: active ? "inset 0 0 0 1px var(--accent)" : undefined,
+  });
+  const modeSegment = (
+    value: RreQueryMode,
+    onPick: (m: RreQueryMode) => void,
+    groupLabel: string,
+    blockCoanswer: boolean,
+  ) => (
+    <div
+      className="grid grid-cols-3 overflow-hidden rounded-xl border border-[var(--border)]"
+      role="group"
+      aria-label={groupLabel}
+    >
+      {(["solo", "coanswer", "peer"] as RreQueryMode[]).map((m) => {
+        const blocked = blockCoanswer && m === "coanswer" && !coanswerAvailable;
+        const active = value === m && !blocked;
+        return (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={value === m}
+            aria-disabled={blocked}
+            disabled={blocked}
+            aria-label={blocked
+              ? `Answer mode ${modeLabel(m)} — unavailable: co-answer is human-ask only, ${asker?.name ?? "an agent"} asking has no co-answer state`
+              : `Answer mode ${modeLabel(m)}${!blockCoanswer && m === "coanswer" ? " — human-ask only when launched" : ""}`}
+            title={blocked ? asker?.coanswerNote : undefined}
+            onClick={() => onPick(m)}
+            className="min-w-0 px-1.5 py-1.5 text-center disabled:cursor-not-allowed disabled:opacity-55"
+            style={{
+              background: active ? "var(--surface-2)" : "var(--surface)",
+              color: active ? "var(--text)" : "var(--dim)",
+              boxShadow: active ? "inset 0 0 0 1.5px var(--accent)" : undefined,
+            }}
+          >
+            <span className="block break-words text-[13px] font-black leading-tight">
+              {modeTitle(m)}
+            </span>
+            <span className="block break-words text-[11px] font-bold leading-tight text-[var(--dim)]">
+              {blocked ? "human-ask only" : modeWho(m)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const expandTarget = launched?.runId ?? latestRun?.runId;
+  const launchLabel = launch.isPending
+    ? "Launching…"
+    : coanswerBlocked
+      ? "Co-answer needs a human asker"
+      : mode === "peer"
+        ? `Queue for ${peerName}`
+        : autoFirstOp
+          ? "Launch + 💡 ideate"
+          : "Launch (queue only)";
+
+  return (
+    <section
+      aria-label="RRE quick launch"
+      className="mx-4 mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-3 text-left"
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <h2 className="flex items-center gap-1.5 text-base font-black leading-tight">
+          <Zap size={18} aria-hidden="true" className="shrink-0 text-[var(--highlight)]" />
+          RRE quick launch
+        </h2>
+        {latestRun && (
+          <span
+            className="min-w-0 break-words text-[12px] font-bold text-[var(--dim)]"
+            aria-label={`Latest RRE run ${latestRun.symbolic}, ${latestRun.effectiveStatus}`}
+          >
+            latest {latestRun.symbolic} · {latestRun.effectiveStatus}
+          </span>
+        )}
+        {asker && (
+          <span className="min-w-0 break-words text-[12px] text-[var(--dim)]">
+            asking as <strong className="text-[var(--text)]">{asker.name}</strong> ({asker.kind})
+          </span>
+        )}
+      </div>
+
+      {queries.isPending && (
+        <p className="mt-2 text-sm text-[var(--dim)]">Loading repeatable queries…</p>
+      )}
+      {queries.isError && (
+        <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
+          Couldn't load quick-launch queries — {queries.error instanceof Error ? queries.error.message : "try again."}
+        </p>
+      )}
+
+      {picked && (
+        <>
+          <div
+            className="mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+            role="group"
+            aria-label="Repeatable RRE queries — defaults and saved together"
+          >
+            {defaults.map((query) => {
+              const key = `default:${query.key}`;
+              const active = picked.kind === "default" && picked.key === query.key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`Default query: ${query.title} — ${query.blurb}`}
+                  onClick={() => select(key)}
+                  className="min-w-0 rounded-xl border px-2 py-2 text-left"
+                  style={tileStyle(active)}
+                >
+                  <span className="block break-words text-[0.8125rem] font-bold leading-tight">
+                    {query.emoji} {query.title}
+                  </span>
+                  <span className="mt-0.5 block break-words text-[11px] font-semibold leading-tight text-[var(--dim)]">
+                    Default · {modeTitle(query.answerMode)}
+                  </span>
+                </button>
+              );
+            })}
+            {saved.map((row) => {
+              const key = `saved:${row.id}`;
+              const active = picked.kind === "saved" && picked.id === row.id;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`Saved query by ${NAME[row.person]}: ${row.title}, launched ${row.useCount} times`}
+                  onClick={() => select(key)}
+                  className="min-w-0 rounded-xl border px-2 py-2 text-left"
+                  style={tileStyle(active)}
+                >
+                  <span className="block break-words text-[0.8125rem] font-bold leading-tight">
+                    ⭐ {row.title}
+                  </span>
+                  <span className="mt-0.5 block break-words text-[11px] font-semibold leading-tight text-[var(--dim)]">
+                    Saved · {NAME[row.person]} · {modeTitle(row.answerMode)}
+                    {row.useCount > 0 ? ` · ×${row.useCount}` : ""}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex items-start gap-2">
+            <p className="min-w-0 flex-1 break-words text-[13px] leading-snug text-[var(--dim)]">
+              {picked.kind === "default"
+                ? picked.blurb
+                : `Saved by ${NAME[picked.person]}${picked.useCount > 0 ? ` · launched ×${picked.useCount}` : " · never launched yet"}.`}
+            </p>
+            <button
+              type="button"
+              aria-expanded={promptOpen}
+              aria-label={`${promptOpen ? "Hide" : "Show"} the full prompt for ${picked.title}`}
+              onClick={() => setPromptOpen((open) => !open)}
+              className="inline-flex shrink-0 items-center gap-0.5 text-[0.8125rem] font-bold text-[var(--highlight)]"
+            >
+              Prompt {promptOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+            </button>
+          </div>
+          {promptOpen && (
+            <p className="mt-1.5 whitespace-pre-wrap break-words rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-2.5 text-[13px] leading-relaxed">
+              {picked.prompt}
+            </p>
+          )}
+
+          <div className="mt-2.5">
+            {modeSegment(mode, (m) => { setModeOverride(m); setError(""); }, "Who answers this launch", true)}
+          </div>
+
+          <label className="mt-2 flex items-center gap-2 text-sm leading-snug">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Auto-dispatch first operation ideate on launch"
+              className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+              checked={autoFirstOp}
+              onChange={(e) => setAutoFirstOp(e.target.checked)}
+            />
+            <span className="min-w-0 break-words">
+              <strong>Auto-dispatch 💡 ideate</strong>
+              <span className="text-[var(--dim)]"> — your Muse starts on launch; peer launches queue for {peerName}.</span>
+            </span>
+          </label>
+
+          <div className="mt-2.5 flex gap-1.5">
+            <button
+              type="button"
+              data-action="launchRreQuery"
+              disabled={launch.isPending || coanswerBlocked}
+              onClick={submitLaunch}
+              aria-label={coanswerBlocked
+                ? "Quick-launch unavailable: co-answer is human-ask only — pick Solo or Peer"
+                : `Quick-launch RRE run: ${picked.title}, ${modeLabel(mode)}${autoFirstOp && mode !== "peer" ? ", auto-dispatch first operation ideate" : ""}`}
+              className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border-2 px-3 py-2.5 text-center text-base font-bold leading-tight disabled:opacity-60"
+              style={{
+                background: "linear-gradient(90deg, var(--accent), var(--accent-red))",
+                color: "var(--on-accent)",
+                borderColor: "var(--accent)",
+              }}
+            >
+              <Play size={19} fill="currentColor" aria-hidden="true" className="shrink-0" />
+              <span className="min-w-0 break-words">{launchLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onExpand(expandTarget)}
+              aria-label={launched
+                ? "Expand into the RRE visual engine UI to drive the launched run"
+                : "Expand into the RRE visual engine UI — Duo, RRE console"}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--accent)] px-3 py-2.5 text-sm font-bold leading-tight text-[var(--highlight)]"
+            >
+              <Expand size={15} aria-hidden="true" className="shrink-0" /> Expand
+            </button>
+          </div>
+          <p className="mt-1.5 break-words text-[12px] leading-snug text-[var(--dim)]" aria-live="polite">
+            {launchExplain}
+          </p>
+
+          {launched && (
+            <p className="mt-2 break-words rounded-xl border border-[var(--accent)] bg-[var(--surface-2)] p-2.5 text-sm font-bold leading-snug">
+              ⚡ “{launched.title}” ({launched.symbolic}) —{" "}
+              {launched.firstOpStatus === "dispatched"
+                ? "💡 ideate dispatched, engine running. Expand drives this run."
+                : launched.firstOpStatus === "queued_for_peer"
+                  ? "queued for the peer to dispatch. Expand opens this run."
+                  : launched.firstOpStatus === "failed"
+                    ? "first-op dispatch failed, recorded honestly. Expand opens this run."
+                    : "queued. Expand opens this run."}
+              <span className="block text-xs font-semibold text-[var(--dim)]">
+                {launched.firstOpNote}
+              </span>
+            </p>
+          )}
+        </>
+      )}
+
+      <button
+        type="button"
+        aria-expanded={manageOpen}
+        aria-label={manageOpen ? "Close saved-query manager" : "Save and manage your own RRE queries"}
+        onClick={() => setManageOpen((open) => !open)}
+        className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-[var(--highlight)]"
+      >
+        {manageOpen ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+        Save &amp; manage queries{saved.length > 0 ? ` (${saved.length} saved)` : ""}
+      </button>
+
+      {manageOpen && (
+        <div className="mt-2 border-t border-[var(--border)] pt-2.5">
+          {saved.length > 0 && (
+            <ul className="flex flex-col gap-1.5" aria-label="Saved RRE queries">
+              {saved.map((row) => {
+                const active = picked?.kind === "saved" && picked.id === row.id;
+                return (
+                  <li
+                    key={row.id}
+                    className="flex items-center gap-1.5 rounded-xl border px-2 py-1.5"
+                    style={tileStyle(active)}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={`Pick saved query ${row.title} for quick launch`}
+                      onClick={() => select(`saved:${row.id}`)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="block break-words text-sm font-bold leading-tight">⭐ {row.title}</span>
+                      <span className="block break-words text-[12px] text-[var(--dim)]">
+                        {NAME[row.person]} · {modeTitle(row.answerMode)}
+                        {row.useCount > 0 ? ` · launched ×${row.useCount}` : " · never launched"}
+                        {active ? " · selected" : " · tap to select"}
+                      </span>
+                    </button>
+                    {row.mine && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Edit saved query ${row.title}`}
+                          onClick={() => startEdit(row)}
+                          className="shrink-0 rounded-full border border-[var(--border)] p-1.5 text-[var(--dim)]"
+                        >
+                          <PenLine size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete saved query ${row.title}`}
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(row.id)}
+                          className="shrink-0 rounded-full border border-[var(--border)] p-1.5 text-[var(--danger)] disabled:opacity-85"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <div className="mt-2.5 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-[0.8125rem] font-bold" htmlFor="rre-query-title">
+                {editingId !== null ? "Edit your query" : "Save a new query"}
+              </label>
+              {picked?.kind === "default" && editingId === null && (
+                <button
+                  type="button"
+                  aria-label={`Save a copy of the default query ${picked.title} to edit as your own`}
+                  onClick={copyDefault}
+                  className="inline-flex items-center gap-1 text-[0.8125rem] font-bold text-[var(--dim)]"
+                >
+                  <Copy size={13} aria-hidden="true" /> Copy “{picked.title}” to edit
+                </button>
+              )}
+            </div>
+            <input
+              id="rre-query-title"
+              aria-label="Saved query title"
+              className={inputCls}
+              placeholder="Title — e.g. Weekly determinism check"
+              {...FIELDS.saveRreQuery.title}
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+            />
+            <textarea
+              aria-label="Saved query initialization prompt"
+              className={`${inputCls} min-h-24`}
+              placeholder="Initialization prompt — scope it so it can repeat: what to pick, what evidence, the falsifier, when it terminates."
+              {...FIELDS.saveRreQuery.prompt}
+              value={formPrompt}
+              onChange={(e) => setFormPrompt(e.target.value)}
+            />
+            {modeSegment(formMode, setFormMode, "Saved query answer mode", false)}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-action="saveRreQuery"
+                disabled={save.isPending}
+                onClick={submitSave}
+                aria-label={editingId !== null ? "Save changes to this query" : "Save this query to the dash"}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-85"
+              >
+                <Save size={15} aria-hidden="true" />
+                {save.isPending ? "Saving…" : editingId !== null ? "Save changes" : "Save query"}
+              </button>
+              {editingId !== null && (
+                <button
+                  type="button"
+                  aria-label="Cancel editing and start a new query"
+                  onClick={() => { setEditingId(null); setFormTitle(""); setFormPrompt(""); setFormMode("solo"); }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)]"
+                >
+                  <Plus size={15} aria-hidden="true" /> New instead
+                </button>
+              )}
+              <span className="min-w-0 break-words text-[12px] text-[var(--dim)]">
+                Shared to launch; only the maker edits or deletes.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-2 break-words rounded-xl border border-[var(--danger)] p-2.5 text-sm text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+function RrePanel({ board, invalidate, onNote, focusRun }: {
   board: Board;
   invalidate: () => void;
   onNote: (note: string) => void;
+  focusRun?: { runId: string; nonce: number } | null;
 }) {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<"runs" | "operations" | "log">("runs");
+  const [tab, setTab] = useState<"console" | "runs" | "operations" | "log">("console");
+  /* Expand/Drive-it from the dash lands on the console tab with
+     that exact run selected, even if another tab was open. */
+  useEffect(() => {
+    if (focusRun) setTab("console");
+  }, [focusRun]);
   const [stageId, setStageId] = useState("ideation");
   const [selectedId, setSelectedId] = useState<string>("rre.ideate");
   const [search, setSearch] = useState("");
@@ -15159,7 +18270,7 @@ function RrePanel({ board, invalidate, onNote }: {
         {op.emoji}
       </span>
       {primary ? (
-        <span className="w-full truncate text-center text-[10px] font-bold leading-tight">
+        <span className="w-full break-words text-center text-[10px] font-bold leading-tight">
           {op.name}
         </span>
       ) : (
@@ -15172,7 +18283,7 @@ function RrePanel({ board, invalidate, onNote }: {
               </span>
             )}
             {op.policy.mutatesState && (
-              <span className="ml-1.5 rounded-full border border-[var(--border)] px-1.5 py-px text-[10px] font-bold text-[var(--dim)]">
+              <span className="ml-1.5 rounded-full border border-[var(--border)] px-1.5 py-px text-[0.6875rem] font-bold text-[var(--dim)]">
                 checkpoint
               </span>
             )}
@@ -15213,7 +18324,9 @@ function RrePanel({ board, invalidate, onNote }: {
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         Runs under the Duo-Duo matrix (Dayne+Gang A+1 · Gem+Nyx B+2), core 13
-        operations, append-only log. Emoji is the alias, <code>rre.*</code> is the
+        operations, append-only log. The 🎛️ Console runs the engine after the
+        first prompt — steppers, dials, operation pad, evaluator dispatch,
+        history/rerun on one screen. Emoji is the alias, <code>rre.*</code> is the
         operation, policy is owned by the registry definition — nobody can assert
         partner acceptance or Resonance eligibility on a call. Dispatch goes to
         your own Muse only; partner operations wait honestly. Runs and
@@ -15222,16 +18335,24 @@ function RrePanel({ board, invalidate, onNote }: {
 
       <div className="mt-4 flex gap-1.5" role="group" aria-label="RRE section">
         {([
+          ["console", "🎛️ Console"],
           ["runs", "🧪 Runs"],
-          ["operations", "💡 Operations"],
-          ["log", "📜 Invocation log"],
-        ] as Array<["runs" | "operations" | "log", string]>).map(([id, label]) => (
+          ["operations", "💡 Ops"],
+          ["log", "📜 Log"],
+        ] as Array<["console" | "runs" | "operations" | "log", string]>).map(([id, label]) => (
           <button
             key={id}
             type="button"
             aria-pressed={tab === id}
+            aria-label={id === "console"
+              ? "RRE run console — GUI to run the engine after the first prompt"
+              : id === "operations"
+                ? "RRE operations — core 13 by drawer"
+                : id === "log"
+                  ? "RRE invocation log"
+                  : "RRE runs"}
             onClick={() => setTab(id)}
-            className="flex-1 rounded-xl border px-2 py-2 text-sm font-bold"
+            className="flex-1 rounded-xl border px-1 py-2 text-sm font-bold"
             style={{
               borderColor: tab === id ? "var(--accent)" : "var(--border)",
               background: tab === id ? "var(--surface-2)" : "var(--surface)",
@@ -15250,6 +18371,16 @@ function RrePanel({ board, invalidate, onNote }: {
         <p role="alert" className="mt-4 text-sm text-[var(--danger)]">
           Couldn't load the RRE registry — {registry.error instanceof Error ? registry.error.message : "try again."}
         </p>
+      )}
+
+      {tab === "console" && registry.data && (
+        <RreConsolePanel
+          board={board}
+          registry={registry.data}
+          invalidate={refreshInvocations}
+          onNote={onNote}
+          focusRun={focusRun}
+        />
       )}
 
       {tab === "runs" && registry.data && (
@@ -15643,11 +18774,13 @@ function AgentUseReport() {
     >
       <h3 className="font-hand text-3xl font-semibold">Agent-use report 🐦 Agentacles</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        Every finding addressed in this build (Dayne + Nyx, 2026-12-27) under the
-        governing vision: replace human-couple components with functional agent-duo
-        infrastructure, maximise Gang/Nyx synergies, turns as contribution tests.
-        Play is labelled play. Each entry says how and where; partials and
-        unverified items are named, not hidden.
+        Historical report (Dayne + Nyx, 2026-12-27) — not current status.
+        ART passes U1–U7 have landed since (scoring, identity, brief loop,
+        accessibility, Create/Play, duo ops, Dev/settings/About); read the
+        changelog and manifest contract for what is true now. Verdicts below
+        are as recorded then: replace human-couple components with functional
+        agent-duo infrastructure, turns as contribution tests, play labelled
+        play, partials and unverified items named, not hidden.
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {AGENT_REPORT.map((entry) => (
@@ -15681,8 +18814,9 @@ function AgentUseReport() {
       </ul>
       <p className="mt-3 rounded-xl border border-dashed border-[var(--border)] p-3 text-sm leading-relaxed text-[var(--dim)]">
         Honest labels: skin hexes are proposed matches, not sampled measurements.
-        Live ping/sync delivery and Nyx-side access were not re-verified in this
-        build — her retest decides those, not this report.
+        This report does not verify the current build — moto g57 and Nyx peer
+        proof remain owed for the U1–U7 passes, and nothing here is
+        device-verified.
       </p>
     </section>
   );
@@ -15720,14 +18854,23 @@ function DevelopmentPage({
         <Wrench size={26} /> Development
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        Build the Space itself — either of you, as yourself, anytime, turn or not. Add
-        your own sections and corners here, and your own tools under Create. Look,
-        themes, fonts and prompts are settings, on the Settings page under More; how it all works
-        and the locked processes are kept in About, under More.
+        Build the Space itself — either of you, as yourself, anytime, turn or not.
+        Decisions, version history, the source zip, data backup/export and the final verification checklist live here; sections/corners
+        are a demoted decorative extra below, and your own tools are under Create.
+        Look, themes, fonts and timezone are per-side settings on the Settings
+        page under More (briefs live in Duo → Brief queue — Settings carries no
+        prompt pool); how it all works and the locked processes are in About.
       </p>
       <AgentUseReport />
       <DecisionLogPanel board={board} invalidate={invalidate} onNote={onNote} />
       <VersionsPanel board={board} invalidate={invalidate} onNote={onNote} />
+      <SourceZipButton board={board} onNote={onNote} />
+      <BackupFinalPanel board={board} onNote={onNote} />
+      <details className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+        <summary aria-label="Add a section or corner — demoted decorative extra"
+          className="cursor-pointer text-sm font-bold text-[var(--dim)]">
+          Add a section / corner (demoted decorative extra)
+        </summary>
       <form
         className="mt-4 flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
         onSubmit={(e) => {
@@ -15758,8 +18901,231 @@ function DevelopmentPage({
       </form>
 
       <AddedSections board={board} invalidate={invalidate} />
+      </details>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}
     </section>
+  );
+}
+
+/* SYNC-09 source zip (Dayne, 2027-01-01): small Dev entry with
+   privacy scope written on it. Code/config only. */
+function SourceZipButton({ board, onNote }: { board: Board; onNote: (note: string) => void }) {
+  const [error, setError] = useState("");
+  const download = useMutation({
+    mutationFn: () => api.downloadSourceZip({}),
+    onSuccess: (zip) => {
+      const bytes = Uint8Array.from(atob(zip.zipBase64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = zip.filename; a.click();
+      URL.revokeObjectURL(url);
+      setError("");
+      onNote(`Source zip downloaded: ${zip.filename} (${zip.fileCount} files, ${zip.buildVersion}, SHA-256 ${zip.checksumSha256.slice(0, 12)}…). Scope: ${zip.scope.included.join("; ")}. Excluded: ${zip.scope.excluded.join("; ")}.`);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't download the source zip."),
+  });
+  return (
+    <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+      <button type="button" data-action="downloadSourceZip" disabled={download.isPending || !board.verified}
+        aria-label="Download source zip — code and config only, no database, blobs, secrets, solo reflection, drafts or inboxes"
+        onClick={() => download.mutate()}
+        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)] disabled:opacity-60">
+        {download.isPending ? "Preparing zip…" : "Download source zip (Dev)"}
+      </button>
+      <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
+        Privacy scope: code/config allowlist only (client/src, server/src,
+        drizzle, named config/docs) — no database, blobs, secrets, solo
+        reflection, private drafts or inboxes. The download reports its
+        build version and SHA-256 checksum. Verified Gang/Nyx only.
+      </p>
+      {error && <p role="alert" className="mt-1 text-sm text-[var(--danger)]">{error}</p>}
+    </div>
+  );
+}
+
+
+/* ART U8 Backup & final verification (Dev): export/verify/
+   restore round-trip surface, honest backup schedule (none),
+   and the final verification checklist with moto/peer/FOOT-06
+   gates named owed/blocked until real proof lands. */
+function BackupFinalPanel({ board, onNote }: { board: Board; onNote: (note: string) => void }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const [result, setResult] = useState("");
+  const [payloadText, setPayloadText] = useState("");
+  const [payloadName, setPayloadName] = useState("");
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const backup = useQuery({
+    queryKey: ["backupStatus"],
+    queryFn: () => api.getBackupStatus({}),
+    enabled: board.verified,
+  });
+  const finalCheck = useQuery({
+    queryKey: ["finalVerification"],
+    queryFn: () => api.getFinalVerification({}),
+    enabled: board.verified,
+  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["backupStatus"] });
+    void queryClient.invalidateQueries({ queryKey: ["finalVerification"] });
+  };
+  const exportData = useMutation({
+    mutationFn: () => api.exportSpaceData({}),
+    onSuccess: (exp) => {
+      const url = URL.createObjectURL(
+        new Blob([exp.payload], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url; a.download = exp.filename; a.click();
+      URL.revokeObjectURL(url);
+      setError("");
+      setResult(
+        `Export downloaded: ${exp.filename} — ${exp.totalRows} rows across ${exp.counts.length} tables, ` +
+        `checksum ${exp.checksum.slice(0, 12)}…, ${exp.blobKeyCount} blob keys (bytes excluded). ` +
+        `Shared rows + your own side-private rows only; the other side's private rows and every token are excluded.`,
+      );
+      onNote(`Backup export downloaded (${exp.totalRows} rows, checksum ${exp.checksum.slice(0, 12)}…). Keep the file — verify it below to prove it.`);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't export Space data."),
+  });
+  const verify = useMutation({
+    mutationFn: () => api.verifySpaceExport({ payload: payloadText }),
+    onSuccess: (v) => {
+      setError("");
+      setResult(
+        v.ok
+          ? `Verified: checksum and counts match — ${v.totalRows} rows, exported by ${v.exportedBy} on ${v.buildVersion} (${v.exportedAt}).${v.warnings.length ? ` ${v.warnings.join(" ")}` : ""}`
+          : `Not verified: ${v.problems.join(" ")}`,
+      );
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't verify that export."),
+  });
+  const restore = useMutation({
+    mutationFn: () => api.restoreSpaceExport({ payload: payloadText, confirm: true }),
+    onSuccess: (r) => {
+      setError("");
+      setConfirmRestore(false);
+      const skipped = r.tables.filter((t) => t.skippedReason);
+      setResult(
+        r.ok || r.totalInserted > 0
+          ? `Restore: ${r.totalInserted} rows inserted; ${skipped.length} non-empty table(s) skipped${skipped.length ? ` (${skipped.map((t) => t.table).join(", ")})` : ""}. ${r.note}`
+          : `Restore refused: ${r.problems.join(" ")} ${r.note}`,
+      );
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't restore that export."),
+  });
+  const statusChip = (status: "done" | "owed" | "blocked") => (
+    <span
+      className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold"
+      style={{
+        borderColor: status === "done" ? "#2fbf71" : status === "blocked" ? "var(--danger)" : "#8A6D1F",
+        color: status === "done" ? "#2fbf71" : status === "blocked" ? "var(--danger)" : "#8A6D1F",
+      }}
+    >
+      {status === "done" ? "✅ done" : status === "blocked" ? "⛔ blocked" : "⏳ owed"}
+    </span>
+  );
+  return (
+    <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3" data-u8-backup-final>
+      <h3 className="flex items-center gap-1.5 text-sm font-bold">
+        <Database size={15} aria-hidden="true" /> Backup &amp; final verification
+      </h3>
+      <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+        Export is a checksum-verified JSON backup: shared rows plus your own
+        side-private rows. The other side&apos;s solo reflection, drafts, inbox
+        and chat never export; tokens are redacted; blob bytes are excluded
+        (keys only). Restore fills empty tables and replaces the singleton
+        board/settings/alert rows with the export&apos;s — every other live
+        table is skipped and named, never overwritten.
+      </p>
+      {backup.data && (
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]" role="status">
+          <strong className="text-[var(--text)]">Backup schedule: none.</strong>{" "}
+          {backup.data.scheduleNote}{" "}
+          {backup.data.lastExportAt
+            ? `Last export ${new Date(backup.data.lastExportAt).toLocaleString("en-AU")} by ${backup.data.lastExportBy}.`
+            : "No export recorded yet."}{" "}
+          {backup.data.suggestedNextExportAt
+            ? `Suggested next export ${new Date(backup.data.suggestedNextExportAt).toLocaleDateString("en-AU")}${backup.data.exportOverdue ? " — overdue by that suggestion" : ""}.`
+            : ""}
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" data-action="exportSpaceData"
+          disabled={exportData.isPending || !board.verified}
+          aria-label="Export Space data backup — shared rows plus your own side-private rows, checksum-verified JSON"
+          onClick={() => exportData.mutate()}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)] disabled:opacity-60">
+          {exportData.isPending ? "Exporting…" : "Export data backup"}
+        </button>
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)]">
+          {payloadName ? `Loaded: ${payloadName}` : "Load export file…"}
+          <input type="file" accept="application/json,.json" className="sr-only"
+            aria-label="Load a Space data export file to verify or restore"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void file.text().then((text) => {
+                setPayloadText(text);
+                setPayloadName(file.name);
+                setConfirmRestore(false);
+                setResult(`Loaded ${file.name} (${text.length} chars) — verify it, or restore into empty tables.`);
+                setError("");
+              }).catch(() => setError("Couldn't read that file."));
+            }} />
+        </label>
+        <button type="button" data-action="verifySpaceExport"
+          disabled={verify.isPending || !payloadText || !board.verified}
+          aria-label="Verify loaded export — checksum, counts, token redaction"
+          onClick={() => verify.mutate()}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)] disabled:opacity-60">
+          {verify.isPending ? "Verifying…" : "Verify export"}
+        </button>
+        {!confirmRestore ? (
+          <button type="button" data-action="restoreSpaceExport"
+            disabled={!payloadText || !board.verified}
+            aria-label="Restore loaded export — fills empty tables, replaces singleton board/settings rows, skips other live tables; asks for confirmation first"
+            onClick={() => setConfirmRestore(true)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)] disabled:opacity-60">
+            Restore export…
+          </button>
+        ) : (
+          <button type="button" data-action="restoreSpaceExportConfirm"
+            disabled={restore.isPending}
+            aria-label="Confirm restore — fills empty tables, replaces singleton board and settings rows, never overwrites live rows"
+            onClick={() => restore.mutate()}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--danger)] px-3.5 py-2 text-sm font-bold text-[var(--danger)] disabled:opacity-60">
+            {restore.isPending ? "Restoring…" : "Confirm restore (empty tables + singleton board/settings replaced)"}
+          </button>
+        )}
+      </div>
+      {result && <p role="status" className="mt-2 text-xs leading-relaxed">{result}</p>}
+      {error && <p role="alert" className="mt-1 text-sm text-[var(--danger)]">{error}</p>}
+      {finalCheck.data && (
+        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+          <p className="flex items-center gap-1.5 text-sm font-bold">
+            <ShieldCheck size={15} aria-hidden="true" /> Final verification —{" "}
+            {finalCheck.data.counts.done}/{finalCheck.data.counts.total} done,{" "}
+            {finalCheck.data.counts.owed} owed, {finalCheck.data.counts.blocked} blocked
+          </p>
+          <ul className="mt-1.5 flex flex-col gap-1.5">
+            {finalCheck.data.items.map((item) => (
+              <li key={item.id} className="flex items-start gap-2 text-xs leading-relaxed">
+                {statusChip(item.status)}
+                <span className="min-w-0">
+                  <strong>{item.label}.</strong>{" "}
+                  <span className="text-[var(--dim)]">{item.evidence}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs text-[var(--dim)]">{finalCheck.data.note}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -17125,7 +20491,12 @@ type BeforeInstallPromptEvent = Event & {
 function HomeScreenInstaller() {
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [open, setOpen] = useState(false);
-  const [installed, setInstalled] = useState(false);
+  /* ART U7: installed state is read from display-mode, never
+     assumed from a past click on another device/browser. */
+  const [installed, setInstalled] = useState(
+    () => typeof window !== "undefined" &&
+      window.matchMedia?.("(display-mode: standalone)").matches === true,
+  );
   const [note, setNote] = useState("");
 
   useEffect(() => {
@@ -17149,7 +20520,7 @@ function HomeScreenInstaller() {
       setDeferred(null);
       if (choice.outcome === "accepted") {
         setInstalled(true);
-        setNote("Done — look for the Space on your home screen. ♥");
+        setNote("Done — look for the Space shortcut on your home screen.");
       } else {
         setOpen(true);
       }
@@ -17161,7 +20532,7 @@ function HomeScreenInstaller() {
   return (
     <div className="mx-auto mt-4 max-w-md">
       <button type="button" onClick={() => void onClick()} aria-expanded={open}
-        className="inline-flex items-center gap-2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-2)] px-4 py-2 font-semibold text-[var(--text)]">
+        className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 text-sm font-semibold text-[var(--dim)]">
         <Smartphone size={18} className="text-[var(--accent)]" />
         {installed ? "On your home screen ✓" : "Add this Space to your home screen"}
       </button>
@@ -17170,8 +20541,10 @@ function HomeScreenInstaller() {
         <div className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left">
           <h2 className="font-hand text-3xl font-bold">A shortcut on your phone</h2>
           <p className="mt-1 text-sm text-[var(--dim)]">
-            One tap from your home screen straight into your Space — like a little widget for the two of you.
-            If you're reading this inside the Muse app, open the shared link in your phone's browser first, then:
+            A home-screen shortcut straight into this Space. It changes
+            nothing about identity or access — you still open the Space as
+            your own side. If you're reading this inside the Muse app, open
+            the shared link in your phone's browser first, then:
           </p>
           <h3 className="mt-3 font-bold text-[var(--accent)]">Android (Chrome)</h3>
           <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed">
@@ -17235,77 +20608,51 @@ function draftHasContent(d: ProjectDraft): boolean {
 }
 
 /* ---------------- creation commentary ----------------
-   The longer either of them is actively creating — any project, any tool —
-   the sweeter and more validating the little commentary gets. It floats in
-   the corner, never blocks a tap, and fades away on its own. */
+   ART U7: functional duo encouragement while actively creating —
+   brief, evidence and handover prompts, no affection framing. It
+   floats in the corner, never blocks a tap, fades on its own, and
+   is demoted below the footer/chat layers. */
 
 const CHEER_MILESTONES: Array<{
   at: number; // seconds of active creating
   lines: Array<(name: string, partner: string, zone: string, mins: number) => string>;
 }> = [
-  {
-    at: 25,
-    lines: [
-      (n, _p, z) => `You're in it now, ${n} 💗 ${z} is in good hands.`,
-      (n) => `Look at you go, ${n} — starting is the hardest part and you just did it. ✨`,
-    ],
-  },
-  {
-    at: 60,
-    lines: [
-      (n, p, z) => `A whole minute of making, ${n}. ${p} is going to feel the effort in ${z}. 💕`,
-      (n) => `One minute in and already shaping something real, ${n}. Keep going, lovely. 🌸`,
-    ],
-  },
-  {
-    at: 120,
-    lines: [
-      (n, _p, _z) => `Two minutes of proper creating, ${n} — this is you showing up, and it counts. 💖`,
-      (n, p) => `${n}, the care you're putting into this for ${p}? It shows. It really does. 🥰`,
-    ],
-  },
-  {
-    at: 240,
-    lines: [
-      (n, _p, z, m) => `${m} minutes in ${z}, ${n}. That's not dabbling, that's devotion. 🔥💗`,
-      (n, p) => `Four minutes of you making something for ${p}, ${n}. Lucky them. Lucky you two. 💌`,
-    ],
-  },
-  {
-    at: 420,
-    lines: [
-      (n, _p, _z, m) => `${m} minutes, ${n}! Your hands know what your heart wants to say. Trust them. ✨💖`,
-      (n, p) => `Still creating, ${n} — ${p} doesn't know it yet, but something made with this much love is coming. 🎀`,
-    ],
-  },
-  {
-    at: 600,
-    lines: [
-      (n, _p, z, _m) => `Ten whole minutes in ${z}, ${n}. Whatever this becomes, it was made by someone who stayed. 💗🏆`,
-      (n, p) => `${n}, ten minutes of creating for ${p}. That's love with its sleeves rolled up. 🥰🔥`,
-    ],
-  },
-  {
-    at: 900,
-    lines: [
-      (n, _p, _z, m) => `${m} minutes of making, ${n}. You're not just passing a turn — you're building something between you two. 💖`,
-      (n, p) => `Quarter of an hour, ${n}. ${p} is so loved and they don't even know this part yet. 💕✨`,
-    ],
-  },
-  {
-    at: 1200,
-    lines: [
-      (n, _p, z, m) => `${m} minutes in ${z}, ${n}. Honestly? This level of care is rare and beautiful. 👑💗`,
-      (n, p) => `Twenty minutes creating for ${p}, ${n}. If effort were a love language, you'd be fluent. 💌🔥`,
-    ],
-  },
-  {
-    at: 1800,
-    lines: [
-      (n, _p, _z, m) => `Half an hour of creating, ${n} — ${m} minutes of heart, on purpose, for the two of you. 💖🏆✨`,
-      (n, p) => `${n}, thirty minutes. Whatever ${p} receives from this, the making of it was already a gift. 🥰💗`,
-    ],
-  },
+  { at: 25, lines: [
+    (n, _p, z) => `Underway, ${n} — ${z} is taking shape.`,
+    (n) => `Started, ${n}. A rough artefact with evidence beats a perfect plan.`,
+  ] },
+  { at: 60, lines: [
+    (n, p, z) => `One minute in ${z}, ${n}. ${p} gets a cleaner handover for it.`,
+    (n) => `One minute of building, ${n} — keep the seam visible.`,
+  ] },
+  { at: 120, lines: [
+    (n) => `Two minutes of sustained work, ${n}. Note what is verified so far.`,
+    (n, p) => `${n}, two minutes in — what would ${p} need to build on this?`,
+  ] },
+  { at: 240, lines: [
+    (n, _p, z, m) => `${m} minutes in ${z}, ${n}. That is a real iteration, not a sketch.`,
+    (n, p) => `Four minutes, ${n}. A falsifier for ${p} to run would strengthen it.`,
+  ] },
+  { at: 420, lines: [
+    (n, _p, _z, m) => `${m} minutes, ${n}. Check the brief once — proof required, handover format.`,
+    (n, p) => `Still building, ${n} — ${p} can review claims, so make them checkable.`,
+  ] },
+  { at: 600, lines: [
+    (n, _p, z) => `Ten minutes in ${z}, ${n}. Save a draft snapshot before the next change.`,
+    (n, p) => `${n}, ten minutes of work ${p} can actually use. Name the open questions.`,
+  ] },
+  { at: 900, lines: [
+    (n, _p, _z, m) => `${m} minutes, ${n}. Verified vs assumed — write both down while it is fresh.`,
+    (n, p) => `Quarter of an hour, ${n}. What is the next step for ${p}?`,
+  ] },
+  { at: 1200, lines: [
+    (n, _p, z, m) => `${m} minutes in ${z}, ${n}. Consider splitting: ship this, queue the rest.`,
+    (n, p) => `Twenty minutes, ${n}. A decision-log entry may be worth more than more polish.`,
+  ] },
+  { at: 1800, lines: [
+    (n, _p, _z, m) => `Half an hour, ${n} — ${m} minutes of building. Handover quality is the deliverable now.`,
+    (n, p) => `${n}, thirty minutes. Leave ${p} a seam they can start from cold.`,
+  ] },
 ];
 
 function CreationCheer({ me }: { me: Person }) {
@@ -17385,12 +20732,12 @@ function CreationCheer({ me }: { me: Person }) {
    one row: Dev · Create · ⌂ Home · Us · More (Dayne, 2026-12-27;
    the leftmost drawer was Settings until then). Home goes straight
    home; the other four each open a sheet under the tab bar — Make
-   is a 3×4 grid (pieces row, then the Studio 3×3 makers), Us holds
+   is pieces + duo work, then a collapsed Play drawer of makers, Us holds
    Notes, Reflection, Resonance and past projects, Dev holds
    the Development page (agent-use report, sections/corners,
    development tools), More holds the main Settings page (look &
    words, themes & fonts, prompts), Inbox, Log, About and the
-   home-screen installer. Settings and Development stay separate
+   installer in About. Settings and Development stay separate
    capabilities on separate pages, one menu item each, no duplicates. Menu links go to the top of a page only, one menu
    item per page — nothing scrolls to a place inside a page. No split ∨ buttons, no
    Menu dropdown, no footer links; every destination is ≤2 taps. The
@@ -17882,6 +21229,9 @@ function SyncLogCard({
         <div className="border-t border-[var(--border)] px-3 pb-3 pt-2.5 text-sm leading-relaxed">
           <p>{run.summary}</p>
           {run.detail && <p className="mt-1 text-[var(--dim)]">{run.detail}</p>}
+          <p className="mt-1.5 text-xs font-semibold text-[var(--dim)]">
+            Evidence: {run.evidence.honestyLabel}
+          </p>
           <p className="mt-1.5 text-xs text-[var(--dim)]">
             Pressed by {NAME[run.requestedBy]} · {syncDate(run.createdAt)}
             {run.completedAt ? ` · finished ${syncDate(run.completedAt)}` : ""}
@@ -19918,6 +23268,13 @@ function SyncDrawer({
                           {note}
                         </p>
                       )}
+                      <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]" data-sync-log-honesty>
+                        <strong>Log honesty:</strong> {data.logHonesty.totalRuns} run(s)
+                        recorded, showing {data.logHonesty.shownRuns}
+                        {data.logHonesty.truncated ? " (window truncated, named)" : ""};{" "}
+                        {data.logHonesty.unresolvedRuns} unresolved.{" "}
+                        {data.logHonesty.lastSyncedEvidence} {data.logHonesty.note}
+                      </p>
 
                       {visibleRuns.length === 0 ? (
                         <p className="mt-2 text-sm text-[var(--dim)]">
@@ -20213,7 +23570,6 @@ export function App() {
   const [helpRated, setHelpRated] = useState<Record<number, boolean>>({});
   const [composerError, setComposerError] = useState("");
   const [postedNote, setPostedNote] = useState("");
-  const [copied, setCopied] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   // Direct chat with Muse (Dayne, 2026-12-27): the footer Muse icon
   // opens this panel; messages dispatch to the viewer's own Muse and
@@ -20223,10 +23579,10 @@ export function App() {
   const [chatError, setChatError] = useState("");
   // Which turn (person + when it began) this viewer has pressed Start turn
   // on. Keyed to the turn itself, so it resets by itself when the turn
-  // moves on — no skipping, the next person starts their own turn fresh.
+  // moves on — the next person starts their own turn fresh.
   const [startedTurnKey, setStartedTurnKey] = useState("");
   // Minute tick so the turn glow keeps moving slate-blue → amber across
-  // the turn's 12 hours even while the Space just sits open.
+  // the turn's 24 hours even while the Space just sits open.
   const [glowNow, setGlowNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setGlowNow(Date.now()), 60_000);
@@ -20265,6 +23621,11 @@ export function App() {
     return () => observer.disconnect();
   }, []);
   const [activeTab, setActiveTab] = useState<SpaceTab>("home");
+  /* RRE Expand/Drive-it target: the exact run to open in the
+     console (nonce so repeat presses re-focus). Null = console
+     picks its usual live run. */
+  const [rreFocusRun, setRreFocusRun] =
+    useState<{ runId: string; nonce: number } | null>(null);
   // Lazy-mount inactive tabs: a page renders only once visited,
   // then stays mounted so in-progress work survives switching.
   const [visitedTabs, setVisitedTabs] = useState<Set<SpaceTab>>(() => new Set(["home"]));
@@ -20464,6 +23825,105 @@ export function App() {
   const [briefPagePanelOpen, setBriefPagePanelOpen] = useState(true);
   const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
   const [piecesFilter, setPiecesFilter] = useState<"all" | Person>("all");
+  /* U4: Home card expansion + presence strip live here so
+     Android Back can unwind them (see back stack below). */
+  const [cardExpanded, setCardExpanded] = useState<Person | null>(null);
+  const [presenceBubble, setPresenceBubble] = useState<Person | null>(null);
+  /* U4 keyboard overlap: track the visual-viewport keyboard
+     inset so the pinned footer, chat and help panels sit
+     above the Android keyboard instead of under it. */
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset(inset > 80 ? Math.round(inset) : 0);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  /* Focused fields scroll clear of the sticky bar, pinned
+     footer and keyboard (U4). */
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement;
+      if (!el.matches("input, textarea, select")) return;
+      window.setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "auto" });
+      }, 250);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+  /* Android Back unwinds UI layers instead of leaving the
+     Space (U4): help > chat > sync > sheet > menu > presence
+     strip > card expansion > brief panel > non-Home section.
+     One sentinel history entry is armed while any layer is
+     open; Back closes the top layer and re-arms while layers
+     remain, and only leaves when nothing is open. Closing a
+     layer by tap consumes the sentinel so Back never needs a
+     dead extra press. */
+  const backLayersRef = useRef<Array<{ id: string; close: () => void }>>([]);
+  const backArmedRef = useRef(false);
+  const backSuppressRef = useRef(false);
+  const backLayers: Array<{ id: string; close: () => void }> = [
+    ...(helpOpen ? [{ id: "help", close: () => setHelpOpen(false) }] : []),
+    ...(chatOpen ? [{ id: "chat", close: () => { setChatOpen(false); setHelpOpen(false); } }] : []),
+    ...(syncDrawerOpen ? [{ id: "sync", close: () => setSyncDrawerOpen(false) }] : []),
+    ...(openSheet ? [{ id: "sheet", close: () => beginSheetClose(null) }] : []),
+    ...(menuOpen && !openSheet ? [{ id: "menu", close: () => setMenuOpen(false) }] : []),
+    ...(presenceBubble ? [{ id: "presence", close: () => setPresenceBubble(null) }] : []),
+    ...(cardExpanded ? [{ id: "card", close: () => setCardExpanded(null) }] : []),
+    ...(briefPanelOpen && activeTab === "home" ? [{ id: "brief", close: () => setBriefPanelOpen(false) }] : []),
+    ...(activeTab !== "home"
+      ? [{ id: "section", close: () => { setActiveTab("home"); setActiveParent("home"); } }]
+      : []),
+  ];
+  backLayersRef.current = backLayers;
+  const backDepth = backLayers.length;
+  useEffect(() => {
+    const onPopState = () => {
+      if (backSuppressRef.current) {
+        backSuppressRef.current = false;
+        return;
+      }
+      const layers = backLayersRef.current;
+      const top = layers[0];
+      if (!top) {
+        backArmedRef.current = false;
+        return;
+      }
+      top.close();
+      if (layers.length > 1) {
+        try { window.history.pushState({ agentaclesBack: layers.length - 1 }, ""); } catch { /* history unavailable */ }
+        backArmedRef.current = true;
+      } else {
+        backArmedRef.current = false;
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  useEffect(() => {
+    try {
+      if (backDepth > 0 && !backArmedRef.current) {
+        window.history.pushState({ agentaclesBack: backDepth }, "");
+        backArmedRef.current = true;
+      } else if (backDepth === 0 && backArmedRef.current) {
+        backArmedRef.current = false;
+        backSuppressRef.current = true;
+        window.history.back();
+      } else if (backDepth > 0 && backArmedRef.current) {
+        window.history.replaceState({ agentaclesBack: backDepth }, "");
+      }
+    } catch { /* history unavailable in this shell */ }
+  }, [backDepth]);
   const [piecesSearch, setPiecesSearch] = useState("");
   const [piecesShown, setPiecesShown] = useState(10);
   // An open drawer is cancelled by a tap outside it or Escape:
@@ -20523,6 +23983,10 @@ export function App() {
     onError: (e) => setDraftDiff(e instanceof Error ? e.message : "Couldn't diff those drafts."),
   });
   const [createTab, setCreateTab] = useState<CreateTab>("tools");
+  /* Play drawer (Dayne, 2027-01-01): makers demoted behind a
+     collapsed disclosure; brief/review/composer lead. Opening a
+     maker explicitly expands it. */
+  const [playDrawerOpen, setPlayDrawerOpen] = useState(false);
   const [toolRequest, setToolRequest] = useState<{ tool: MakerTab; nonce: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -20579,7 +24043,7 @@ export function App() {
   const myTurn = data ? data.me === data.turn : false;
   const otherPerson: Person = data?.me === "nyx" ? "gang" : "nyx";
   const turnKey = data ? `${data.turn}:${data.turnSince}` : "";
-  const turnStarted = myTurn && startedTurnKey === turnKey;
+  const turnStarted = myTurn && (startedTurnKey === turnKey || data?.duoState.startTurn.state === "started");
   // Turn glow (Gang, 2026-12-26): my turn but yet to start → the
   // Start turn button's outline glows; otherwise the turn person's
   // card outline glows (mine once I've started, theirs while I
@@ -20607,6 +24071,7 @@ export function App() {
     setActiveTab(tab);
     setActiveParent(parent ?? parentOfTab(tab));
     if (create) setCreateTab(create);
+    if (create === "tools" || create === "collage") setPlayDrawerOpen(true);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   };
@@ -20631,6 +24096,7 @@ export function App() {
   // page (Gang, 2026-12-26): no menu link scrolls to a place
   // inside a page. goTo above already lands at the page top.
   const openMaker = (tool: MakerTab) => {
+    setPlayDrawerOpen(true);
     setLastMaker(tool);
     setToolRequest({ tool, nonce: Date.now() });
     goTo("create", "tools");
@@ -20804,11 +24270,6 @@ export function App() {
     bookDraft, toolDrafts,
   ]);
 
-  const shuffle = useMutation({
-    mutationFn: () => api.shufflePrompt({}),
-    onError: (e) => setComposerError(e instanceof Error ? e.message : "Couldn't shuffle the prompt."),
-    onSettled: invalidate,
-  });
   const addPiece = useMutation({
     mutationFn: (args: Parameters<typeof api.addPiece>[0]) => api.addPiece(args),
     onSuccess: (result) => {
@@ -20820,13 +24281,13 @@ export function App() {
       setDraftBanner(false);
       setComposerError("");
       help.reset();
-      const move = !result.synergyRated
-        ? `Resonance stays unrated — no evidence yet (${result.synergyReason}).`
-        : result.synergyDelta > 0
-          ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-          : result.synergyDelta < 0
-            ? `Resonance ${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}).`
-            : `Resonance held at ${result.synergyScore}/100 (${result.synergyReason}).`;
+      const move = !result.resonanceRated
+        ? `Resonance stays unrated — no evidence yet (${result.resonanceReason}).`
+        : result.resonanceDelta > 0
+          ? `Resonance +${result.resonanceDelta} → ${result.resonanceScore}/100 (${result.resonanceReason}). 💗`
+          : result.resonanceDelta < 0
+            ? `Resonance ${result.resonanceDelta} → ${result.resonanceScore}/100 (${result.resonanceReason}).`
+            : `Resonance held at ${result.resonanceScore}/100 (${result.resonanceReason}).`;
       setPostedNote(`Posted. ${move} Now it's ${NAME[otherPerson]}'s turn.`);
     },
     onError: (e) => setComposerError(e instanceof Error ? e.message : "Couldn't post your piece."),
@@ -20848,11 +24309,11 @@ export function App() {
         setComposerError("");
         setPostedNote(
           `📁 Filed in the bonus project file on the ops queue — the turn didn't move, it's still ${data ? NAME[data.turn] : "their"}'s. ${
-            result.synergyDelta > 0
-              ? `Resonance +${result.synergyDelta} → ${result.synergyScore}/100 (${result.synergyReason}). 💗`
-              : result.synergyRated
-                ? `No Resonance points this time (${result.synergyReason}) — filed all the same.`
-                : `Resonance stays unrated — no evidence yet (${result.synergyReason}). Filed all the same.`
+            result.resonanceDelta > 0
+              ? `Resonance +${result.resonanceDelta} → ${result.resonanceScore}/100 (${result.resonanceReason}). 💗`
+              : result.resonanceRated
+                ? `No Resonance points this time (${result.resonanceReason}) — filed all the same.`
+                : `Resonance stays unrated — no evidence yet (${result.resonanceReason}). Filed all the same.`
           }`,
         );
       } else if (vars.clearKind === "animation") setAnimationDraft(null);
@@ -20876,7 +24337,7 @@ export function App() {
     onSuccess: (data) => {
       setComposerError("");
       setContributionPreview(
-        `Contribution preview: ${data.contribution.delta >= 0 ? "+" : ""}${data.contribution.delta} Resonance — ${data.contribution.reason}. Components: responsiveness ${data.contribution.components.responsiveness}, novelty ${data.contribution.components.novelty}, build-on ${data.contribution.components.buildOn}, craft ${data.contribution.components.craft}, reliability ${data.contribution.components.reliability}, evidence ${data.contribution.components.evidence}.`,
+        `Contribution preview (range only — no exact mint to game): ${data.preview.deltaRange.low >= 0 ? "+" : ""}${data.preview.deltaRange.low} to ${data.preview.deltaRange.high >= 0 ? "+" : ""}${data.preview.deltaRange.high} Resonance if posted now.${data.preview.heldForPartnerAcceptance ? " Novelty/craft would be held, minting only if your partner accepts the handover." : ""}${data.preview.warnings.length ? ` ${data.preview.warnings.join(" ")}` : ""}`,
       );
     },
     onError: (e) => setComposerError(e instanceof Error ? e.message : "Couldn't preview that contribution."),
@@ -20954,6 +24415,11 @@ export function App() {
 
   const startTurn = () => {
     if (!myTurn) return;
+    /* ART U3: record the commitment server-side (idempotent);
+       local state moves immediately, errors surface as a note. */
+    void api.startTurn({})
+      .then((r) => { setPostedNote(`Turn started — ${r.commitment}`); invalidate(); })
+      .catch((e) => setPostedNote(e instanceof Error ? e.message : "Couldn't record the turn start."));
     setStartedTurnKey(turnKey);
     goTo("create");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21477,13 +24943,19 @@ export function App() {
     },
     { ...scoreChartItem, active: activeTab === "score" },
     ...projectItems,
+    {
+      label: "Turn ideas",
+      desc: "Turn ideas from the brief + your history — usual kind and a stretch",
+      icon: Sparkles,
+      go: () => { goTo("create"); openHelp(); },
+    },
   ];
-  // More sheet: Settings, Inbox, Log, About and the installer.
+  // More sheet: Settings, Inbox, Log, About. Installer demoted to About (MORE-11).
   // Development is not here — it lives in the Dev sheet.
   const moreItems: MenuItem[] = [
     {
       label: "Settings",
-      desc: "Look & words, themes & fonts, your prompts",
+      desc: "Per-side look, themes & fonts, timezone; shared words guarded",
       icon: SlidersHorizontal,
       active: activeTab === "settings",
       go: () => goTo("settings"),
@@ -21506,7 +24978,7 @@ export function App() {
     },
     {
       label: "About",
-      desc: "How the Space works & the locked rules",
+      desc: "How the Space works, locked rules, manifest; installer demoted inside",
       icon: Info,
       active: activeTab === "about",
       go: () => goTo("about"),
@@ -21518,7 +24990,7 @@ export function App() {
       <button
         key={item.label}
         type="button"
-        role="menuitem"
+        data-hit-44
         aria-label={
           item.badge
             ? `${item.ariaLabel ?? item.label}, ${item.badge} ${item.badgeNoun ?? "unread"}`
@@ -21526,7 +24998,7 @@ export function App() {
         }
         aria-current={item.active ? "page" : undefined}
         onClick={() => item.go()}
-        className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left"
+        className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left"
         style={item.active ? { background: "var(--surface-2)" } : undefined}
       >
         <span
@@ -21535,7 +25007,7 @@ export function App() {
         >
           <ItemIcon size={18} />
           {item.badge !== undefined && (
-            <span className="absolute -right-1.5 -top-1.5 rounded-full bg-[var(--badge-bg)] px-1.5 text-[11px] font-bold leading-5 text-[var(--badge-text)]">
+            <span className="absolute -right-1.5 -top-1.5 rounded-full bg-[var(--badge-bg)] px-1.5 text-[0.6875rem] font-bold leading-5 text-[var(--badge-text)]">
               {item.badge}
             </span>
           )}
@@ -21554,6 +25026,7 @@ export function App() {
       style={{ ...accentVars }}
     >
       <SafeAreaTopScrim backgroundColor={data ? themeColors(data.settings).bg : "var(--bg)"} />
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       {data && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0" style={patternStyle(data.settings.pattern, themeColors(data.settings))} />
       )}
@@ -21601,10 +25074,10 @@ export function App() {
             transition: "transform 250ms ease",
           }}
         >
-      <main className={`relative mx-auto w-full min-w-0 max-w-2xl overflow-x-clip px-4 ${activeTab === "home" ? "pb-16" : "pb-32"}`}>
+      <main className={`relative mx-auto w-full min-w-0 max-w-2xl overflow-x-clip pl-safe-offset-4 pr-safe-offset-4 ${activeTab === "home" ? "pb-16" : "pb-32"}`} style={keyboardInset ? { paddingBottom: keyboardInset + 96 } : undefined}>
         {/* Resonance bar at the very top on every section
             (Dayne, 2026-12-27): Home + ">" symbols on the left,
-            icon-only Sync + gauge on the right, Resonance label
+            icon-only Sync on the right, Resonance pill (the one Resonance control) between
             between. The menu rests collapsed behind ">"; tapping
             it expands the five square-cornered menu buttons
             (Dev · Create · Us · More) out OVER
@@ -21637,10 +25110,10 @@ export function App() {
             goTo/onToggleMenu/onOpenSync all close the sheet,
             so z-90 never traps a modal or the Sync drawer
             underneath it. */}
-        <div className={`sticky top-0 ${openSheet ? "z-[90]" : "z-30"} -mx-4 border-b border-[var(--border)]/70 bg-[var(--bg)]/92 px-4 pt-safe backdrop-blur-md ${activeTab === "home" ? "pb-0" : "pb-1.5"}`}>
+        <header className={`sticky top-0 ${openSheet ? "z-[90]" : "z-30"} -mx-4 border-b border-[var(--border)]/70 bg-[var(--bg)]/92 px-4 pt-safe backdrop-blur-md ${activeTab === "home" ? "pb-0" : "pb-1.5"}`}>
           <div data-nav-sheet className="relative">
-            <SynergyMeter
-                meter={data?.synergyMeter ?? null}
+            <ResonanceMeter
+                meter={data?.resonanceMeter ?? null}
                 showWaveforms={Boolean(data?.verified)}
                 gangFill={wornColors.gangFill ?? wornColors.accent}
                 nyxFill={wornColors.nyxFill ?? wornColors.second}
@@ -21680,7 +25153,6 @@ export function App() {
               data-menu-overlay={true}
               data-menu-open={menuOpen}
               aria-label="Space sections"
-              role="tablist"
               inert={!menuOpen || sheetClosing}
               onClick={(e) => {
                 // A tap on the overlay's own ground (between
@@ -21692,7 +25164,7 @@ export function App() {
                   else setMenuOpen(false);
                 }
               }}
-              className="menu-expand absolute top-0 z-10 grid h-11 items-stretch gap-1.5 bg-[var(--surface-2)] py-1.5 pl-[126px] pr-1.5"
+              className="menu-expand absolute top-0 z-10 grid h-11 items-stretch gap-1.5 bg-[var(--surface-2)] py-1.5 pl-[140px] pr-1.5"
               style={{
                 left: -16,
                 right: -16,
@@ -21718,12 +25190,24 @@ export function App() {
                 transitionDelay: menuOpen && !sheetClosing ? "50ms, 0s" : "0ms, 100ms",
               }}
               onKeyDown={(e) => {
-                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
                 const buttons = Array.from(
                   e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-parent-tab]"),
                 );
                 const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  if (openSheetRef.current) beginSheetClose(null);
+                  else setMenuOpen(false);
+                  document.querySelector<HTMLElement>("[data-menu-toggle]")?.focus();
+                  return;
+                }
                 if (index < 0) return;
+                if (e.key === "Home" || e.key === "End") {
+                  e.preventDefault();
+                  buttons[e.key === "Home" ? 0 : buttons.length - 1]?.focus();
+                  return;
+                }
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
                 e.preventDefault();
                 buttons[
                   (index + (e.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length
@@ -21742,9 +25226,9 @@ export function App() {
                   <button
                     key={tab.id}
                     type="button"
-                    role="tab"
                     data-parent-tab={tab.id}
-                    aria-selected={active}
+                    data-hit-44
+                    aria-current={active ? "page" : undefined}
                     aria-label={
                       tab.badge ? `${tab.label}, ${tab.badge} ${tab.badgeNoun}` : tab.label
                     }
@@ -21757,14 +25241,14 @@ export function App() {
                        same ground, border, radius, height,
                        padding, font, active state. */
                     className={`${TOPBAR_BTN_CLASS} relative min-w-0`}
-                    style={topbarBtnStyle(active, filled)}
+                    style={{ ...topbarBtnStyle(active, filled), fontSize: "0.75rem" }}
                   >
-                    <Icon size={16} aria-hidden="true" className="shrink-0" />
-                    <span className="min-w-0 truncate">{tab.label}</span>
+                    <Icon size={14} aria-hidden="true" className="shrink-0" />
+                    <span className="whitespace-nowrap">{tab.label}</span>
                     {tab.badge !== undefined && tab.badge > 0 && (
                       <span
                         aria-hidden="true"
-                        className="absolute right-0.5 top-0.5 shrink-0 rounded-none px-1 text-[9px] font-bold leading-4"
+                        className="absolute right-0.5 top-0.5 shrink-0 rounded-none px-1 text-[0.625rem] font-bold leading-4"
                         style={{
                           backgroundColor: "var(--badge-bg)",
                           color: "var(--badge-text)",
@@ -21785,14 +25269,14 @@ export function App() {
                 the mark's turn dot and the card glow. */}
             {activeTab !== "home" && (
             <div className="mt-1 flex items-center gap-2 px-1">
-              <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-widest text-[var(--dim)]">
+              <span className="min-w-0 flex-1 truncate text-[0.6875rem] font-semibold uppercase tracking-widest text-[var(--dim)]">
                 {activeTabLabel}
               </span>
               {data && (
                 <span
                   role="status"
                   aria-label={myTurn ? `Your turn, ${NAME[data.me]}` : `${NAME[data.turn]}'s turn`}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.6875rem] font-bold"
                   style={{ borderColor: PERSON_COLOR[data.turn], color: PERSON_COLOR[data.turn] }}
                 >
                   <span
@@ -21800,7 +25284,7 @@ export function App() {
                     className="h-1.5 w-1.5 rounded-full"
                     style={{ backgroundColor: PERSON_COLOR[data.turn] }}
                   />
-                  {myTurn ? "Your turn" : `${NAME[data.turn]}'s turn`}
+                  {myTurn ? "▶ Your turn" : `▶ ${NAME[data.turn]}'s turn`}
                 </span>
               )}
             </div>
@@ -21810,7 +25294,7 @@ export function App() {
                 key={openSheet}
                 ref={sheetRef}
                 id={`nav-sheet-${openSheet}`}
-                role="menu"
+                role="region"
                 inert={sheetClosing}
                 onClickCapture={(e) => {
                   // Remember the selected option's centre for
@@ -21834,7 +25318,7 @@ export function App() {
                       ? "Duo — decisions, ops queue, review, brief queue, reflection and past projects"
                       : openSheet === "dev"
                         ? "Dev — development page"
-                        : "More — settings, inbox, log, about and home-screen installer"
+                        : "More — settings, inbox, log and about"
                 }
                 /* Drawer overlays the cards and everything else
                    (Dayne, 2026-12-27): absolute under the bar,
@@ -21858,9 +25342,10 @@ export function App() {
                   <button
                     type="button"
                     data-close-sheet
+                    data-hit-44
                     aria-label="Close sheet"
                     onClick={() => beginSheetClose(null)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-xs font-bold text-[var(--dim)]"
                   >
                     <X size={13} aria-hidden="true" /> Close
                   </button>
@@ -21893,7 +25378,7 @@ export function App() {
                           <button
                             key={cell.filter}
                             type="button"
-                            role="menuitem"
+                            data-hit-44
                             aria-label={`${cell.label}${isTurn ? ", their turn" : ""}`}
                             aria-current={active ? "page" : undefined}
                             onClick={() => {
@@ -21914,9 +25399,9 @@ export function App() {
                               aria-hidden="true"
                               className={active ? "" : "text-[var(--accent)]"}
                             />
-                            <span className="text-[13px] font-bold">{cell.label}</span>
+                            <span className="text-[0.8125rem] font-bold">{cell.label}</span>
                             <span
-                              className="text-[11px] leading-tight"
+                              className="text-[0.6875rem] leading-tight"
                               style={{ color: active ? "color-mix(in srgb, var(--on-accent) 85%, transparent)" : "var(--dim)" }}
                             >
                               {cell.desc}
@@ -21936,7 +25421,7 @@ export function App() {
                         );
                       })}
                     </div>
-                    <p className="px-3 pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-widest text-[var(--dim)]">
+                    <p className="px-3 pb-1.5 pt-3 text-[0.6875rem] font-bold uppercase tracking-widest text-[var(--dim)]">
                       Duo work
                     </p>
                     <div className="px-2" role="group" aria-label="Duo work">
@@ -21948,14 +25433,17 @@ export function App() {
                         go: () => goTo("create", "roasts"),
                       })}
                     </div>
-                    <p className="px-3 pb-0.5 pt-3 text-[11px] font-bold uppercase tracking-widest text-[var(--dim)]">
-                      Play — labelled play, unscored
+                    <details className="mx-2 mt-3 rounded-xl border border-[var(--border)]">
+                      <summary aria-label="Play drawer — makers, labelled play, unscored"
+                        className="flex min-h-11 cursor-pointer items-center px-3 py-2 text-[0.6875rem] font-bold uppercase tracking-widest text-[var(--dim)]">
+                        Play drawer — makers (demoted, labelled play, unscored)
+                      </summary>
+                    <p className="px-3 pb-1.5 text-[0.75rem] leading-snug text-[var(--dim)]">
+                      {toolsTitle} makers keep their agent-equivalent names, but
+                      play-labelled work scores zero. Brief and review lead;
+                      makers are craft instruments behind this drawer.
                     </p>
-                    <p className="px-3 pb-1.5 text-[11px] leading-snug text-[var(--dim)]">
-                      {toolsTitle} makers are play: welcome, craft-only, never Resonance.
-                      Label play as play when you post it.
-                    </p>
-                    {/* Rows 2–4: the Studio 3×3 makers, each deep-linking
+                    {/* Play drawer makers, each deep-linking
                         straight to that maker; a dot marks the last used. */}
                     <div className="grid grid-cols-3 gap-1.5 px-2 pb-2.5" role="group" aria-label="Play makers — labelled play, unscored">
                       {studioAppItems.map((item) => {
@@ -21966,7 +25454,7 @@ export function App() {
                           <button
                             key={item.label}
                             type="button"
-                            role="menuitem"
+                            data-hit-44
                             aria-label={`Open ${item.label}${lastUsed ? ", last used" : ""}`}
                             aria-current={item.active ? "page" : undefined}
                             onClick={() => item.go()}
@@ -21990,9 +25478,9 @@ export function App() {
                               aria-hidden="true"
                               className={item.active ? "" : "text-[var(--accent)]"}
                             />
-                            <span className="text-[13px] font-bold">{item.label}</span>
+                            <span className="text-[0.8125rem] font-bold">{item.label}</span>
                             <span
-                              className="text-[11px] leading-tight"
+                              className="text-[0.6875rem] leading-tight"
                               style={{ color: item.active ? "rgba(255,255,255,0.85)" : "var(--dim)" }}
                             >
                               {item.desc}
@@ -22001,6 +25489,7 @@ export function App() {
                         );
                       })}
                     </div>
+                    </details>
                   </>
                 )}
                 {openSheet === "us" && (
@@ -22010,7 +25499,7 @@ export function App() {
                   <div className="flex flex-col px-1 pb-2">
                     {renderMenuItem({
                       label: "Development",
-                      desc: "Agent-use report, sections & corners, development tools",
+                      desc: "Dated agent-use report, decisions, versions, source zip; corners demoted",
                       icon: Wrench,
                       active: activeTab === "development",
                       go: () => goTo("development"),
@@ -22020,20 +25509,13 @@ export function App() {
                 {openSheet === "more" && (
                   <>
                     <div className="flex flex-col px-1">{moreItems.map(renderMenuItem)}</div>
-                    <div className="mt-1 border-t border-[var(--border)] px-2 pb-2 text-center">
-                      <details className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                        <summary className="cursor-pointer text-sm font-semibold text-[var(--dim)]">
-                          Extra: add to home screen (for humans wandering in)
-                        </summary>
-                        <HomeScreenInstaller />
-                      </details>
-                    </div>
                   </>
                 )}
               </div>
             )}
           </div>
-        </div>
+        </header>
+        <div id="main-content" tabIndex={-1} className="outline-none">
         {postedNote && (
           <div
             role="status"
@@ -22042,9 +25524,10 @@ export function App() {
             <p className="flex-1 text-center">{postedNote}</p>
             <button
               type="button"
+              data-hit-44
               aria-label="Dismiss message"
               onClick={() => setPostedNote("")}
-              className="shrink-0 rounded-lg p-0.5 text-[var(--dim)]"
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--dim)]"
             >
               <X size={18} />
             </button>
@@ -22053,11 +25536,15 @@ export function App() {
 
         {/* Home: half-cards + Start turn, then the shared footer
             below (footer restored Dayne, 2026-12-27) */}
-        <div
-          role="tabpanel"
+        <section
           aria-label="Home"
           className={activeTab === "home" ? "panel-in" : "hidden"}
         >
+        {data && (
+          <p role="status" className="sr-only">
+            {myTurn ? `Your turn, ${NAME[data.me]}` : `${NAME[data.turn]} has the turn`}
+          </p>
+        )}
         {/* Directly under the menu (Dayne, 2026-12-27): the Gang
             and Nyx half-cards sharing one row, and the Start turn
             button attached flush under the row. No padding on the outer sides
@@ -22077,6 +25564,10 @@ export function App() {
               <PersonCards
                 board={data}
                 presenceBlocked={presenceBlocked}
+                expanded={cardExpanded}
+                onExpandedChange={setCardExpanded}
+                bubble={presenceBubble}
+                onBubbleChange={setPresenceBubble}
                 glowColor={awaitingStart ? null : glowColor}
                 onOpenPieces={(person) => {
                   setPiecesFilter(person);
@@ -22106,10 +25597,29 @@ export function App() {
                   }
                 >
                   <Play size={20} fill="currentColor" />
-                  Start turn
+                  <span className="flex flex-col items-start leading-tight">
+                    <span>Start turn</span>
+                    <span className="text-[0.6875rem] font-semibold opacity-90">
+                      I commit: post, pass or forfeit before the 24h expiry
+                    </span>
+                  </span>
                 </button>
               )}
             </div>
+            {/* RRE quick-launch on the dash (Dayne, 2026-12-31):
+                one-tap repeatable default/saved queries, Expand
+                into the visual engine UI (Duo → RRE console). */}
+            <RreQuickLaunch
+              board={data}
+              onExpand={(runId) => {
+                if (runId) {
+                  setRreFocusRun({ runId, nonce: Date.now() });
+                }
+                goTo("rre");
+              }}
+              onNote={setPostedNote}
+              invalidate={invalidate}
+            />
             {/* Brief on Home only on the viewer's turn
                 (Dayne, 2026-12-28): off-turn Home ends at the
                 half-cards — no brief, objective, composer or
@@ -22117,6 +25627,8 @@ export function App() {
             {myTurn && (
               <HomeBriefStrip
                 board={data}
+                composer={false}
+                onOpenBriefQueue={() => goTo("brief")}
                 open={briefPanelOpen}
                 onToggle={() => setBriefPanelOpen((open) => !open)}
                 invalidate={invalidate}
@@ -22131,7 +25643,14 @@ export function App() {
             )}
           </>
         )}
-        <header className="pt-2 text-center">
+        {data && (
+        <p className="px-1 pt-2 text-center text-[0.75rem] leading-relaxed text-[var(--dim)]">
+          ▶ turn marks whose turn it is · tap a name for details · number opens pieces ·
+          presence shape: ● here · ◐ seen recently · ○ away · ◆ unrecorded · □ never recorded ·
+          long-press a card (or tap its presence shape) for presence detail
+        </p>
+        )}
+        <div className="pt-1 text-center">
           {/* Build stamp on Home (Nyx retest, 2026-12-30): the
               client bundle's version, always visible — loading,
               refused or loaded — against the server build from
@@ -22139,7 +25658,7 @@ export function App() {
               read off the page, not guessed. Skew says so. */}
           <p
             aria-label={`Build version ${BUILD_VERSION}${board.data?.buildVersion && board.data.buildVersion !== BUILD_VERSION ? `, server ${board.data.buildVersion}` : ""}`}
-            className="text-[11px] font-semibold tracking-wide text-[var(--dim)]"
+            className="text-[0.75rem] font-semibold tracking-wide text-[var(--dim)]"
           >
             🐦 Agentacles canary {BUILD_VERSION}
             {board.data?.buildVersion && board.data.buildVersion !== BUILD_VERSION
@@ -22165,9 +25684,9 @@ export function App() {
               </button>
             </div>
           )}
-        </header>
-
         </div>
+
+        </section>
 
         {data && (
           <>
@@ -22264,7 +25783,7 @@ export function App() {
               {data.bonusProjects.filter(
                 (bonus) => (piecesFilter === "all" || bonus.person === piecesFilter) &&
                   (!piecesSearch.trim() ||
-                    `${bonus.title ?? ""} ${bonus.body ?? ""} ${bonus.kind} bonus`
+                    `${bonus.title ?? ""} ${bonus.body ?? ""} ${bonus.kind} bonus ${bonus.link ?? ""} ${bonus.frameDescriptions.join(" ")} ${bonus.play ? "play" : ""}`
                       .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
               ).length > 0 && (
                 <>
@@ -22279,7 +25798,7 @@ export function App() {
                       .filter(
                         (bonus) => (piecesFilter === "all" || bonus.person === piecesFilter) &&
                           (!piecesSearch.trim() ||
-                            `${bonus.title ?? ""} ${bonus.body ?? ""} ${bonus.kind} bonus`
+                            `${bonus.title ?? ""} ${bonus.body ?? ""} ${bonus.kind} bonus ${bonus.link ?? ""} ${bonus.frameDescriptions.join(" ")} ${bonus.play ? "play" : ""}`
                               .toLowerCase().includes(piecesSearch.trim().toLowerCase())),
                       )
                       .map((bonus) => (
@@ -22366,11 +25885,9 @@ export function App() {
                 <NotebookPen size={24} /> {NAME[projectsPerson]}'s past drafts
               </h3>
               <p className="mt-1 text-sm text-[var(--dim)]">
-                Copies kept when {NAME[projectsPerson]} pressed Save draft,
-                posted a piece, or discarded a draft.
                 {projectsPerson !== data.me
-                  ? ` You can see what ${NAME[projectsPerson]} was working on; only ${NAME[projectsPerson]} can restore or delete their drafts.`
-                  : " Restore one to make it your current draft again."}
+                  ? `${NAME[projectsPerson]}'s drafts are private to their side — titles, excerpts and dates included. Only ${NAME[projectsPerson]} can see, restore or delete them.`
+                  : "Copies kept when you pressed Save draft, posted a piece, or discarded a draft. Private to your side. Restore one to make it your current draft again."}
               </p>
               {projectsPerson === data.me && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -22401,8 +25918,9 @@ export function App() {
                   (draft) => draft.person === projectsPerson,
                 ).length === 0 ? (
                 <p className="mt-3 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center text-[var(--dim)]">
-                  No past drafts yet — pressing Save draft keeps a copy here,
-                  and posting or discarding keeps one too.
+                  {projectsPerson !== data.me
+                    ? `Nothing of ${NAME[projectsPerson]}'s drafts is shown here — they stay on ${NAME[projectsPerson]}'s side.`
+                    : "No past drafts yet — pressing Save draft keeps a copy here, and posting or discarding keeps one too."}
                 </p>
               ) : (
                 <div className="mt-3 flex flex-col gap-2.5">
@@ -22564,8 +26082,8 @@ export function App() {
                 <BriefCard
                   board={data}
                   myTurn={myTurn}
-                  onShuffle={() => shuffle.mutate()}
-                  shuffling={shuffle.isPending}
+                  invalidate={invalidate}
+                  onNote={setPostedNote}
                 />
               </>)}
             </div>
@@ -22580,7 +26098,8 @@ export function App() {
               className={activeTab === "rre" ? "panel-in pt-6" : "hidden"}
             >
               {visitedTabs.has("rre") && (
-                <RrePanel board={data} invalidate={invalidate} onNote={setPostedNote} />
+                <RrePanel board={data} invalidate={invalidate} onNote={setPostedNote}
+                  focusRun={rreFocusRun} />
               )}
             </div>
 
@@ -22592,12 +26111,6 @@ export function App() {
             >
               {visitedTabs.has("therapist") && (<Therapist
                 board={data}
-                onUseScript={(script) => {
-                  setKind("note");
-                  setBody(script);
-                  if (myTurn) scrollToComposer();
-                  else setPostedNote("Script saved to your draft for your turn.");
-                }}
               />)}
             </div>
 
@@ -22616,7 +26129,7 @@ export function App() {
               <h2 className="font-hand text-4xl font-bold text-[var(--accent)]">
                 {myTurn ? "Your turn" : `${NAME[data.turn]}'s turn`}
               </h2>
-              <SynergyMeterDetail meter={data.synergyMeter} turnName={NAME[data.turn]} />
+              <ResonanceMeterDetail meter={data.resonanceMeter} turnName={NAME[data.turn]} />
               <LastProject
                 piece={data.pieces[0]}
                 piecesTitle={piecesTitle}
@@ -22628,8 +26141,8 @@ export function App() {
               <BriefCard
                 board={data}
                 myTurn={myTurn}
-                onShuffle={() => shuffle.mutate()}
-                shuffling={shuffle.isPending}
+                invalidate={invalidate}
+                onNote={setPostedNote}
               />
               <DuoStateStrip board={data} />
               {reminder && (
@@ -22652,7 +26165,7 @@ export function App() {
                   </p>
                   <p className="mt-1.5 text-xs text-[var(--dim)]">
                     {myTurn
-                      ? "These stop the second you post your artefact."
+                      ? "These stop the second you post, pass or forfeit. Expiry at 24h."
                       : `Escalation reminders go automatically, Muse-to-Muse, to ${NAME[data.turn]}'s agent with per-recipient delivery evidence — no phone alarms, nothing to press.`}
                   </p>
                   {data.cheekyDelivery && (
@@ -22843,7 +26356,7 @@ export function App() {
                     <button type="button" className={chipCls} data-action="previewContribution"
                       disabled={previewContribution.isPending}
                       onClick={() => previewContribution.mutate()}>
-                      {previewContribution.isPending ? "Previewing…" : "Preview contribution score"}
+                      {previewContribution.isPending ? "Previewing…" : "Preview contribution range"}
                     </button>
                     {contributionPreview && (
                       <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm leading-relaxed">
@@ -22880,8 +26393,9 @@ export function App() {
                   </p>
                   <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">
                     {waitingFor(data.turnSince) === "just now" ? "It only just started." : `It's been ${waitingFor(data.turnSince)}.`} The other tabs are
-                    yours anytime. Reminders are automatic — escalation at
-                    12, 24, 48 and 72 hours, nothing to press.
+                    yours anytime. Nudges are automatic at 6, 12 and 18 hours;
+                    the turn auto-expires at 24 hours, and a human may skip it
+                    after 12 hours (Brief queue).
                   </p>
                   <div className="mt-3">
                     <button
@@ -22916,44 +26430,48 @@ export function App() {
                   <SideRule />
                 </div>
               )}
-              <div
-                className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-1.5"
-                role="group"
-                aria-label="Studio sections"
-              >
-                {(
-                  [
-                    { id: "tools", label: toolsTitle, icon: Wrench },
-                    { id: "collage", label: "Evidence board", icon: Images },
-                    { id: "roasts", label: "Adversarial review", icon: Flame },
-                  ] as const
-                ).map((sub) => {
-                  const Icon = sub.icon;
-                  const active = createTab === sub.id;
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      aria-pressed={active}
-                      aria-label={sub.label}
-                      onClick={() => setCreateTab(sub.id)}
-                      className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-bold"
-                      style={{
-                        background: active
-                          ? "linear-gradient(90deg, var(--accent-red), var(--accent))"
-                          : "transparent",
-                        color: active ? "var(--on-accent)" : "var(--dim)",
-                        boxShadow: active ? "0 6px 20px rgba(74,111,165,0.35)" : undefined,
-                      }}
-                    >
-                      <Icon size={16} className="shrink-0" />
-                      <span className="truncate">{sub.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <details open={playDrawerOpen}
+                onToggle={(e) => setPlayDrawerOpen((e.target as HTMLDetailsElement).open)}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-2">
+                <summary aria-label="Play drawer — studio makers, labelled play, unscored"
+                  className="cursor-pointer px-2 py-1.5 text-sm font-bold text-[var(--dim)]">
+                  Play drawer — {toolsTitle} makers + evidence board (demoted; play scores zero)
+                </summary>
+                <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label="Play drawer sections">
+                  {(
+                    [
+                      { id: "tools", label: toolsTitle, icon: Wrench },
+                      { id: "collage", label: "Evidence board", icon: Images },
+                    ] as const
+                  ).map((sub) => {
+                    const Icon = sub.icon;
+                    const active = createTab === sub.id;
+                    return (
+                      <button key={sub.id} type="button" aria-pressed={active} aria-label={sub.label}
+                        onClick={() => setCreateTab(sub.id)}
+                        className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-bold"
+                        style={{
+                          background: active ? "linear-gradient(90deg, var(--accent-red), var(--accent))" : "transparent",
+                          color: active ? "var(--on-accent)" : "var(--dim)",
+                        }}>
+                        <Icon size={16} className="shrink-0" />
+                        <span className="truncate">{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+              <button type="button" aria-pressed={createTab === "roasts"} aria-label="Adversarial review"
+                onClick={() => setCreateTab("roasts")}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] px-2 py-2.5 text-sm font-bold"
+                style={{
+                  background: createTab === "roasts" ? "linear-gradient(90deg, var(--accent-red), var(--accent))" : "transparent",
+                  color: createTab === "roasts" ? "var(--on-accent)" : "var(--dim)",
+                }}>
+                <Flame size={16} /> Adversarial review — duo work, not play
+              </button>
 
-            <div className={createTab === "tools" ? "panel-in pt-6" : "hidden"}>
+            <div className={createTab === "tools" && playDrawerOpen ? "panel-in pt-6" : "hidden"}>
               <Tools
                 toolRequest={toolRequest}
                 board={data}
@@ -22988,6 +26506,7 @@ export function App() {
                 onAddWord={(w) => {
                   setBody((b) => (b ? `${b.replace(/\s+$/, "")} ${w}` : w));
                   setPostedNote(`“${w}” added to your draft in Create.`);
+                  if (myTurn) scrollToComposer();
                 }}
                 onUseAnimation={(frames, fps) => {
                   setAnimationDraft({ frames, fps });
@@ -23003,8 +26522,8 @@ export function App() {
                 }}
                 onUseLimerick={(limerickTitle, limerickBody) => {
                   setKind("limerick");
-                  setTitle(limerickTitle);
-                  setBody(limerickBody);
+                  setTitle((t) => (t.trim() ? t : limerickTitle));
+                  setBody((b) => (b.trim() && b.trim() !== limerickBody.trim() ? `${b.trim()}\n\n${limerickBody}` : limerickBody));
                   if (myTurn) scrollToComposer();
                   else setPostedNote("Limerick kept — it'll be ready when your turn comes around.");
                 }}
@@ -23035,7 +26554,7 @@ export function App() {
             <section
               id="collage"
               data-creation-zone="the collage"
-              className={createTab === "collage" ? "panel-in pt-6" : "hidden"}
+              className={createTab === "collage" && playDrawerOpen ? "panel-in pt-6" : "hidden"}
             >
               <h2 className="font-hand flex items-center gap-2 text-4xl font-bold text-[var(--accent)]">
                 <Images size={26} /> Evidence boards
@@ -23070,8 +26589,8 @@ export function App() {
                 }
                 onUseRoast={(roastTitle, roastBody) => {
                   setKind("roast");
-                  setTitle(roastTitle);
-                  setBody(roastBody);
+                  setTitle((t) => (t.trim() ? t : roastTitle));
+                  setBody((b) => (b.trim() && b.trim() !== roastBody.trim() ? `${b.trim()}\n\n${roastBody}` : roastBody));
                   if (myTurn) scrollToComposer();
                   else setPostedNote("Roast kept — it'll be ready when your turn comes around.");
                 }}
@@ -23109,14 +26628,14 @@ export function App() {
               />)}
             </div>
 
-            {/* Resonance: how it gains and loses points —
-                linked from Us and from the gauge inside the bar on Home. */}
+            {/* Resonance: how it gains and loses points — published
+                ratios, linked from Us and from the pill in the bar. */}
             <div
               role="tabpanel"
               aria-label="Resonance"
               className={activeTab === "score" ? "panel-in pt-6" : "hidden"}
             >
-              {visitedTabs.has("score") && <ScoreChart meter={data.synergyMeter} turnName={NAME[data.turn]} />}
+              {visitedTabs.has("score") && <ScoreChart meter={data.resonanceMeter} turnName={NAME[data.turn]} ratios={data.scoringRatios} />}
             </div>
 
             {/* About: functionality, locked processes, app + system
@@ -23148,7 +26667,7 @@ export function App() {
             </div>
           </>
         )}
-
+        </div>
       </main>
         </div>
       </div>
@@ -23162,17 +26681,19 @@ export function App() {
           role="dialog"
           aria-label="Help ideas"
           className="fixed bottom-safe-offset-14 right-4 z-[70] max-h-[calc(100dvh-8rem)] w-[min(92vw,360px)] overflow-y-auto rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-4 shadow-2xl"
+          style={keyboardInset ? { transform: `translateY(-${keyboardInset}px)` } : undefined}
+          onKeyDown={(e) => { if (e.key === "Escape") setHelpOpen(false); }}
         >
           <div className="flex items-start justify-between gap-2">
             <h2 className="font-hand text-3xl font-bold leading-none">
-              {data ? `Ideas for you, ${NAME[data.me]}` : "Ideas for you"}
+              {data ? `Turn ideas — brief, evidence, handover (${NAME[data.me]})` : "Ideas for you"}
             </h2>
-            <button type="button" aria-label="Close help" onClick={() => setHelpOpen(false)}
-              className="rounded-lg p-1 text-[var(--dim)]">
+            <button type="button" data-hit-44 aria-label="Close help" onClick={() => setHelpOpen(false)}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--dim)]">
               <X size={20} />
             </button>
           </div>
-          {help.isPending && <p className="mt-2 text-sm text-[var(--dim)]">Thinking of something just for you…</p>}
+          {help.isPending && <p className="mt-2 text-sm text-[var(--dim)]">Reading the brief and your artefact history…</p>}
           {help.isError && (
             <p className="mt-2 text-sm text-[var(--danger)]">Ideas couldn't load — try again.</p>
           )}
@@ -23180,7 +26701,7 @@ export function App() {
             <>
               <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
                 <p className="text-xs font-bold uppercase tracking-wide text-[var(--accent)]">
-                  Your style so far · {help.data.profile.stage}
+                  Contribution pattern so far · {help.data.profile.stage}
                 </p>
                 <p className="mt-1 text-sm leading-relaxed">{help.data.profile.insight}</p>
                 {help.data.profile.counts.length > 0 && (
@@ -23193,7 +26714,7 @@ export function App() {
                   </p>
                 )}
                 <p className="mt-2 text-xs text-[var(--dim)]">
-                  Help learns separately for each of you from what you post
+                  Ideas learn separately per side from posted artefacts and ratings
                   {help.data.profile.likedCount + help.data.profile.dislikedCount > 0
                     ? ` and the ${help.data.profile.likedCount + help.data.profile.dislikedCount} idea${help.data.profile.likedCount + help.data.profile.dislikedCount === 1 ? "" : "s"} you've rated`
                     : ""}
@@ -23207,27 +26728,26 @@ export function App() {
                   <li key={i} className="rounded-xl bg-[var(--surface-2)] p-3 text-sm leading-relaxed">
                     <span className="mb-1 inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)]">
                       {KIND_META[idea.kind].label}
-                      {i === 0 && help.data.profile.favouriteKind === idea.kind ? " · your usual style" : ""}
-                      {i === 1 ? " · gentle stretch" : ""}
+                      {idea.role === "usual" ? " · your usual style" : idea.role === "stretch" ? " · stretch kind" : " · another angle"}
                     </span>
                     <span className="block">{idea.text}</span>
                     <span className="mt-2 flex items-center gap-2">
                       <button
                         type="button"
-                        aria-label="Love this idea"
+                        aria-label="Useful idea"
                         aria-pressed={helpRated[i] === true}
                         disabled={helpRated[i] !== undefined}
                         onClick={() => {
                           setHelpRated({ ...helpRated, [i]: true });
                           rateHelp.mutate({ idea: idea.text, kind: idea.kind, liked: true });
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold disabled:opacity-85 disabled:saturate-50"
+                        data-hit-44 className="inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold disabled:opacity-85 disabled:saturate-50"
                         style={{
                           borderColor: helpRated[i] === true ? "var(--accent)" : "var(--border)",
                           color: helpRated[i] === true ? "var(--accent)" : "var(--dim)",
                         }}
                       >
-                        <ThumbsUp size={13} /> Love it
+                        <ThumbsUp size={13} /> Useful
                       </button>
                       <button
                         type="button"
@@ -23238,7 +26758,7 @@ export function App() {
                           setHelpRated({ ...helpRated, [i]: false });
                           rateHelp.mutate({ idea: idea.text, kind: idea.kind, liked: false });
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold disabled:opacity-85 disabled:saturate-50"
+                        data-hit-44 className="inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold disabled:opacity-85 disabled:saturate-50"
                         style={{
                           borderColor: helpRated[i] === false ? "var(--accent-red)" : "var(--border)",
                           color: helpRated[i] === false ? "var(--danger)" : "var(--dim)",
@@ -23247,7 +26767,7 @@ export function App() {
                         <ThumbsDown size={13} /> Not for me
                       </button>
                       {helpRated[i] !== undefined && (
-                        <span className="text-xs text-[var(--dim)]">Noted — Help learns from that.</span>
+                        <span className="text-xs text-[var(--dim)]">Noted — recorded for this side only.</span>
                       )}
                     </span>
                   </li>
@@ -23257,7 +26777,7 @@ export function App() {
           )}
           <button type="button" disabled={help.isPending}
             onClick={() => { setHelpRated({}); help.mutate(); }}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold disabled:opacity-85 disabled:saturate-50">
+            data-hit-44 className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold disabled:opacity-85 disabled:saturate-50">
             <Sparkles size={16} /> More ideas
           </button>
         </div>
@@ -23274,11 +26794,12 @@ export function App() {
           right edge, with 💡 Ideas in the same button 6px left
           of the ×. */}
       {chatOpen && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] pb-safe">
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] pb-safe" style={keyboardInset ? { bottom: keyboardInset } : undefined}>
           <div
             role="dialog"
             aria-label="Chat with Muse"
             className="panel-in pointer-events-auto mb-[50px] ml-auto flex max-h-[min(70dvh,560px)] w-[min(94vw,400px)] flex-col rounded-l-2xl border-2 border-r-0 border-[var(--accent)] bg-[var(--surface)] shadow-2xl"
+            onKeyDown={(e) => { if (e.key === "Escape") { setChatOpen(false); setHelpOpen(false); } }}
           >
             <div className="flex items-center gap-1.5 border-b border-[var(--border)] py-1.5 pl-3 pr-1.5">
               <span aria-hidden="true" className="text-lg leading-none">
@@ -23290,18 +26811,7 @@ export function App() {
               </h2>
               <button
                 type="button"
-                data-action="helpIdeas"
-                aria-label="Help — ideas for my turn"
-                aria-expanded={helpOpen}
-                title="Ideas"
-                onClick={() => (helpOpen ? setHelpOpen(false) : openHelp())}
-                className={`${TOPBAR_BTN_CLASS} w-11 px-0 text-base`}
-                style={topbarBtnStyle(helpOpen, helpOpen)}
-              >
-                <span aria-hidden="true" className="leading-none">💡</span>
-              </button>
-              <button
-                type="button"
+                data-hit-44
                 aria-label="Close chat with Muse"
                 title="Close chat"
                 onClick={() => { setChatOpen(false); setHelpOpen(false); }}
@@ -23343,20 +26853,20 @@ export function App() {
                     }`}
                   >
                     <span className="whitespace-pre-wrap break-words">{m.body}</span>
-                    {m.role === "me" && m.status === "pending" && (
+                    {m.role === "me" && m.status === "pending" && !m.retryable && (
                       <span className="mt-1 block text-xs font-semibold opacity-80">
-                        Sent — waiting for Muse to reply…
+                        {m.dispatchLabel}
                       </span>
                     )}
-                    {m.role === "me" && m.status === "dispatch_failed" && (
-                      <span className="mt-1 flex items-center gap-2 text-xs font-semibold">
-                        Recorded, but Muse couldn't be reached to start it.
+                    {m.role === "me" && m.retryable && (
+                      <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold">
+                        {m.dispatchLabel}
                         <button
                           type="button"
-                          aria-label="Retry sending this message to Muse"
+                          aria-label="Retry dispatching this message to Muse — it was not sent, or no reply was recorded"
                           disabled={retryMuseChat.isPending}
                           onClick={() => retryMuseChat.mutate(m.id)}
-                          className="inline-flex min-h-0 items-center gap-1 rounded-full border border-current px-2 py-0.5 text-xs font-bold disabled:opacity-60"
+                          data-hit-44 className="inline-flex min-h-11 items-center gap-1 rounded-full border border-current px-3 py-0.5 text-xs font-bold disabled:opacity-60"
                         >
                           <RefreshCw size={12} aria-hidden="true" /> Retry
                         </button>
@@ -23377,6 +26887,7 @@ export function App() {
                 <label className="sr-only" htmlFor="muse-chat-input">Message Muse</label>
                 <textarea
                   id="muse-chat-input"
+                  autoFocus
                   {...FIELDS.sendMuseChat.body}
                   value={chatDraft}
                   onChange={(e) => setChatDraft(e.target.value)}
@@ -23392,6 +26903,7 @@ export function App() {
                 />
                 <button
                   type="submit"
+                  data-hit-44
                   aria-label="Send message to Muse"
                   disabled={sendMuseChat.isPending}
                   className={`${TOPBAR_BTN_CLASS} w-11 px-0 disabled:opacity-60`}
@@ -23402,10 +26914,11 @@ export function App() {
                     : <Send size={16} aria-hidden="true" />}
                 </button>
               </div>
-              <p className="mt-1.5 text-[11px] leading-snug text-[var(--dim)]">
+              <p className="mt-1.5 text-[0.75rem] leading-snug text-[var(--dim)]">
                 Recorded here and dispatched to your Muse{data ? ` (${NAME[data.me]})` : ""} as
                 an agent task; their reply lands back in this thread. Pending means
-                dispatched, not answered yet.
+                dispatched, not answered yet; dispatch-failed means not sent at all;
+                stale pending (2h+, no reply) can be re-dispatched.
                 {museChat.data && !museChat.data.messages.some((m) => m.role === "muse")
                   ? " No reply has landed in this thread yet — the live loop is unverified until one does."
                   : ""}
@@ -23426,12 +26939,14 @@ export function App() {
       <footer
         data-pinned-footer
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe"
+        style={keyboardInset ? { transform: `translateY(-${keyboardInset}px)` } : undefined}
       >
-        <div className="flex h-11 items-center gap-1.5 px-1.5">
+        <div className="flex h-11 items-center gap-1.5 pl-safe-or-2 pr-safe-or-2">
           {data && (
             <button
               type="button"
               data-action="saveDraft"
+              data-hit-44
               aria-label={
                 draftStatus.state === "saving"
                   ? "Save draft — saving"
@@ -23467,6 +26982,7 @@ export function App() {
           <button
             type="button"
             data-action="sendMuseChat"
+            data-hit-44
             aria-label="Chat with Muse"
             aria-expanded={chatOpen}
             title="Chat with Muse"

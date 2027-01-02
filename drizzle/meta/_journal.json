@@ -253,6 +253,62 @@
       "when": 1798638013786,
       "tag": "0036_rre_evaluator_record_and_ambiguity",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798643709273,
+      "tag": "0037_rre_saved_queries",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798646119046,
+      "tag": "0038_space_log_actor_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1798734325380,
+      "tag": "0039_bonus_artefact_reactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798740581087,
+      "tag": "0040_side_settings_and_verbatim_gate_payloads",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1798834133067,
+      "tag": "0041_u2_consent_expiry_and_edit_actor_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798834425079,
+      "tag": "0042_u3_brief_queue_turn_start",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1798835156165,
+      "tag": "0043_piece_comments_target_bonus",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1798835455963,
+      "tag": "0044_u6_duo_discussion_ops_triage",
+      "breakpoints": true
     }
   ]
 }

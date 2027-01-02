@@ -14,6 +14,14 @@ export const boardState = sqliteTable("board_state", {
   // Null on pre-brief rows: derived read-only from prompt, never
   // written back inside a read.
   briefJson: text("brief_json"),
+  // ART U3: recorded start commitment (null = waiting, not started),
+  // deterministic brief sequence, and brief provenance. Legacy rows
+  // read null/0 = unknown, never guessed.
+  turnStartedAt: integer("turn_started_at", { mode: "timestamp_ms" }),
+  briefSeq: integer("brief_seq").notNull().default(0),
+  briefSource: text("brief_source", { enum: ["pool", "queue", "set"] }),
+  briefSetBy: person("brief_set_by"),
+  briefSetAt: integer("brief_set_at", { mode: "timestamp_ms" }),
 });
 
 export const pieces = sqliteTable("pieces", {
@@ -72,6 +80,12 @@ export const pieces = sqliteTable("pieces", {
 export const pieceComments = sqliteTable("piece_comments", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   pieceId: integer("piece_id").notNull(),
+  // ART U5: comments live under note artefacts wherever they are
+  // filed — turn piece or bonus project (piece_id is that row's id).
+  target: text("target", { enum: ["piece", "bonus"] }).notNull().default("piece"),
+  // ART U6: threaded evidence discussion on ANY artefact kind.
+  parentId: integer("parent_id"),
+  stance: text("stance", { enum: ["comment", "evidence", "challenge", "question", "agree"] }).notNull().default("comment"),
   person: person("person").notNull(),
   body: text("body").notNull(),
   createdAt: stamp("created_at"),
@@ -115,6 +129,13 @@ export const notices = sqliteTable("notices", {
   ackNyxAt: integer("ack_nyx_at", { mode: "timestamp_ms" }),
   ackGangAt: integer("ack_gang_at", { mode: "timestamp_ms" }),
   timezone: text("timezone"),
+  // ART U6 ops ageing/triage: owner, priority, due, escalation.
+  assignee: person("assignee"),
+  priority: text("priority", { enum: ["low", "normal", "high", "urgent"] }).notNull().default("normal"),
+  dueAt: integer("due_at", { mode: "timestamp_ms" }),
+  escalationLevel: integer("escalation_level").notNull().default(0),
+  escalatedAt: integer("escalated_at", { mode: "timestamp_ms" }),
+  lastRemindedAt: integer("last_reminded_at", { mode: "timestamp_ms" }),
 });
 
 // Turn nudges: the waiting party rings an actual alarm for the person
@@ -178,6 +199,29 @@ export const spaceSettings = sqliteTable("space_settings", {
   updatedAt: stamp("updated_at"),
 });
 
+/* Per-side settings (Dayne, 2027-01-01, ART MORE-01/DUO-12):
+   look (theme/fonts/pattern/accent) and recipient timezone are
+   per side; null fields fall back to the shared space_settings
+   default. Shared titles/tagline stay in space_settings and
+   changing them requires an explicit shared-apply confirmation.
+   Timezone null = not set for that side — never invented
+   (Gem/Nyx timezone unknown until that side sets it). */
+export const sideSettings = sqliteTable("side_settings", {
+  person: person("person").primaryKey(),
+  themeName: text("theme_name"),
+  themeData: text("theme_data"),
+  headingFont: text("heading_font", {
+    enum: ["caveat", "patrick", "playfair", "lora", "quicksand", "bebas"],
+  }),
+  bodyFont: text("body_font", {
+    enum: ["system", "nunito", "quicksand", "lora", "atkinson"],
+  }),
+  pattern: text("pattern", { enum: ["glow", "dots", "stripes", "plain"] }),
+  accent: text("accent", { enum: ["pink", "red", "magenta", "crimson"] }),
+  timezone: text("timezone"),
+  updatedAt: stamp("updated_at"),
+});
+
 // Themes either person created in Development. The maker can edit or
 // delete their own; either person can apply any theme to the Space.
 export const customThemes = sqliteTable("custom_themes", {
@@ -214,12 +258,20 @@ export const customPrompts = sqliteTable("custom_prompts", {
   person: person("person").notNull(),
   text: text("text").notNull(),
   createdAt: stamp("created_at"),
+  // ART U3 brief queue: FIFO by id, kind carried into the assigned
+  // brief, consumed_at set when drawn (row kept as history, never
+  // drawn twice). Legacy rows: kind null = build, consumed null = queued.
+  kind: text("kind", { enum: ["build", "review", "reconcile", "design", "explain", "joint"] }),
+  consumedAt: integer("consumed_at", { mode: "timestamp_ms" }),
 });
 
 export const spaceEdits = sqliteTable("space_edits", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   person: person("person").notNull(),
   summary: text("summary").notNull(),
+  // ART U2 audit actor kind: human/agent from the verified viewer
+  // at edit time; legacy rows null = unknown, never guessed.
+  actorKind: text("actor_kind", { enum: ["human", "agent", "system"] }),
   createdAt: stamp("created_at"),
 });
 
@@ -239,6 +291,10 @@ export const therapyPresence = sqliteTable("therapy_presence", {
   person: person("person").primaryKey(),
   lastSeen: stamp("last_seen"),
   consent: integer("consent", { mode: "boolean" }).notNull().default(false),
+  // ART U2 consent scope: when consent was given; consent is
+  // valid for one joint session started within 60 minutes.
+  // Legacy rows null = no live consent (never assumed fresh).
+  consentAt: integer("consent_at", { mode: "timestamp_ms" }),
   updatedAt: stamp("updated_at"),
 });
 
@@ -261,9 +317,9 @@ export const drafts = sqliteTable("drafts", {
 });
 
 // Past drafts: snapshots either person kept (explicit Save, posting, or
-// discarding), shown in the menu under each person's past projects.
-// Summaries are shared; the full draft data is only ever returned to its
-// maker, who can restore or delete it.
+// discarding). ART U2: private to the maker entirely — summary,
+// title, excerpt, kind and dates are never returned to the other
+// side; only the maker lists, restores or deletes them.
 export const draftHistory = sqliteTable("draft_history", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   person: person("person").notNull(),
@@ -302,6 +358,12 @@ export const inboxMessages = sqliteTable("inbox_messages", {
   readGang: integer("read_gang", { mode: "boolean" }).notNull().default(false),
   archivedNyx: integer("archived_nyx", { mode: "boolean" }).notNull().default(false),
   archivedGang: integer("archived_gang", { mode: "boolean" }).notNull().default(false),
+  // ART U6 inbox triage: per-side ack/snooze, shared escalation stamp.
+  ackNyxAt: integer("ack_nyx_at", { mode: "timestamp_ms" }),
+  ackGangAt: integer("ack_gang_at", { mode: "timestamp_ms" }),
+  snoozeNyxUntil: integer("snooze_nyx_until", { mode: "timestamp_ms" }),
+  snoozeGangUntil: integer("snooze_gang_until", { mode: "timestamp_ms" }),
+  escalatedAt: integer("escalated_at", { mode: "timestamp_ms" }),
   createdAt: stamp("created_at"),
 });
 
@@ -318,6 +380,10 @@ export const spaceLog = sqliteTable("space_log", {
   }).notNull(),
   summary: text("summary").notNull(),
   createdAt: stamp("created_at"),
+  // ART U2 (2026-12-31): audit records actor kind — human on
+  // the page, agent delegate/task, or system. Null on rows
+  // written before this column: unknown, never backfilled.
+  actorKind: text("actor_kind", { enum: ["human", "agent", "system"] }),
 });
 
 /* Bonus projects: made anytime, outside the individual turns, filed in
@@ -355,6 +421,12 @@ export const bonusProjects = sqliteTable("bonus_projects", {
   idempotencyKey: text("idempotency_key"),
   contributionJson: text("contribution_json"),
   frameDescriptions: text("frame_descriptions"),
+  // Partner reaction (DUO-04, 2027-01-01): reactions live on
+  // every artefact, bonus included — same one-reaction,
+  // partner-only rule as pieces.
+  reactionEmoji: text("reaction_emoji"),
+  reactionBy: person("reaction_by"),
+  reactionAt: integer("reaction_at", { mode: "timestamp_ms" }),
 });
 
 /* Resonance alert state (singleton): whether each alert is currently
@@ -543,6 +615,9 @@ export const decisionLog = sqliteTable("decision_log", {
   why: text("why").notNull().default(""),
   evidence: text("evidence").notNull().default(""),
   supersedesId: integer("supersedes_id"),
+  // ART U6: per-side decision acknowledgement (seen ≠ agreed).
+  ackNyxAt: integer("ack_nyx_at", { mode: "timestamp_ms" }),
+  ackGangAt: integer("ack_gang_at", { mode: "timestamp_ms" }),
   createdAt: stamp("created_at"),
 });
 
@@ -670,6 +745,13 @@ export const rreInvocations = sqliteTable("rre_invocations", {
   // backfilled from prose.
   evaluatorRecordJson: text("evaluator_record_json"),
   ambiguityJson: text("ambiguity_json"),
+  // Verbatim gate payload (Dayne, 2027-01-01, REVI-54): the
+  // external evaluator's full response text exactly as received
+  // (gatePayloadText) plus the structured record it supported,
+  // stored against the invocation/run going forward. Null on
+  // pre-verbatim rows: those gate records are paraphrase-based
+  // (run #1 included) and are labelled so, never upgraded.
+  gatePayloadJson: text("gate_payload_json"),
 });
 
 /* RRE runs (Dayne, 2026-12-29; Duo-Duo matrix, report Part III).
@@ -752,4 +834,27 @@ export const rreConfigHistory = sqliteTable("rre_config_history", {
   checkpointRef: text("checkpoint_ref"),
   rationale: text("rationale"),
   createdAt: stamp("created_at"),
+});
+
+/* RRE quick-launch saved queries (Dayne, 2026-12-31): repeatable
+   initialization prompts either side saved from the Home dash
+   quick-launch, alongside the registry-owned defaults in
+   server/src/rre.ts (defaults are constants, never rows). Shared:
+   both sides see and can launch every saved query; only its maker
+   can edit or delete it. answer_mode is relative to the asker
+   (solo = own agent, coanswer = own + peer, peer = peer alone)
+   and resolves to a live Duo-Duo state at launch. use_count /
+   last_used_at record launches of this saved query only. */
+export const rreSavedQueries = sqliteTable("rre_saved_queries", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  person: person("person").notNull(),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull(),
+  answerMode: text("answer_mode", {
+    enum: ["solo", "coanswer", "peer"],
+  }).notNull().default("solo"),
+  useCount: integer("use_count").notNull().default(0),
+  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  createdAt: stamp("created_at"),
+  updatedAt: stamp("updated_at"),
 });

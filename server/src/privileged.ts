@@ -53,13 +53,11 @@ const SOURCE_FILES = [
   "client/build.mjs",
   "client/tsconfig.json",
   "server/tsconfig.json",
+  "DATA-PLAN.md",
   "CHANGELOG.md",
   "AGENTS.md",
   "drizzle/meta/_journal.json",
 ];
-/* Private operational provenance never enters a public snapshot,
-   even if re-added to the allowlist by mistake (card 06). */
-const SNAPSHOT_DENY = new Set(["DATA-PLAN.md"]);
 const SOURCE_EXTENSIONS = new Set([
   ".ts", ".tsx", ".css", ".html", ".json", ".sql", ".mjs", ".toml", ".md",
 ]);
@@ -76,7 +74,7 @@ function checkedRoot(spaceDir: string): string {
 
 async function collectSourceFiles(spaceDir: string): Promise<SourceFile[]> {
   const root = checkedRoot(spaceDir);
-  const relPaths: string[] = SOURCE_FILES.filter((f) => !SNAPSHOT_DENY.has(f));
+  const relPaths: string[] = [...SOURCE_FILES];
   for (const dir of SOURCE_DIRS) {
     let entries;
     try {
