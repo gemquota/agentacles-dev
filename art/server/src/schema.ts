@@ -8,7 +8,7 @@ export const reviewItems = sqliteTable("review_items", {
   component: text("component").notNull(),
   verdict: text("verdict", { enum: ["keep", "fix", "demote", "cut", "merge"] }).notNull(),
   status: text("status", {
-    enum: ["proposed", "approved", "building", "done", "verified", "rejected", "parked"],
+    enum: ["proposed", "approved", "building", "done", "verified", "rejected", "parked", "archived"],
   })
     .notNull()
     .default("proposed"),

@@ -6,7 +6,7 @@ import { REVIEWS, REVIEW_HEADERS } from "./reviews";
 import { UPDATES, TRIAGE, ASSIGNMENTS, PLAN_VERSION, stepsFor, adsFor, type PlanUpdate } from "./plan";
 
 const verdict = z.enum(["keep", "fix", "demote", "cut", "merge"]);
-const status = z.enum(["proposed", "approved", "building", "done", "verified", "rejected", "parked"]);
+const status = z.enum(["proposed", "approved", "building", "done", "verified", "rejected", "parked", "archived"]);
 const priority = z.enum(["P0", "P1", "P2", "P3"]);
 const evidence = z.enum(["probe", "action", "source", "refused", "inference"]);
 
@@ -513,7 +513,7 @@ export const Actions = {
   }),
 
   updateItem: defineAction({
-    description: "Updates one review item's status, priority and/or notes; the change persists.",
+    description: "Updates one review item's status (including archived, for completed work put away), priority and/or notes; the change persists and status changes are logged to history.",
     request: z.object({
       id: z.number().int().positive(),
       status: status.optional(),
@@ -542,7 +542,7 @@ export const Actions = {
   }),
 
   bulkStatus: defineAction({
-    description: "Sets the status of many review items at once (bulk approve/park/reject a filtered set).",
+    description: "Sets the status of many review items at once (bulk approve/park/reject/archive a filtered set); each change is logged to history.",
     request: z.object({
       ids: z.array(z.number().int().positive()).min(1).max(500),
       status,

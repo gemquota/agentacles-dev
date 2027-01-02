@@ -15,14 +15,14 @@ type Outcome = ApiResponse<typeof api, "listHistory">["outcomes"][number];
 type OutcomeKind = Outcome["outcome"];
 
 const VERDICTS = ["keep", "fix", "demote", "cut", "merge"] as const;
-const STATUSES = ["proposed", "approved", "building", "done", "verified", "rejected", "parked"] as const;
+const STATUSES = ["proposed", "approved", "building", "done", "verified", "rejected", "parked", "archived"] as const;
 const OUTCOMES: OutcomeKind[] = ["success", "failure", "blocked", "stalled", "in-progress"];
 const VHEX: Record<string, string> = {
   keep: "var(--keep)", fix: "var(--fix)", demote: "var(--demote)", cut: "var(--cut)", merge: "var(--merge)",
 };
 const SHEX: Record<string, string> = {
   proposed: "#64748b", approved: "#2563eb", building: "#d97706", done: "#0d9488",
-  verified: "#65a30d", rejected: "#dc2626", parked: "#9333ea", deleted: "#111827",
+  verified: "#65a30d", rejected: "#dc2626", parked: "#9333ea", archived: "#78716c", deleted: "#111827",
 };
 const OHEX: Record<OutcomeKind, string> = {
   success: "#059669", failure: "#dc2626", blocked: "#ea580c", stalled: "#9333ea", "in-progress": "#2563eb",
@@ -171,11 +171,12 @@ export function AnalyzeTab({ search }: { search: string }) {
     .map((r) => ({ ...r, fill: "#64748b" }));
 
   const decided = items.filter((i) => i.status !== "proposed").length;
-  const doneish = items.filter((i) => i.status === "done" || i.status === "verified").length;
+  const doneish = items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length;
+  const archivedCount = items.filter((i) => i.status === "archived").length;
   const verified = items.filter((i) => i.status === "verified").length;
   const attemptedCodes = useMemo(() => new Set([
-    ...history.filter((h) => ["building", "done", "verified"].includes(h.to_status)).map((h) => h.item_code),
-    ...items.filter((i) => ["building", "done", "verified"].includes(i.status)).map((i) => i.code),
+    ...history.filter((h) => ["building", "done", "verified", "archived"].includes(h.to_status)).map((h) => h.item_code),
+    ...items.filter((i) => ["building", "done", "verified", "archived"].includes(i.status)).map((i) => i.code),
   ]), [history, items]);
   const outcomeCounts = OUTCOMES.map((o) => ({
     name: o, value: outcomes.filter((x) => x.outcome === o).length, fill: OHEX[o],
@@ -234,7 +235,7 @@ export function AnalyzeTab({ search }: { search: string }) {
       points.push({
         label,
         decided: vals.filter((s) => s !== "proposed" && s !== "deleted").length,
-        done: vals.filter((s) => s === "done" || s === "verified").length,
+        done: vals.filter((s) => s === "done" || s === "verified" || s === "archived").length,
         verified: vals.filter((s) => s === "verified").length,
       });
     };
@@ -272,7 +273,7 @@ export function AnalyzeTab({ search }: { search: string }) {
   const planStack = updates.map((u) => ({
     name: u.id,
     ...Object.fromEntries(STATUSES.map((s) => [s, u.items.filter((i) => i.status === s).length])),
-    donePct: pct(u.items.filter((i) => i.status === "done" || i.status === "verified").length, u.items.length),
+    donePct: pct(u.items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length, u.items.length),
     totalItems: u.items.length,
   }));
 
@@ -288,14 +289,14 @@ export function AnalyzeTab({ search }: { search: string }) {
     `# Agentacles — Data (${total} items)`, ``,
     `## Current percentages`,
     `- Decided (not proposed): ${decided}/${total} = ${pct(decided, total)}%`,
-    `- Completion (done+verified): ${doneish}/${total} = ${pct(doneish, total)}%`,
-    `- Verified: ${verified}/${total} = ${pct(verified, total)}% · verified of done+verified: ${pct(verified, doneish)}%`,
-    `- Attempted (ever building/done/verified): ${attemptedCodes.size} · verified of attempted: ${pct(verified, attemptedCodes.size)}%`,
+    `- Completion (done+verified+archived): ${doneish}/${total} = ${pct(doneish, total)}% (${archivedCount} archived, ${total - archivedCount} active)`,
+    `- Verified: ${verified}/${total} = ${pct(verified, total)}% · verified of done+verified+archived: ${pct(verified, doneish)}%`,
+    `- Attempted (ever building/done/verified/archived): ${attemptedCodes.size} · verified of attempted: ${pct(verified, attemptedCodes.size)}%`,
     ``, `## By verdict`, ...verdictRows.map((r) => `- ${r.name}: ${r.value} (${pct(r.value, total)}%)`),
     ``, `## By status`, ...statusRows.map((r) => `- ${r.name}: ${r.value} (${pct(r.value, total)}%)`),
     ``, `## By page`, ...pageRows.map((r) => `- ${r.name}: ${r.value} (${pct(r.value, total)}%)`),
     ``, `## Plan updates`,
-    ...updates.map((u) => `- ${u.id} ${u.title}: ${u.items.length} items, ${u.items.filter((i) => i.status === "done" || i.status === "verified").length} done/verified (${pct(u.items.filter((i) => i.status === "done" || i.status === "verified").length, u.items.length)}%)`),
+    ...updates.map((u) => `- ${u.id} ${u.title}: ${u.items.length} items, ${u.items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length} done/verified/archived (${pct(u.items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length, u.items.length)}%), ${u.items.filter((i) => i.status === "archived").length} archived`),
     ``, `## Outcomes (${outcomes.length} records)`,
     ...outcomeCounts.map((r) => `- ${r.name}: ${r.value} (${pct(r.value, outcomes.length)}%)`),
     `- Resolved success rate success/(success+failure): ${pct(oSuccess, oSuccess + oFailure)}%`,
@@ -311,7 +312,7 @@ export function AnalyzeTab({ search }: { search: string }) {
   const kpis: { label: string; value: string; sub: string }[] = [
     { label: "Items", value: String(total), sub: `${pageKeys.length} pages · ${updates.length} updates` },
     { label: "Decided", value: `${pct(decided, total)}%`, sub: `${decided}/${total} not proposed` },
-    { label: "Completion", value: `${pct(doneish, total)}%`, sub: `${doneish}/${total} done+verified` },
+    { label: "Completion", value: `${pct(doneish, total)}%`, sub: `${doneish}/${total} done+verified+archived (${archivedCount} archived)` },
     { label: "Verified", value: `${pct(verified, total)}%`, sub: `${verified}/${total} · ${pct(verified, doneish)}% of done` },
     { label: "Outcome success", value: outcomes.length ? `${pct(oSuccess, oSuccess + oFailure)}%` : "—", sub: outcomes.length ? `${oSuccess} success / ${oFailure} failure resolved` : "no outcome records yet" },
     { label: "Blocked+stalled", value: outcomes.length ? `${pct(oBlockedStalled, outcomes.length)}%` : "—", sub: `${oBlockedStalled}/${outcomes.length} outcome records` },
@@ -336,7 +337,7 @@ export function AnalyzeTab({ search }: { search: string }) {
         <ol className="mt-1 grid gap-1 text-sm">
           {items
             .filter((i) => i.verdict === "fix" && (i.priority === "P0" || i.priority === "P1")
-              && !["done", "verified", "parked", "rejected"].includes(i.status))
+              && !["done", "verified", "parked", "rejected", "archived"].includes(i.status))
             .sort((a, b) => a.priority.localeCompare(b.priority)
               || (b.page.startsWith("Review 6") ? 1 : 0) - (a.page.startsWith("Review 6") ? 1 : 0)
               || (b.page.startsWith("Review 5") ? 1 : 0) - (a.page.startsWith("Review 5") ? 1 : 0)
@@ -354,7 +355,7 @@ export function AnalyzeTab({ search }: { search: string }) {
             ))}
         </ol>
         <p className="mono mt-1 text-xs text-[var(--dim)]">
-          {items.filter((i) => i.verdict === "fix" && i.priority === "P0" && !["done", "verified", "parked", "rejected"].includes(i.status)).length} open P0 fix of{" "}
+          {items.filter((i) => i.verdict === "fix" && i.priority === "P0" && !["done", "verified", "parked", "rejected", "archived"].includes(i.status)).length} open P0 fix of{" "}
           {items.filter((i) => i.priority === "P0").length} P0 total · {total} items
         </p>
       </div>
@@ -498,12 +499,12 @@ export function AnalyzeTab({ search }: { search: string }) {
         </ResponsiveContainer>
         <ul className="mono mt-1 grid gap-0.5 text-xs sm:grid-cols-2">
           {updates.map((u) => {
-            const d = u.items.filter((i) => i.status === "done" || i.status === "verified").length;
+            const d = u.items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length;
             const v = u.items.filter((i) => i.status === "verified").length;
             return (
               <li key={u.id}>
                 <span aria-hidden className="text-[var(--dim)]">●</span> {u.id} {u.items.length} items
-                ({pct(u.items.length, total)}% of all) · done+verified {d} ({pct(d, u.items.length)}%) · verified {v}
+                ({pct(u.items.length, total)}% of all) · done+verified+archived {d} ({pct(d, u.items.length)}%) · verified {v}
               </li>
             );
           })}
@@ -540,9 +541,9 @@ export function AnalyzeTab({ search }: { search: string }) {
         <h3 className={h3}>Rates — formulas</h3>
         <ul className="mt-1 grid gap-1 text-sm leading-relaxed">
           <li><strong>Decision rate</strong> = decided ÷ total = {decided} ÷ {total} = <strong>{pct(decided, total)}%</strong> (decided = any status except proposed)</li>
-          <li><strong>Completion</strong> = (done + verified) ÷ total = {doneish} ÷ {total} = <strong>{pct(doneish, total)}%</strong></li>
-          <li><strong>Verification of completed</strong> = verified ÷ (done + verified) = {verified} ÷ {doneish} = <strong>{pct(verified, doneish)}%</strong></li>
-          <li><strong>Attempted</strong> = items ever building/done/verified (history ∪ current) = {attemptedCodes.size}; <strong>verified of attempted</strong> = {verified} ÷ {attemptedCodes.size} = <strong>{pct(verified, attemptedCodes.size)}%</strong></li>
+          <li><strong>Completion</strong> = (done + verified + archived) ÷ total = {doneish} ÷ {total} = <strong>{pct(doneish, total)}%</strong> ({archivedCount} archived, {total - archivedCount} active; archived counts as completed, put away)</li>
+          <li><strong>Verification of completed</strong> = verified ÷ (done + verified + archived) = {verified} ÷ {doneish} = <strong>{pct(verified, doneish)}%</strong></li>
+          <li><strong>Attempted</strong> = items ever building/done/verified/archived (history ∪ current) = {attemptedCodes.size}; <strong>verified of attempted</strong> = {verified} ÷ {attemptedCodes.size} = <strong>{pct(verified, attemptedCodes.size)}%</strong></li>
           <li><strong>Outcome resolved success</strong> = success ÷ (success + failure) = {oSuccess} ÷ {oSuccess + oFailure} = <strong>{outcomes.length ? `${pct(oSuccess, oSuccess + oFailure)}%` : "— (no records)"}</strong></li>
           <li><strong>Outcome pursuit success</strong> = success ÷ all outcome records = {oSuccess} ÷ {outcomes.length} = <strong>{pct(oSuccess, outcomes.length)}%</strong>; blocked+stalled share = {oBlockedStalled} ÷ {outcomes.length} = <strong>{pct(oBlockedStalled, outcomes.length)}%</strong></li>
           <li className="text-xs text-[var(--dim)]">Every percentage names its denominator; breakdowns sum to their stated n.</li>
@@ -565,7 +566,7 @@ export function AnalyzeTab({ search }: { search: string }) {
             <Tooltip />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Line type="stepAfter" dataKey="decided" name="decided (cumulative state)" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
-            <Line type="stepAfter" dataKey="done" name="done+verified" stroke="#0d9488" strokeWidth={2} dot={{ r: 3 }} />
+            <Line type="stepAfter" dataKey="done" name="done+verified+archived" stroke="#0d9488" strokeWidth={2} dot={{ r: 3 }} />
             <Line type="stepAfter" dataKey="verified" name="verified" stroke="#65a30d" strokeWidth={2} dot={{ r: 3 }} />
           </LineChart>
         </ResponsiveContainer>

@@ -117,3 +117,15 @@ in-progress, U1/U6 blocked, U3/U8 stalled; none success), Review 5 records
 retained. Data tab: live counts/graphs/history (snapshot 161 + 13
 transitions) plus top-open-fix list. SEED_VERSION 5. Idempotent reseed
 verified 0/0/0/0/0 in sandbox.
+
+Archived status (2027-01-02): status enum gains `archived` (schema + action
+validation + all UI status lists; DB column is unconstrained TEXT, no
+migration, no auto-archive in code). Archived = completed work put away:
+hidden from the default active Items/Plan lists, inspectable by ticking
+`archived` in the status filter, counted separately in summary strip,
+count card, Data status breakdown/KPIs and plan overview; completion rates
+count done+verified+archived so archiving never drops completion; totals
+still reconcile to all rows (189). Transitions to/from archived log to
+`status_history` via the existing updateItem/bulkStatus logging. Parent
+bulk-archives the 183 done items after build, retaining 5 proposed
+(blocked on live evidence) + 1 parked visible; notes/statuses preserved.

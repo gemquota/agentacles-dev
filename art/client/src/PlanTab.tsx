@@ -8,7 +8,7 @@ type PlanItem = Update["items"][number];
 type Status = PlanItem["status"];
 type Verdict = PlanItem["verdict"];
 
-const STATUSES: Status[] = ["proposed", "approved", "building", "done", "verified", "rejected", "parked"];
+const STATUSES: Status[] = ["proposed", "approved", "building", "done", "verified", "rejected", "parked", "archived"];
 const VCOLOR: Record<Verdict, string> = {
   keep: "var(--keep)", fix: "var(--fix)", demote: "var(--demote)", cut: "var(--cut)", merge: "var(--merge)",
 };
@@ -112,7 +112,7 @@ export function PlanTab({
   const plan = q.data;
   const needle = search.trim().toLowerCase();
   const match = (i: PlanItem) =>
-    (statusSel.size === 0 || statusSel.has(i.status)) &&
+    (statusSel.size === 0 ? i.status !== "archived" : statusSel.has(i.status)) &&
     (!needle || [i.code, i.component, i.category, i.page, i.subpage, i.verdict, i.priority, i.why]
       .join(" ").toLowerCase().includes(needle));
 
@@ -164,7 +164,8 @@ export function PlanTab({
       {/* Roadmap overview */}
       <div className="grid gap-2 sm:grid-cols-2" aria-label="Roadmap overview">
         {plan.updates.map((u) => {
-          const done = u.items.filter((i) => i.status === "done" || i.status === "verified").length;
+          const done = u.items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length;
+          const archived = u.items.filter((i) => i.status === "archived").length;
           const verified = u.items.filter((i) => i.status === "verified").length;
           const pct = u.items.length ? Math.round((done / u.items.length) * 100) : 0;
           const p0 = u.items.filter((i) => i.priority === "P0").length;
@@ -177,7 +178,7 @@ export function PlanTab({
                   <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-base font-bold text-[var(--dim)]">{u.id}</span>
                   <span className="min-w-0 flex-1">
                     <span className="mono block text-xs text-[var(--dim)]">
-                      {u.id} · {u.items.length} items · {p0}×P0 · {done} done · {verified} verified · {pct}% complete
+                      {u.id} · {u.items.length} items · {p0}×P0 · {done} done · {verified} verified{archived > 0 ? ` · ${archived} archived` : ""} · {pct}% complete
                     </span>
                     <span className="block text-sm font-bold">{openUpdates.has(u.id) ? "▾" : "▸"} {u.title}</span>
                   </span>

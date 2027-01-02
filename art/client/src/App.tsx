@@ -15,7 +15,7 @@ type Verdict = Item["verdict"];
 type Status = Item["status"];
 
 const VERDICTS: Verdict[] = ["keep", "fix", "demote", "cut", "merge"];
-const STATUSES: Status[] = ["proposed", "approved", "building", "done", "verified", "rejected", "parked"];
+const STATUSES: Status[] = ["proposed", "approved", "building", "done", "verified", "rejected", "parked", "archived"];
 const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
 const VCOLOR: Record<Verdict, string> = {
   keep: "var(--keep)", fix: "var(--fix)", demote: "var(--demote)", cut: "var(--cut)", merge: "var(--merge)",
@@ -87,7 +87,7 @@ export function App() {
     const needle = search.trim().toLowerCase();
     return items.filter((i) =>
       (verdictSel.size === 0 || verdictSel.has(i.verdict)) &&
-      (statusSel.size === 0 || statusSel.has(i.status)) &&
+      (statusSel.size === 0 ? i.status !== "archived" : statusSel.has(i.status)) &&
       (pageSel.size === 0 || pageSel.has(i.page)) &&
       (!needle || [i.code, i.page, i.subpage, i.component, i.why, i.benefit, i.notes, i.evidence, i.priority]
         .join(" ").toLowerCase().includes(needle)));
@@ -180,7 +180,7 @@ export function App() {
               <span className="flex items-baseline gap-1.5 min-w-0">
                 <span className="mono text-base font-bold leading-none">{items.length}</span>
                 <span className="mono text-xs text-[var(--dim)]">items</span>
-                <span className="mono text-xs text-[var(--dim)]">· {pct}% decided</span>
+                <span className="mono text-xs text-[var(--dim)]">· {pct}% decided{counts.s.archived > 0 ? ` · ${items.length - counts.s.archived} active · ${counts.s.archived} archived` : ""}</span>
               </span>
               <span className="flex items-center gap-2 shrink-0">
                 <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--surface2)] sm:block" aria-hidden>
@@ -316,7 +316,7 @@ export function App() {
                             </li>
                           ))}
                     </ul>
-                    <p className="mt-2 text-xs text-[var(--dim)]">Nothing ticked = everything shown. Segments combine. Tap outside to close.</p>
+                    <p className="mt-2 text-xs text-[var(--dim)]">{popout === "status" ? "Nothing ticked = active items only (archived hidden). Tick archived to inspect archived items. " : "Nothing ticked = everything shown. "}Segments combine. Tap outside to close.</p>
                   </>
                 )}
                 {popout === "search" && (
@@ -416,7 +416,7 @@ export function App() {
                 <div className="flex flex-wrap items-center gap-1">
                   <span className="mono w-16 shrink-0 text-[11px] font-bold uppercase text-[var(--dim)]">Plan</span>
                   {qPlan.data.updates.map((u) => {
-                    const uDone = u.items.filter((i) => i.status === "done" || i.status === "verified").length;
+                    const uDone = u.items.filter((i) => i.status === "done" || i.status === "verified" || i.status === "archived").length;
                     return (
                       <span key={u.id} className="mono inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)]/60 px-2 py-0.5 text-[11px] text-[var(--dim)]">
                         <strong className="text-[var(--text)]">{u.id}</strong> {uDone}/{u.items.length}
@@ -471,8 +471,11 @@ export function App() {
                 ))}
               </ul>
               <p className="mt-2 text-sm leading-relaxed">
-                Status lifecycle: <span className="mono">proposed → approved → building → done → verified</span>,
+                Status lifecycle: <span className="mono">proposed → approved → building → done → verified → archived</span>,
                 with <span className="mono">rejected</span> and <span className="mono">parked</span> as exits.
+                Archived items are completed work put away: hidden from the default active Items/Plan lists,
+                inspectable any time by ticking <span className="mono">archived</span> in the status filter, and
+                counted separately in the count card and Data tab so totals always reconcile.
                 “Decided” in the count card means any status other than proposed ({decided} of {items.length}, {pct}%).
               </p>
 
@@ -632,7 +635,7 @@ export function App() {
         {q.isPending && <p className="py-10 text-center text-[var(--dim)]">Loading review items…</p>}
         {q.error && <p className="py-10 text-center">Couldn't load: {q.error instanceof Error ? q.error.message : String(q.error)}</p>}
         {!q.isPending && filtered.length === 0 && (
-          <p className="py-10 text-center text-[var(--dim)]">No items match. Clear search/filters.</p>
+          <p className="py-10 text-center text-[var(--dim)]">No active items match. Clear search/filters{counts.s.archived > 0 ? `, or tick archived in the status filter to inspect the ${counts.s.archived} archived item(s)` : ""}.</p>
         )}
 
         {groups.map(([page, rows], gi) => (
