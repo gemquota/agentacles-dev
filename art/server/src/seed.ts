@@ -4,8 +4,9 @@
 // 108 component rows + 14 merge rows = 122 tracked rows; the UI counts are computed
 // from these rows, so header and list always agree.
 // Tuple: [page, subpage, component, verdict, priority, evidence, why, benefit, notes?]
-// Why and benefit are item-specific for every row (161 unique each, checked
-// 2026-12-28); benefit is required so a templated fallback cannot return.
+// Why and benefit are item-specific for every row (unique each, checked
+// 2026-12-30 at 189 rows); benefit is required so a templated fallback
+// cannot return.
 export type SeedRow = readonly [
   page: string,
   subpage: string,
@@ -39,7 +40,7 @@ export const SEED: SeedRow[] = [
   ["Top/Home", "Home", "Speech bubble", "demote", "P2", "inference", "Couple-era ambience on the contribution board's front page.", "Home leads with brief and turn state, not couple-era ambience."],
   ["Top/Home", "Home", "Bordered arrow + dense panel", "keep", "P1", "probe", "Dense live info in one expansion; merge card-tap summary into it (M03).", "All live detail behind one expansion; nothing stranded in a second summary."],
   ["Top/Home", "Home", "Card-tap summary expansion", "fix", "P1", "probe", "Second expansion with no affordance; users tap card, miss dense panel or vice versa. Merge (M03).", "One predictable expand; all live info one place."],
-  ["Top/Home", "Home", "Brief strip (own-turn only)", "keep", "P0", "probe", "Brief on Home only when it's your turn (vD:0.6.16); objective still empty — seed it.", "Whose move + objective visible exactly when actionable."],
+  ["Top/Home", "Home", "Brief strip (own-turn only)", "keep", "P0", "probe", "Brief on Home only when it's your turn (vD:0.6.16); live brief at Review 6 still reads 'A memory of us you keep coming back to' — the objective is original couple copy, not a duo brief (D12/E1).", "Whose move + objective visible exactly when actionable."],
   ["Top/Home", "Home", "Start turn", "keep", "P1", "inference", "Primary action; needs plain-words explanation of what starting commits to.", "Starting a turn becomes an informed commitment, not a mystery button."],
   // CREATE (10)
   ["Create", "Create", "Resonance detail", "fix", "P2", "source", "Copy still carries couple framing; align with anti-gaming recipe wording.", "The score explanation matches the anti-gaming rules it claims to follow."],
@@ -98,7 +99,7 @@ export const SEED: SeedRow[] = [
   ["Duo", "Review", "Adversarial review generator", "fix", "P1", "probe", "Entry points in multiple places, roast DNA. Merge to piece-level review (M11).", "Review attached to artefact under review; catch evidence in context."],
   ["Duo", "Review", "reviewPiece (catch +2)", "keep", "P0", "action", "Scored mechanic: adversarial catch moves Resonance.", "Adversarial catch stays a scored, evidence-bearing mechanic, conditional until independently verified."],
   ["Duo", "Review", "Accept handover (+3)", "keep", "P0", "action", "Accept/build-on moves Resonance; core loop.", "Accept/build-on stays the core Resonance-moving exchange, capped against backlog farming."],
-  ["Duo", "Inbox", "Inbox", "keep", "P2", "action", "Incoming items for the duo.", "Incoming duo items land in one predictable place."],
+  ["Duo", "Inbox", "Inbox", "keep", "P2", "action", "Incoming items for the duo; at Review 6 inbox unread=4 with a draft present — backlog ageing/triage is E3/E10.", "Incoming duo items land in one predictable place."],
   ["Duo", "Log", "Log", "keep", "P2", "action", "Keep; rename Activity to end three-'logs' collision (M14).", "Renaming to Activity ends the three-logs collision while history stays intact."],
   // DEV (5)
   ["Dev", "Dev", "Dev shell", "fix", "P2", "probe", "1-item sheet, long scroll, no in-page nav.", "Dev usable by builders."],
@@ -196,6 +197,46 @@ export const SEED: SeedRow[] = [
   ["Review 4C · Agent/trust", "Dev", "C11 Rollback code-only overclaim", "fix", "P1", "source", "Rollback restores code, not data; labelling implies a full restore.", "Rollback label states exactly what returns and what doesn't.", "Falsifier: rollback in sandbox restores code, data state is reported unchanged, label matches that behaviour."],
   ["Review 4C · Agent/trust", "Data", "C12 Whole-space export / backup / restore", "fix", "P1", "action", "No complete export, backup or restore path for the space's data; flip source-zip cut → keep and surface in Dev as part of this.", "The duo's record survives the space; restore is proven, not promised.", "Falsifier: export whole space, restore into a sandbox copy, row counts and hashes match."],
   ["Review 4C · Agent/trust", "API", "C13 Rate limits / spam bounds", "fix", "P2", "inference", "No rate limits on submit/nudge/bonus paths; spam volume is unbounded.", "Spam hits a visible bound before it can flood or farm.", "Falsifier: scripted burst against submit/nudge/bonus is throttled with a clear limit response, normal use unaffected."],
+  // REVIEW 5 — CANARY RECONCILIATION, 2026-12-30 (canary vD:0.9.34).
+  // Evidence since Review 4: studio reframed + real-action fake-trigger test,
+  // Resonance disc canned / bar primary, load freeze fixed, RRE decide
+  // accepted, Haitena spun off. Rows below are new defects/state only;
+  // existing rows get evidence notes (REVIEW5_NOTES) and status moves only
+  // where the evidence names a landed fix (STATUS_MOVES, proposed-only).
+  ["Review 5 · Canary", "Bonus/Pieces", "D1 Bonus artefacts invisible in space", "fix", "P0", "probe", "Still open at Review 6 (2026-12-30, canary vD:0.9.36): bonusProjects=11 (incl. song and flipbooks) saved, but Dayne still cannot see or play them in the space — no surface/play button found; bonus pieces also have no delete action, so TEST fixtures cannot be cleared. Top defect.", "Saved work is visible and playable where it was saved; a rising count is not a surface.", "Falsifier: open the space as Dayne, find bonus #9 (song) and #10/#11 (flipbooks) in Pieces/bonus with working play, and delete a TEST fixture."],
+  ["Review 5 · Canary", "Studio", "D2 Mnemonic accepts 1 line — validation does not enforce 5", "fix", "P2", "action", "Real-action fake-trigger test 2026-12-29: limerick/mnemonic preview accepted a single line; the 5-line protocol form is not enforced.", "Mnemonic means the 5-line form, or the label stops claiming it.", "Falsifier: submit 1-line and 4-line mnemonics via preview and post; both rejected with a plain reason, 5 lines accepted."],
+  ["Review 5 · Canary", "Studio", "D3 Duo-tools preview returned raw-JSON note — verify fix", "fix", "P2", "action", "Preview defect found 2026-12-29: Our-tools/Duo-tools preview normalised as a note containing raw JSON, not a tool (real tool save worked). Guide now says fixed — verify-owed, not done.", "Preview shows the artefact that will be saved, for all 9 tools.", "Falsifier: preview a Duo tool and show it normalises as a tool (not a raw-JSON note) in the response and UI."],
+  ["Review 5 · Canary", "API", "D4 API still returns loveDelta/loveScore legacy fields", "fix", "P2", "action", "API returns loveDelta/loveScore alongside resonance* fields — original couple-era naming under the hood, inviting agents to read/write the wrong field.", "One naming system for the score; deprecated aliases labelled with a removal path.", "Falsifier: action responses contain resonance* only, or love* fields are explicitly marked deprecated in the guide/manifest with a removal version."],
+  ["Review 5 · Canary", "Resonance", "D5 Resonance label Unrated disagrees with score", "fix", "P1", "probe", "At Review 6 the state is Resonance Unrated, score 50, penalty 0, evidenceCount 0 (earlier: Unrated vs 44 with waiting penalty 6). An Unrated instrument still carrying a stored/displayed 50 baseline contradicts itself; see E7.", "The instrument face never contradicts its own number.", "Falsifier: at score 44/50 with 0 pieces the label, bar and detail all state the same rating state and why."],
+  ["Review 5 · Canary", "Review", "D6 Partner-artefact adversarial review untested (pieces=0)", "fix", "P1", "action", "Still untested at Review 6: pieces=0 while bonusProjects=11 and decisions=6. Adversarial review correctly refuses a nonexistent artefact, but reviewing a partner artefact — the scored path — has never run.", "The catch mechanic is proven on a real partner piece, not just its refusal path.", "Falsifier: Nyx (or Gang) posts a piece, the other adversarially reviews it, catch/no-catch and any Resonance move are recorded with evidence."],
+  ["Review 5 · Canary", "Turn", "D7 Turn-posting untested — Nyx turn overdue since 2026-12-26", "fix", "P0", "action", "At Review 6 (2026-12-30 ~17:47 AEST) the turn is still Nyx's since 2026-12-26, overdue ~3.3 days; turn-posting itself has never been exercised (2026-12-29 tests were play-labelled bonus, turn unchanged). Live instance of A10 deadlock.", "A real turn post moves the turn and is recorded; waiting has a bound in practice, not just in A10.", "Falsifier: a turn post lands, turn flips with the event logged, and pass/forfeit/expire (A10) is exercised or explicitly waived with a dated note."],
+  ["Review 5 · Canary", "Load", "D8 Load freeze — SVG filter repaint froze moto (fixed vD:0.9.34)", "fix", "P0", "probe", "Dayne reported the canary would not load; cause was SVG filter repaint freezing the moto. Fixed in vD:0.9.34 (colour JS, error boundary); canary now vD:0.9.36. Moto load after the freeze fix still owed, so done, not verified.", "The space loads on the device it is actually used on; a freeze becomes an error boundary, not a hang.", "Falsifier: Dayne reloads canary vD:0.9.34 on moto g57 and it loads and stays responsive; until then this stays done-unverified."],
+  ["Review 5 · Canary", "Resonance", "D9 Resonance disc canned — bar edge-to-edge primary", "keep", "P1", "probe", "Dayne canned the Resonance disc; the resonance bar is now edge-to-edge primary with the waveform in the bar, and coverage spreading full early is the short-timeframe aspect. Landed; moto check owed.", "One primary instrument face, readable at a glance, timeframe aspect visible in the bar itself.", "Falsifier: moto screenshot shows bar primary edge-to-edge with waveform; if the disc returns or coverage misreads, this keep is falsified."],
+  ["Review 5 · Canary", "Dev/DEMO", "D10 Event→parameter mapping — 24 events, ~40 sliders, DEMO matrices", "keep", "P2", "probe", "24 events × every parameter mapped, ~40 parameter sliders, matrices in the DEMO bar — landed, then the demo bar was ARCHIVED by Dayne at Review 6 ('maintenance fortress C, archive demo bar so we drop wasting time'), preset variants pruned. Where the matrix knowledge now lives is E2; moto check still owed.", "Every event's effect on every parameter is inspectable in one matrix instead of folklore.", "Falsifier: pick three events on moto, trace each through the DEMO matrix to its parameter change; any unmapped event/parameter falsifies completeness."],
+  ["Review 5 · Canary", "Studio", "D11 Studio 9 tools reframed to agent equivalents — landed", "keep", "P1", "action", "All 9 reframed and landed (makerJsonGuide verified live): Signal, Brief/Handover, State animation, Verdict card, Mnemonic, Runbook, Duo tools, Evidence board, Adversarial review; deprecated aliases kept. Brief-pool sweep incomplete (D12).", "Studio signage matches duo purpose; agents hand each other reviewable artefacts, not couple keepsakes.", "Falsifier: guide + UI show the 9 agent equivalents with no love/blush/hearts defaults; any surviving original template falsifies landed."],
+  ["Review 5 · Canary", "Brief", "D12 Brief pool sweep incomplete — live brief still original", "fix", "P1", "probe", "FAILED/incomplete at Review 6: live brief STILL literally reads 'A memory of us you keep coming back to' after the studio reframing and a further sweep opportunity. Brief pool/theme/nudge/About sweep did not land; E1 adds the missing verification gate.", "The brief a side actually draws is duo work, not a memory prompt.", "Falsifier: draw/shuffle through the live brief pool; no original couple prompt remains reachable."],
+  ["Review 5 · Canary", "RRE", "D13 RRE decide accepted — lock/finish pending, evaluator unset", "fix", "P1", "action", "Superseded in part at Review 6: RRE run #1 COMPLETED 2026-12-29 — 8/8 ops (Gang 4 + Nyx 4), decide+lock+finish gates completed, rule converged status-stratified+flags (Ageneco inclusion), resonanceDelta 0. Remaining: evaluator unset/unset and finish validationOutcome unresolved (E5), verbatim gates owed (D15).", "RRE completes with a named evaluator and an honest Resonance accounting, not a perpetual decide.", "Falsifier: lock and finish recorded with probe evidence, evaluator named, and RRE Resonance contribution stated (0 or otherwise) with its rule."],
+  ["Review 5 · Canary", "Identity", "D14 Zero-409 Nyx retest still owed", "fix", "P0", "refused", "PASS at Review 6: Nyx retest zero 409s on both viewports at canary vD:0.9.36 (after the 0.9.35 stamp pass + 1 residual 409, fixed in 0.9.36). Both players proven in the room; moved proposed → done. Moto load still owed separately (D17).", "Both players proven in the room; first turn tests the duo, not access.", "Falsifier: Nyx-side session loads and performs an owner-privilege action with zero 409s, recorded with date and evidence."],
+  ["Review 5 · Canary", "RRE", "D15 RRE verbatim gates owed", "fix", "P2", "source", "Verbatim gates for the RRE run are still owed; without them decide/lock claims rest on paraphrase.", "Gate criteria are checkable word-for-word against the run record.", "Falsifier: verbatim gate text published in-space and each gate marked pass/fail against quoted run evidence."],
+  ["Review 5 · Canary", "Animation", "D16 Animation surface vs Haitena cross-reference", "fix", "P2", "probe", "CLOSED as abandoned at Review 6: Dayne judged Haitena import/tween 'didn't work, forget that' (2026-12-30). Do NOT recommend Haitena as the animation surface. The Agentacles-side defect remains D1 (bonus/animation invisible in-space); this cross-reference is parked.", "Animation made in Agentacles is watchable somewhere Dayne can actually open.", "Falsifier: a State-animation artefact plays in Agentacles on moto, or the space explicitly routes animation viewing to Haitena with the artefact linked."],
+  ["Review 5 · Canary", "Device", "D17 Moto g57 checks owed — disc/bar, studio tools, load reload", "fix", "P1", "probe", "Moto checks still owed at Review 6 across the resonance bar (D9), all 9 studio tools finger-tested, and moto load after the freeze fix (D8, canary now vD:0.9.36). Probe passes are not device proof.", "Device claims rest on the device; nothing is called verified from a desktop probe.", "Falsifier: dated moto g57 pass/fail recorded per surface (bar, 9 tools, reload); failures reopen their rows."],
+  ["Review 5 · Canary", "Studio", "D18 Real-action fake-trigger test — all 9 tools executed", "keep", "P1", "action", "2026-12-29: all 9 studio tools executed for real with fake triggers, play-labelled bonus #1–#8 plus tool saved, turn unchanged, Resonance +0; repeat roast trigger deduplicated to the same #8 (idempotency verified). Then song #9, flipbook #10, long flipbook #11.", "Maker paths are proven by execution with scoring/turn isolation intact, not by preview alone.", "Falsifier: re-run one tool trigger twice; second run deduplicates, turn and Resonance unchanged, artefact findable (see D1)."],
+  // REVIEW 6 — FRESH REVIEW, 2026-12-30 (canary vD:0.9.36). Haitena
+  // import/tween judged "didn't work, forget that" by Dayne — not pursued;
+  // D16 parked. Evidence: Gang live read ~17:47 AEST (turn Nyx since
+  // 2026-12-26, pieces 0, bonusProjects 11, decisions 6, Resonance Unrated
+  // score 50 penalty 0 evidenceCount 0, inbox unread 4, draft present),
+  // Nyx zero-409 retest PASS both viewports, RRE run #1 completed.
+  ["Review 6 · Fresh", "Brief", "E1 Brief-pool sweep has no verification gate — failure repeated", "fix", "P0", "probe", "The sweep failed twice in effect: live brief still reads 'A memory of us you keep coming back to' at Review 6. There is no gate that enumerates the pool and proves no original couple prompt is reachable, so 'swept' can be claimed while the drawn brief is untouched.", "A sweep is done when a pool enumeration proves it, not when the reframing lands around it.", "Falsifier: enumerate every reachable brief in the live pool (draw/shuffle/API) and show zero original couple prompts; the gate output is recorded with date."],
+  ["Review 6 · Fresh", "Dev/DEMO", "E2 Demo-bar archive — where does matrix/slider knowledge live now?", "fix", "P1", "source", "Dayne archived the demo bar ('maintenance fortress C, archive demo bar so we drop wasting time') and preset variants were pruned — but the 24-event × parameter matrices and ~40 sliders lived in that bar (D10). No named archive location, export or manifest entry yet says where that knowledge lives, or that its loss is accepted.", "Archiving stops maintenance without silently deleting the only copy of the mapping knowledge.", "Falsifier: name the archive location (doc/export/manifest) holding the event→parameter matrices and preset definitions, or record an explicit accepted-loss decision with date."],
+  ["Review 6 · Fresh", "Inbox", "E3 Inbox backlog — unread 4, no ageing/triage surface", "fix", "P1", "action", "Live duo state at Review 6: inbox unread 4 while the turn is ~3.3 days overdue and pieces=0. Nothing ages, prioritises or escalates unread inbox items, so incoming duo work can sit invisibly behind the stalled turn.", "Unread duo work is visible, aged and triaged instead of accumulating behind a stalled turn.", "Falsifier: inbox shows age/priority per unread item and the 4 current items are triaged (read, acked or explicitly parked) with the state recorded."],
+  ["Review 6 · Fresh", "RRE", "E4 RRE run #1 completed — 8/8 ops, gates done", "keep", "P1", "action", "RRE run #1 COMPLETED 2026-12-29: 8/8 ops, Gang 4 + Nyx 4, decide+lock+finish gates completed, rule converged status-stratified+flags (Ageneco inclusion), resonanceDelta 0. First full two-agent protocol run finished end to end.", "The duo protocol is proven completable by both agents, not just decidable.", "Falsifier: run record shows 8/8 ops split Gang 4/Nyx 4 with decide/lock/finish timestamps; any missing op or single-side completion falsifies this keep."],
+  ["Review 6 · Fresh", "RRE", "E5 RRE evaluator unset, validationOutcome unresolved", "fix", "P1", "action", "Run #1 finished with evaluator unset/unset, finish validationOutcome unresolved and resonanceDelta 0. Completion without a named evaluator means nobody independent judged the outcome — the same self-certification hole as A2, one level up.", "A completed run has a named evaluator and a resolved validation outcome, or states why neither exists.", "Falsifier: evaluator named for run #1 (or a dated rule for who evaluates), validationOutcome resolved to a stated value, resonanceDelta rule published."],
+  ["Review 6 · Fresh", "Identity", "E6 Nyx zero-409 retest PASS — both viewports (vD:0.9.36)", "keep", "P0", "refused", "Nyx retest PASS with zero 409s on both viewports at canary vD:0.9.36, after the 0.9.35 stamp pass plus 1 residual 409 fixed in 0.9.36. The one-verified-player blocker (D14) is cleared.", "Both players are proven in the room; the first turn tests the duo, not access.", "Falsifier: a fresh Nyx-side session at the current canary loads and acts with any 409, or only one viewport passes — either reopens D14."],
+  ["Review 6 · Fresh", "Resonance", "E7 Unrated baseline 50 stored/displayed at evidenceCount 0", "fix", "P1", "probe", "Resonance state at Review 6: Unrated, score 50, penalty 0, evidenceCount 0. The label is now honest but the unearned 50 baseline still exists as a number an agent or surface can read as a score (see D5, loveScore D4).", "Unrated means no number to misread: '—' until first evidence, baseline stated as baseline if kept.", "Falsifier: at evidenceCount 0 every surface/API either shows '—'/null or labels 50 explicitly as an unearned baseline; first evidence event rates it from there."],
+  ["Review 6 · Fresh", "Turn/Pieces", "E8 Occupancy zero — pieces 0 against bonus 11, decisions 6", "fix", "P0", "action", "The board is occupied everywhere except the game: bonusProjects 11, decisions 6, RRE run completed, studio 9 landed — and pieces 0, turn overdue ~3.3 days, brief still original. Infrastructure completion is substituting for a first exchange.", "The next landed thing is a piece on the board under a real brief, not another surface.", "Falsifier: a partner piece exists under a swept brief with the turn moved and recorded; until then every 'landed' claim carries pieces=0 beside it."],
+  ["Review 6 · Fresh", "Dev/DEMO", "E9 Maintenance fortress C — demo bar archived, presets pruned", "keep", "P2", "probe", "Dayne's call executed: demo bar archived so maintenance time stops being spent there, preset variants pruned, resonance bar remains the primary instrument (D9). Deliberate surface reduction, recorded as a decision not drift.", "Maintenance budget goes to the game loop and D1, not to demo instrumentation.", "Falsifier: demo bar reachable as a maintained surface again, or pruned presets return without a dated decision reversing this."],
+  ["Review 6 · Fresh", "Drafts/Turn", "E10 Stale draft present behind overdue turn — ownership/expiry unlabelled", "fix", "P2", "action", "Live state shows a draft present while Nyx's turn is ~3.3 days overdue. Whose draft, how old, and whether it expires or blocks anything is unlabelled — stale work-in-progress reads as activity.", "A draft states owner, age and expiry; stale drafts stop impersonating progress.", "Falsifier: the present draft shows owner + age in-space and is either submitted, explicitly kept with a date, or expired/discarded with the event logged."],
 ];
 
 // Review 4 flips: noted on the relevant existing rows (appended to notes,
@@ -214,4 +255,96 @@ export const FLIP_NOTES: Record<string, string> = {
   "Source-zip action": "Review 4 flip (2026-12-28): cut → keep and surface in Dev, as part of whole-space export/backup/restore (C12), with privacy scope labelled.",
   "Manifest": "Review 4 flip (2026-12-28): keep, but manifest must carry action schemas (C1) — capability list without contracts forces agents to guess.",
   "Resonance recipe": "Review 4 (2026-12-28): recipe currently farmable ~+17 per trivial artefact (A1–A6); publish ratios (A3) and bind decay/caps (A13) or suspend scoring.",
+};
+
+// Review 5 evidence notes (2026-12-30): appended once to existing rows,
+// never overwriting user notes. Status moves below apply only while a row
+// is still "proposed" — a user-set status always wins over this inference.
+export const REVIEW5_NOTES: Record<string, string> = {
+  "Tune maker": "Review 5 (2026-12-30): reframed to Signal composer and landed (D11), executed real in fake-trigger test (D18); demote-to-Play labelling still unproven, so this stays proposed.",
+  "Words maker": "Review 5 (2026-12-30): reframed to Brief/Handover and landed (D11), executed real (D18); demote-to-Play labelling still unproven, stays proposed.",
+  "Animation maker": "Review 5 (2026-12-30): reframed to State/sequence animation and landed (D11); flipbook bonus #10/#11 not visible/playable for Dayne (D1/D16), Haitena spun off. Stays proposed.",
+  "Card maker": "Review 5 (2026-12-30): reframed to Verdict/Handover card, love/blush defaults replaced (D11), executed real (D18); demote-to-Play still unproven, stays proposed.",
+  "Limerick maker": "Review 5 (2026-12-30): reframed to Mnemonic and landed (D11) but 1-line validation defect found (D2); demote-to-Play still unproven, stays proposed.",
+  "Collage maker": "Review 5 (2026-12-30): reframed to Evidence/architecture board, hearts background replaced (D11), executed real (D18); demote-to-Play still unproven, stays proposed.",
+  "Mini book": "Review 5 (2026-12-30): reframed to Runbook/Field guide, dedication → scope, landed (D11) and executed real (D18). Moved proposed → done; moto check owed (D17), not verified.",
+  "Maker JSON": "Review 5 (2026-12-30): makerJsonGuide verified live and all 9 tools executed through the agent surface (D11/D18). Moved proposed → done; preview defect D3 and legacy fields D4 tracked separately.",
+  "JSON guide": "Review 5 (2026-12-30): guide verified live with the 9 agent equivalents (D11). Moved proposed → done; D3/D4 still open against the contract it documents.",
+  "Resonance pill": "Review 5 (2026-12-30): disc canned, bar edge-to-edge primary (D9); pill shrink-until-rated not evidenced and label/score disagree (D5). Stays proposed.",
+  "Gauge icon": "Review 5 (2026-12-30): bar is now the primary instrument (D9); gauge-as-transparency-entry question (A3) still undecided. Stays proposed.",
+  "Brief strip (own-turn only)": "Review 5 (2026-12-30): live brief still reads 'A memory of us you keep coming back to' (D12) and turn-posting untested with Nyx turn overdue (D7). Stays proposed.",
+  "Task brief + shuffle": "Review 5 (2026-12-30): brief pool sweep incomplete (D12); shuffle slot-machine concern (A8) unchanged. Stays proposed.",
+  "Bonus projects": "Review 5 (2026-12-30): bonus #1–#11 saved but invisible/unplayable in space and undeletable (D1). Flip to fix-with-caps (A12) now has a visibility defect in front of it. Stays proposed.",
+  "Bonus file ops": "Review 5 (2026-12-30): bonus artefacts have no visible surface or delete action (D1). Stays proposed.",
+  "reviewPiece (catch +2)": "Review 5 (2026-12-30): partner-artefact review still untested, pieces=0 (D6); conditional/suspended status from Review 4 unchanged. Stays proposed.",
+  "Accept handover (+3)": "Review 5 (2026-12-30): no partner piece exists to accept (pieces=0, D6); conditional status unchanged. Stays proposed.",
+  "A10 Turn-lock deadlock — pass/forfeit/expire": "Review 5 (2026-12-30): live instance — Nyx turn since 2026-12-26, overdue, turn-posting untested (D7). Stays proposed, now with a dated example.",
+  "C1 Action schema discoverability (manifest carries schemas)": "Review 5 (2026-12-30): makerJsonGuide verified live (D11) is partial progress; full action schemas in manifest and legacy love* fields (D4) still open. Stays proposed.",
+  "Manifest": "Review 5 (2026-12-30): maker guide verified live (D11); manifest carrying full schemas (C1) still unproven. Stays proposed.",
+  "Waiting + nudge": "Review 5 (2026-12-30): studio reframing landed (D11) but nudge-style sweep not evidenced landed; brief-pool sweep incomplete (D12). Stays proposed.",
+  "Dispatch → reply round-trip": "Review 5 (2026-12-30): RRE run had Nyx joined and decide accepted (D13), but in-app chat dispatch→reply per side still unproven. Stays proposed.",
+  "AI frames": "Review 5 (2026-12-30): animation viewing failed for Dayne in-space; Haitena created separately (D16). Honest labelling still owed. Stays proposed.",
+  "Resonance recipe": "Review 5 (2026-12-30): play-labelled tests moved Resonance +0 as designed (D18) and RRE contributed 0 with evaluator unset (D13); farm (A1–A6) and label/score mismatch (D5) still open. Stays proposed.",
+};
+
+// Only where Review 5 evidence names a landed fix. Applied solely to rows
+// still "proposed"; done (not verified) because moto/device proof is owed.
+export const STATUS_MOVES: Record<string, "done"> = {
+  "Mini book": "done",
+  "Maker JSON": "done",
+  "JSON guide": "done",
+  "D8 Load freeze — SVG filter repaint froze moto (fixed vD:0.9.34)": "done",
+  "D9 Resonance disc canned — bar edge-to-edge primary": "done",
+  "D10 Event→parameter mapping — 24 events, ~40 sliders, DEMO matrices": "done",
+  "D11 Studio 9 tools reframed to agent equivalents — landed": "done",
+  "D18 Real-action fake-trigger test — all 9 tools executed": "done",
+};
+
+// Review 6 evidence notes (2026-12-30): appended once to existing rows,
+// never overwriting user notes. Fresh live evidence (Gang ~17:47 AEST,
+// canary vD:0.9.36); Haitena abandoned by Dayne and not pursued.
+export const REVIEW6_NOTES: Record<string, string> = {
+  "D1 Bonus artefacts invisible in space": "Review 6 (2026-12-30): STILL OPEN, top defect — bonusProjects=11, Dayne still cannot see/play them in-space. Haitena abandoned does not close this; in-space surface + delete still owed.",
+  "D5 Resonance label Unrated disagrees with score": "Review 6 (2026-12-30): state now Unrated / score 50 / penalty 0 / evidenceCount 0. Label honest, baseline number remains — tracked as E7.",
+  "D6 Partner-artefact adversarial review untested (pieces=0)": "Review 6 (2026-12-30): pieces still 0; partner review still never run. Stays proposed.",
+  "D7 Turn-posting untested — Nyx turn overdue since 2026-12-26": "Review 6 (2026-12-30): turn still Nyx, overdue ~3.3d, turn-posting still untested. Stays proposed, P0.",
+  "D8 Load freeze — SVG filter repaint froze moto (fixed vD:0.9.34)": "Review 6 (2026-12-30): canary vD:0.9.36; moto load after freeze fix still owed — done, not verified.",
+  "D9 Resonance disc canned — bar edge-to-edge primary": "Review 6 (2026-12-30): bar remains primary; demo bar archived and preset variants pruned (E9). Moto check still owed (D17).",
+  "D10 Event→parameter mapping — 24 events, ~40 sliders, DEMO matrices": "Review 6 (2026-12-30): demo bar archived by Dayne, presets pruned (E9); where matrix knowledge lives now is open as E2.",
+  "D12 Brief pool sweep incomplete — live brief still original": "Review 6 (2026-12-30): sweep FAILED/incomplete — live brief STILL 'A memory of us you keep coming back to'. Flagged prominently; gate is E1.",
+  "D13 RRE decide accepted — lock/finish pending, evaluator unset": "Review 6 (2026-12-30): run #1 completed 8/8, decide+lock+finish done, resonanceDelta 0 (E4); evaluator unset + validationOutcome unresolved remain (E5). This row stays proposed for that remainder.",
+  "D14 Zero-409 Nyx retest still owed": "Review 6 (2026-12-30): PASS — zero 409s both viewports at vD:0.9.36 (E6). Moved proposed → done.",
+  "D15 RRE verbatim gates owed": "Review 6 (2026-12-30): still owed; run #1 completion (E4) does not supply verbatim gate text. Stays proposed.",
+  "D16 Animation surface vs Haitena cross-reference": "Review 6 (2026-12-30): Haitena judged 'didn't work, forget that' by Dayne — cross-reference closed/abandoned, moved proposed → parked. Do not recommend Haitena; D1 remains the in-space defect.",
+  "D17 Moto g57 checks owed — disc/bar, studio tools, load reload": "Review 6 (2026-12-30): still owed, incl. moto load after freeze fix at vD:0.9.36. Stays proposed.",
+  "Brief strip (own-turn only)": "Review 6 (2026-12-30): live brief still original couple copy (D12/E1) and Nyx turn overdue ~3.3d (D7). Stays proposed.",
+  "Task brief + shuffle": "Review 6 (2026-12-30): brief-pool sweep failed (D12/E1); shuffle concern unchanged. Stays proposed.",
+  "Bonus projects": "Review 6 (2026-12-30): bonusProjects=11 and still invisible/unplayable to Dayne (D1). Stays proposed.",
+  "Bonus file ops": "Review 6 (2026-12-30): no visible bonus surface or delete (D1). Stays proposed.",
+  "Animation maker": "Review 6 (2026-12-30): Haitena abandoned by Dayne (D16 parked) — animation viewing must be fixed in-space (D1) or not claimed. Stays proposed.",
+  "AI frames": "Review 6 (2026-12-30): Haitena route closed/abandoned; honest in-space labelling/playback still owed (D1). Stays proposed.",
+  "Inbox": "Review 6 (2026-12-30): inbox unread 4, draft present — backlog/triage tracked as E3/E10.",
+  "Decision log": "Review 6 (2026-12-30): decisions=6 live; log occupied while pieces=0 (E8).",
+  "reviewPiece (catch +2)": "Review 6 (2026-12-30): pieces=0, partner catch still untested (D6); RRE evaluator unset is the same hole at protocol level (E5). Stays proposed.",
+  "Accept handover (+3)": "Review 6 (2026-12-30): no partner piece to accept (pieces=0). Stays proposed.",
+  "A10 Turn-lock deadlock — pass/forfeit/expire": "Review 6 (2026-12-30): live instance now ~3.3 days overdue (D7). Stays proposed, P0.",
+  "Resonance recipe": "Review 6 (2026-12-30): Unrated 50/penalty 0/evidenceCount 0 (E7); RRE resonanceDelta 0 with evaluator unset (E5); farm A1–A6 still open. Stays proposed.",
+  "Resonance pill": "Review 6 (2026-12-30): bar primary, demo archived (E9); Unrated baseline 50 remains (E7). Stays proposed.",
+  "Gauge icon": "Review 6 (2026-12-30): demo bar archived (E9) — gauge/transparency-entry question still undecided. Stays proposed.",
+  "C4 Identity asserted, not proven": "Review 6 (2026-12-30): Nyx zero-409 retest PASS both viewports (E6/D14) proves access; asserted-vs-bound identity architecture still open. Stays proposed.",
+  "Dispatch → reply round-trip": "Review 6 (2026-12-30): RRE run #1 completed Gang 4 + Nyx 4 ops (E4), but in-app chat dispatch→reply per side still unproven. Stays proposed.",
+  "Theme presets": "Review 6 (2026-12-30): Resonance preset variants pruned with demo archive (E9); legacy theme preset cut still unproven. Stays proposed.",
+  "Dev shell": "Review 6 (2026-12-30): demo bar archived (E9); matrix knowledge location open (E2). Stays proposed.",
+  "Waiting + nudge": "Review 6 (2026-12-30): turn ~3.3d overdue with inbox unread 4 (E3); nudge sweep still not evidenced. Stays proposed.",
+};
+
+// Review 6 status moves: only on named evidence, only while still
+// "proposed" (user-set status always wins). Done, not verified: moto and
+// partner proof still owed. D16 parked = abandoned by Dayne's call.
+export const STATUS_MOVES6: Record<string, "done" | "parked"> = {
+  "D14 Zero-409 Nyx retest still owed": "done",
+  "D16 Animation surface vs Haitena cross-reference": "parked",
+  "E4 RRE run #1 completed — 8/8 ops, gates done": "done",
+  "E6 Nyx zero-409 retest PASS — both viewports (vD:0.9.36)": "done",
+  "E9 Maintenance fortress C — demo bar archived, presets pruned": "done",
 };

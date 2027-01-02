@@ -1,7 +1,7 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { asc, eq, inArray } from "drizzle-orm";
 import * as schema from "./schema";
-import { SEED, FLIP_NOTES, benefitFor } from "./seed";
+import { SEED, FLIP_NOTES, REVIEW5_NOTES, REVIEW6_NOTES, STATUS_MOVES, STATUS_MOVES6, benefitFor } from "./seed";
 import { REVIEWS, REVIEW_HEADERS } from "./reviews";
 import { UPDATES, TRIAGE, ASSIGNMENTS, PLAN_VERSION, stepsFor, adsFor, type PlanUpdate } from "./plan";
 
@@ -35,8 +35,14 @@ const toItem = (r: Row) => ({
 
 // Bump when SEED gains rows: reconcile runs once per version (marker row in
 // review_docs), so deleting a seed row afterwards does not resurrect it.
-const SEED_VERSION = 3;
+const SEED_VERSION = 5;
 const SEED_MARKER = "__seed_version__";
+// Status moves by review: applied only while a row is still "proposed"
+// (user-set status always wins), logged to history under its review.
+const moveFor = (component: string): { status: "done" | "parked"; source: string } | undefined =>
+  STATUS_MOVES6[component] ? { status: STATUS_MOVES6[component], source: "review-6" }
+  : STATUS_MOVES[component] ? { status: STATUS_MOVES[component], source: "review-5" }
+  : undefined;
 
 async function ensureSeeded(ctx: Ctx, reconcile = false): Promise<number> {
   const db = ctx.db<typeof schema>();
@@ -59,6 +65,7 @@ async function ensureSeeded(ctx: Ctx, reconcile = false): Promise<number> {
       code: `${prefix}-${String(n).padStart(2, "0")}`,
       page, subpage, component, verdict: v, priority: p, evidence: ev,
       why, benefit: benefitFor(row), notes: row[8] ?? "", sort: i,
+      status: moveFor(component)?.status ?? ("proposed" as const),
     };
   });
   const markSeeded = async () => {
@@ -84,22 +91,48 @@ async function ensureSeeded(ctx: Ctx, reconcile = false): Promise<number> {
   // Reconcile (idempotent by code and by title): insert missing seed rows,
   // refresh seed-owned fields on existing ones; status and priority
   // (user-owned) are preserved, user notes are never overwritten — seed
-  // falsifiers fill empty notes and Review 4 flip notes are appended once.
+  // falsifiers fill empty notes and Review 4/5/6 notes are appended once.
+  const [historyRow] = await db.select({ id: schema.statusHistory.id })
+    .from(schema.statusHistory).limit(1);
   let touched = 0;
   for (const v of values) {
     const cur = byCode.get(v.code) ?? byTitle.get(v.component);
-    if (!cur) { await db.insert(schema.reviewItems).values(v); touched++; continue; }
+    if (!cur) {
+      await db.insert(schema.reviewItems).values(v);
+      if (v.status !== "proposed" && historyRow) {
+        await db.insert(schema.statusHistory).values({
+          itemCode: v.code, component: v.component, fromStatus: "proposed",
+          toStatus: v.status, source: moveFor(v.component)?.source ?? "review-6",
+        });
+      }
+      touched++; continue;
+    }
     const flip = FLIP_NOTES[v.component];
+    const r5 = REVIEW5_NOTES[v.component];
+    const r6 = REVIEW6_NOTES[v.component];
     let notes = cur.notes;
     if (!notes && v.notes) notes = v.notes;
     if (flip && !notes.includes(flip)) notes = notes ? `${notes}\n${flip}` : flip;
+    if (r5 && !notes.includes(r5)) notes = notes ? `${notes}\n${r5}` : r5;
+    if (r6 && !notes.includes(r6)) notes = notes ? `${notes}\n${r6}` : r6;
+    // Review 5/6 status moves: landed-evidence only, and only while the row
+    // is still proposed — a user-set status/priority is never overridden.
+    const moveDef = cur.status === "proposed" ? moveFor(v.component) : undefined;
+    const move = moveDef?.status;
     if (cur.verdict !== v.verdict || cur.why !== v.why || cur.benefit !== v.benefit
       || cur.page !== v.page || cur.subpage !== v.subpage || cur.evidence !== v.evidence
-      || cur.component !== v.component || notes !== cur.notes) {
+      || cur.component !== v.component || notes !== cur.notes || move) {
       await db.update(schema.reviewItems).set({
         page: v.page, subpage: v.subpage, component: v.component, verdict: v.verdict,
         evidence: v.evidence, why: v.why, benefit: v.benefit, sort: v.sort, notes,
+        ...(move ? { status: move, updatedAt: new Date() } : {}),
       }).where(eq(schema.reviewItems.id, cur.id));
+      if (move && historyRow) {
+        await db.insert(schema.statusHistory).values({
+          itemCode: cur.code, component: cur.component, fromStatus: cur.status,
+          toStatus: move, source: moveDef?.source ?? "review-6",
+        });
+      }
       touched++;
     }
   }
@@ -111,21 +144,26 @@ async function ensureReviews(ctx: Ctx): Promise<number> {
   const db = ctx.db<typeof schema>();
   const existing = await db.select().from(schema.reviewDocs);
   const bySlug = new Map(existing.map((r) => [r.slug, r]));
-  // Review 4 document carries the full per-item detail (why/benefit/falsifier
-  // for all 39 findings, plus flip notes) as an appendix, generated from the
+  // Review 4/5/6 documents carry full per-item detail (why/benefit/falsifier
+  // for all findings, plus flip/evidence notes) as appendices, generated from the
   // same seed rows the tracker lists, so document and rows cannot drift.
-  const appendix = [
+  const appendixFor = (prefix: string, label: string) => [
     "",
-    "APPENDIX — FULL PER-ITEM DETAIL (39 findings)",
-    ...SEED.filter((r) => r[0].startsWith("Review 4")).map((r) =>
+    `APPENDIX — FULL PER-ITEM DETAIL (${label})`,
+    ...SEED.filter((r) => r[0].startsWith(prefix)).map((r) =>
       `\n${r[2]} — ${r[3]} · ${r[4]} · evidence:${r[5]} (${r[0]} › ${r[1]})\nWhy: ${r[6]}\nBenefit: ${r[7] ?? ""}\n${r[8] ?? ""}`),
-    "",
-    "APPENDIX — FLIP NOTES ON EARLIER ROWS",
-    ...Object.entries(FLIP_NOTES).map(([k, v]) => `\n${k}: ${v}`),
   ].join("\n");
+  const appendix4 = `${appendixFor("Review 4", "39 findings")}\n\nAPPENDIX — FLIP NOTES ON EARLIER ROWS${
+    Object.entries(FLIP_NOTES).map(([k, v]) => `\n${k}: ${v}`).join("")}`;
+  const appendix5 = `${appendixFor("Review 5", "18 findings")}\n\nAPPENDIX — EVIDENCE NOTES ON EARLIER ROWS${
+    Object.entries(REVIEW5_NOTES).map(([k, v]) => `\n${k}: ${v}`).join("")}`;
+  const appendix6 = `${appendixFor("Review 6", "10 findings")}\n\nAPPENDIX — EVIDENCE NOTES ON EARLIER ROWS${
+    Object.entries(REVIEW6_NOTES).map(([k, v]) => `\n${k}: ${v}`).join("")}`;
   let touched = 0;
   for (const [i, doc] of REVIEWS.entries()) {
-    const body = doc.slug.startsWith("review-4") ? `${doc.body}\n${appendix}` : doc.body;
+    const body = doc.slug.startsWith("review-4") ? `${doc.body}\n${appendix4}`
+      : doc.slug.startsWith("review-5") ? `${doc.body}\n${appendix5}`
+      : doc.slug.startsWith("review-6") ? `${doc.body}\n${appendix6}` : doc.body;
     const cur = bySlug.get(doc.slug);
     if (!cur) {
       await db.insert(schema.reviewDocs).values({ ...doc, body, sort: i });
@@ -243,6 +281,99 @@ const planUpdateSchema = z.object({
   items: z.array(planItemSchema),
 });
 
+// Review 5 plan outcomes (2026-12-30): one record per update U1–U8,
+// inserted once (keyed by scope+ref+label) and never overwritten, so user
+// edits to these records survive reseeds. No update is "success": landed
+// pieces are item-level done, device/partner proof is outstanding.
+const REVIEW5_OUTCOMES: {
+  ref: string; label: string;
+  outcome: "success" | "failure" | "blocked" | "stalled" | "in-progress";
+  benefit: string; issue: string; note: string;
+}[] = [
+  { ref: "U1", label: "Review 5 (2026-12-30) — Scoring integrity", outcome: "blocked",
+    benefit: "Play-labelled fake-trigger work moved Resonance +0 as designed (D18); RRE contributed 0 rather than minting unrated score (D13).",
+    issue: "Farm (A1–A6) still open; label/score mismatch D5; RRE evaluator unset so no independent scoring check exists.",
+    note: "Blocked on anti-farm rules + named evaluator; disc canned/bar primary (D9) is presentation, not scoring integrity." },
+  { ref: "U2", label: "Review 5 (2026-12-30) — Identity, privacy & agent trust", outcome: "blocked",
+    benefit: "makerJsonGuide verified live (D11) — agent contract partially discoverable.",
+    issue: "Zero-409 Nyx retest still owed (D14); API returns loveDelta/loveScore (D4); Duo-tools preview fix unverified (D3).",
+    note: "One fully verified player until D14 passes; identity asserted-not-proven (C4) unchanged." },
+  { ref: "U3", label: "Review 5 (2026-12-30) — Brief, turn & game loop", outcome: "stalled",
+    benefit: "Brief/Handover maker landed as part of studio reframing (D11).",
+    issue: "Nyx turn overdue since 2026-12-26, turn-posting untested (D7); live brief still 'A memory of us…' (D12).",
+    note: "Game loop has not moved; A10 deadlock now has a live dated instance." },
+  { ref: "U4", label: "Review 5 (2026-12-30) — Home, top bar & accessibility UX", outcome: "in-progress",
+    benefit: "Resonance disc canned, bar edge-to-edge primary with waveform (D9); load freeze fixed vD:0.9.34 (D8).",
+    issue: "Moto g57 confirmation owed for bar and reload (D17); label/score mismatch D5 visible on the primary instrument.",
+    note: "Done-not-verified until the dated moto pass is recorded." },
+  { ref: "U5", label: "Review 5 (2026-12-30) — Create/Play purge, demote & makers", outcome: "in-progress",
+    benefit: "All 9 tools reframed to agent equivalents and executed for real, idempotency proven (D11/D18); Mini book → Runbook done.",
+    issue: "Bonus artefacts invisible/unplayable and undeletable (D1); mnemonic 1-line validation (D2); maker demote-to-Play labelling unproven.",
+    note: "Makers work; their output surface (D1) is the blocker in front of this update." },
+  { ref: "U6", label: "Review 5 (2026-12-30) — Duo pieces, review, ops & discussion", outcome: "blocked",
+    benefit: "RRE decide accepted with Nyx joined (D13); adversarial-review refusal path correct (D6).",
+    issue: "pieces=0 — partner-artefact review never run (D6); RRE lock/finish pending, verbatim gates owed (D13/D15); bonus pieces invisible (D1).",
+    note: "Discussion/review layer cannot be proven until a partner piece exists and is visible." },
+  { ref: "U7", label: "Review 5 (2026-12-30) — Dev, More, settings, themes & About", outcome: "in-progress",
+    benefit: "Event→parameter mapping landed: 24 events, ~40 sliders, DEMO matrices (D10).",
+    issue: "Moto check owed (D17); brief/theme/nudge/About sweep incomplete (D12) so legacy signage remains reachable.",
+    note: "Dev instrument landed; settings/About purge still open." },
+  { ref: "U8", label: "Review 5 (2026-12-30) — Sync, chat, export/backup & final verification", outcome: "stalled",
+    benefit: "Haitena spin-off proves canvas flipbook playback works for Dayne outside Agentacles (D16).",
+    issue: "Agentacles animation/bonus playback still fails in-space (D1/D16); chat dispatch→reply per side still unproven; no export/backup proof added.",
+    note: "Final verification gate cannot run while D1/D6/D7/D14/D17 are open." },
+];
+
+// Review 6 plan outcomes (2026-12-30, canary vD:0.9.36): same insert-once
+// rule; Review 5 records retained as history. Still no update "success".
+const REVIEW6_OUTCOMES: typeof REVIEW5_OUTCOMES = [
+  { ref: "U1", label: "Review 6 (2026-12-30) — Scoring integrity", outcome: "blocked",
+    benefit: "RRE resonanceDelta 0 honestly recorded; Resonance labelled Unrated at evidenceCount 0.",
+    issue: "Evaluator unset/unset, validationOutcome unresolved (E5); Unrated baseline 50 remains (E7); farm A1–A6 still open.",
+    note: "Blocked on named evaluator + anti-farm rules; delta 0 is honesty, not integrity proof." },
+  { ref: "U2", label: "Review 6 (2026-12-30) — Identity, privacy & agent trust", outcome: "in-progress",
+    benefit: "Nyx zero-409 retest PASS both viewports at vD:0.9.36 (E6/D14) — both players proven in the room.",
+    issue: "API still returns loveDelta/loveScore (D4); Duo-tools preview fix unverified (D3); identity asserted-not-bound (C4).",
+    note: "Access blocker cleared; contract/identity architecture remains." },
+  { ref: "U3", label: "Review 6 (2026-12-30) — Brief, turn & game loop", outcome: "stalled",
+    benefit: "Decisions=6 and RRE completed show the duo can finish a protocol (E4).",
+    issue: "Brief-pool sweep FAILED — live brief still 'A memory of us…' (D12/E1); Nyx turn ~3.3d overdue, turn-posting untested (D7); pieces=0 (E8).",
+    note: "Game loop has not moved; this is now the game-start blocker." },
+  { ref: "U4", label: "Review 6 (2026-12-30) — Home, top bar & accessibility UX", outcome: "in-progress",
+    benefit: "Resonance bar primary, demo bar archived, presets pruned (D9/E9); canary at vD:0.9.36.",
+    issue: "Moto g57 load after freeze fix + bar/studio checks still owed (D17); Unrated baseline 50 on the instrument (E7).",
+    note: "Done-not-verified until the dated moto pass is recorded." },
+  { ref: "U5", label: "Review 6 (2026-12-30) — Create/Play purge, demote & makers", outcome: "in-progress",
+    benefit: "Studio 9 equivalents landed and executed for real, idempotency proven (D11/D18).",
+    issue: "Mnemonic 1-line validation (D2); maker demote-to-Play labelling unproven; maker output invisible in-space (D1, U6).",
+    note: "Makers work; Haitena abandoned, so output must surface in Agentacles." },
+  { ref: "U6", label: "Review 6 (2026-12-30) — Duo pieces, review, ops & discussion", outcome: "blocked",
+    benefit: "RRE run #1 completed 8/8, Gang 4 + Nyx 4, gates done (E4); decisions=6.",
+    issue: "pieces=0 — partner review never run (D6); bonus artefacts invisible/unplayable, no delete (D1); inbox unread 4 (E3); verbatim gates owed (D15).",
+    note: "Discussion/review layer cannot be proven until a partner piece exists and bonus work is visible." },
+  { ref: "U7", label: "Review 6 (2026-12-30) — Dev, More, settings, themes & About", outcome: "in-progress",
+    benefit: "Demo bar archived by Dayne, preset variants pruned — maintenance fortress C executed (E9).",
+    issue: "Event→parameter matrix/slider knowledge location open after archive (E2); moto check owed (D17); About/theme sweep incomplete.",
+    note: "Surface reduction landed; knowledge preservation is the open half." },
+  { ref: "U8", label: "Review 6 (2026-12-30) — Sync, chat, export/backup & final verification", outcome: "stalled",
+    benefit: "Haitena cross-reference closed honestly instead of lingering as a recommendation (D16 parked).",
+    issue: "In-space animation/bonus playback still fails (D1); chat dispatch→reply per side unproven; no export/backup/restore proof added.",
+    note: "Final verification gate cannot run while D1/D6/D7/E1/D17 are open." },
+];
+
+async function ensureOutcomes(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const existing = await db.select().from(schema.outcomeRecords);
+  const keys = new Set(existing.map((r) => `${r.scope}|${r.ref}|${r.label}`));
+  let touched = 0;
+  for (const o of [...REVIEW5_OUTCOMES, ...REVIEW6_OUTCOMES]) {
+    if (keys.has(`update|${o.ref}|${o.label}`)) continue;
+    await db.insert(schema.outcomeRecords).values({ scope: "update", ...o });
+    touched++;
+  }
+  return touched;
+}
+
 export const Actions = {
   listItems: defineAction({
     description: "Lists every Agentacles review item with verdict, status, priority, evidence, why and benefit; seeds the review rows on first load.",
@@ -257,21 +388,22 @@ export const Actions = {
   }),
 
   seedItems: defineAction({
-    description: "Seeds/reconciles the Agentacles review rows (including the 39 Review 4 adversarial items and flip notes) and the 4 full-text review documents, preserving user status, priority and notes; returns rows inserted or corrected.",
+    description: "Seeds/reconciles the Agentacles review rows (Reviews 1–6, 189 items including Review 6 E1–E10, evidence notes and landed-evidence status moves), the 6 full-text review documents, plan assignments and U1–U8 outcomes, preserving user status, priority and notes; returns rows inserted or corrected.",
     request: z.object({}),
-    response: z.object({ seeded: z.number(), reviews: z.number(), plan: z.number(), history: z.number() }),
+    response: z.object({ seeded: z.number(), reviews: z.number(), plan: z.number(), history: z.number(), outcomes: z.number() }),
     async handler(ctx) {
       const seeded = await ensureSeeded(ctx, true);
       const reviews = await ensureReviews(ctx);
       const plan = await ensurePlan(ctx);
       const history = await ensureHistory(ctx);
+      const outcomes = await ensureOutcomes(ctx);
       ctx.invalidateQueries();
-      return { seeded, reviews, plan, history };
+      return { seeded, reviews, plan, history, outcomes };
     },
   }),
 
   listReviews: defineAction({
-    description: "Lists the full-text review documents stored in the space (Reviews 1–4, titled and dated, untruncated); seeds them on first load.",
+    description: "Lists the full-text review documents stored in the space (Reviews 1–6, titled and dated, untruncated); seeds them on first load.",
     request: z.object({}),
     response: z.object({
       reviews: z.array(z.object({
@@ -286,12 +418,26 @@ export const Actions = {
       await ensureReviews(ctx);
       const rows = await ctx.db<typeof schema>().select().from(schema.reviewDocs)
         .orderBy(asc(schema.reviewDocs.sort), asc(schema.reviewDocs.id));
-      // Header findings for Reviews 2/4 are generated from the seed rows those
+      // Header findings for Reviews 2/4/5/6 are generated from the seed rows those
       // reviews produced, so the all-findings list always matches the tracker.
       const generatedFindings = (slug: string): string[] => {
         if (slug.startsWith("review-2")) {
-          return SEED.filter((r) => !r[0].startsWith("Review 4"))
+          return SEED.filter((r) => !r[0].startsWith("Review 4") && !r[0].startsWith("Review 5") && !r[0].startsWith("Review 6"))
             .map((r) => `${r[0]} › ${r[1]} — ${r[2]}: ${r[3]} (${r[4]}, evidence:${r[5]}). ${r[6]}`);
+        }
+        if (slug.startsWith("review-6")) {
+          return [
+            ...SEED.filter((r) => r[0].startsWith("Review 6"))
+              .map((r) => `${r[2]}: ${r[3]} (${r[4]}, evidence:${r[5]}). ${r[6]}`),
+            ...Object.entries(STATUS_MOVES6).map(([k, v]) => `Moved proposed → ${v} — ${k}`),
+          ];
+        }
+        if (slug.startsWith("review-5")) {
+          return [
+            ...SEED.filter((r) => r[0].startsWith("Review 5"))
+              .map((r) => `${r[2]}: ${r[3]} (${r[4]}, evidence:${r[5]}). ${r[6]}`),
+            ...Object.entries(STATUS_MOVES).map(([k, v]) => `Moved proposed → ${v} — ${k}`),
+          ];
         }
         if (slug.startsWith("review-4")) {
           return [
@@ -473,6 +619,7 @@ export const Actions = {
     response: z.object({ history: z.array(historySchema), outcomes: z.array(outcomeSchema) }),
     async handler(ctx) {
       await ensureHistory(ctx);
+      await ensureOutcomes(ctx);
       const db = ctx.db<typeof schema>();
       const history = await db.select().from(schema.statusHistory)
         .orderBy(asc(schema.statusHistory.id));

@@ -68,3 +68,52 @@ status filter with Plan); count card pill rows; item rows dot+pill status,
 checkboxes gated by Select; node map 860x720, labels below clusters,
 verdict colours via theme vars, Fill/Ring legend panel; dark accent blue,
 tab-active tokens, 44px min touch height.
+
+Review 5 canary reconciliation (2026-12-30, canary vD:0.9.34): 18 new rows
+(D1–D18, page "Review 5 · Canary") from evidence handed over by the parent
+agent — studio 9 reframed/landed + real-action fake-trigger test, disc
+canned/bar primary, load freeze fixed, RRE decide accepted, Haitena
+spin-off, and new defects (invisible bonus artefacts, mnemonic validation,
+preview raw-JSON verify-owed, loveDelta/loveScore, label/score mismatch,
+partner review untested pieces=0, Nyx turn overdue since 2026-12-26,
+brief-pool sweep incomplete, zero-409 retest + verbatim gates owed, moto
+checks owed). Existing rows get dated evidence notes (REVIEW5_NOTES);
+status moves proposed → done only on named landed evidence and only while
+still proposed (Mini book, Maker JSON, JSON guide, D8–D11, D18; none
+verified, moto proof owed), logged to status_history source "review-5".
+Totals 161 → 179 (keep 58 · fix 78 · demote 21 · cut 8 · merge 14), all
+assigned U1–U8 (21/23/22/23/24/23/21/22, PLAN_VERSION 3). Review 5
+full-text document + header seeded by slug with generated findings/appendix
+from the D rows. U1–U8 outcome records seeded once by scope+ref+label
+(U4/U5/U7 in-progress, U1/U2/U6 blocked, U3/U8 stalled; none success),
+never overwritten on reseed. SEED_VERSION 4.
+
+Review 6 fresh review (2026-12-30 ~17:47 AEST, canary vD:0.9.36): Haitena
+import/tween judged "didn't work, forget that" by Dayne — not pursued, D16
+parked/abandoned, never recommended as animation surface. Fresh live
+evidence handed over by parent agent: Nyx zero-409 retest PASS both
+viewports (0.9.35 stamp + 1 residual 409 fixed 0.9.36); RRE run #1
+completed 2026-12-29 (8/8 ops Gang 4 + Nyx 4, decide+lock+finish done,
+rule status-stratified+flags/Ageneco, resonanceDelta 0, evaluator
+unset/unset, validationOutcome unresolved); duo state turn Nyx since
+2026-12-26 overdue ~3.3d, pieces 0, bonusProjects 11 invisible to Dayne,
+decisions 6, Resonance Unrated 50/penalty 0/evidenceCount 0, inbox
+unread 4, draft present; live brief STILL original "A memory of us…"
+(brief-pool sweep failed); disc canned/bar primary, demo bar archived by
+Dayne ("maintenance fortress C"), preset variants pruned, matrices had
+lived in demo bar; moto load after freeze fix still owed. 10 new rows
+E1–E10 (brief-sweep gate, demo-archive knowledge location, inbox backlog,
+RRE completed, evaluator unset, zero-409 pass, Unrated baseline, occupancy
+zero, fortress archive, stale draft). Moves proposed-only: D14→done,
+D16→parked, E4/E6/E9 done; none verified; logged source "review-6".
+REVIEW6_NOTES appended once to 32 existing rows; key D-row why texts
+refreshed to Review 6 state. Totals 179 → 189 (keep 61 · fix 85 · demote
+21 · cut 8 · merge 14; done 12 · parked 1 · proposed 176), all assigned
+U1–U8 (23/24/25/23/24/25/23/22, PLAN_VERSION 4, summaries re-scoped to
+Review 6 state). Review 6 full-text + header seeded by slug, generated
+findings/appendix from E rows + moves; Input shows newest first, latest
+open. Review 6 U1–U8 outcome records seeded once (U2/U4/U5/U7
+in-progress, U1/U6 blocked, U3/U8 stalled; none success), Review 5 records
+retained. Data tab: live counts/graphs/history (snapshot 161 + 13
+transitions) plus top-open-fix list. SEED_VERSION 5. Idempotent reseed
+verified 0/0/0/0/0 in sandbox.

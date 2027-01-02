@@ -330,6 +330,35 @@ export function AnalyzeTab({ search }: { search: string }) {
       </div>
       {notice && <p role="status" className="text-sm text-[var(--dim)]">{notice}</p>}
 
+      {/* Top open items — computed live from rows */}
+      <div className={card}>
+        <h3 className={h3}>Top open fix items <span className="mono text-xs font-normal text-[var(--dim)]">P0/P1 fix verdict, newest review first · live</span></h3>
+        <ol className="mt-1 grid gap-1 text-sm">
+          {items
+            .filter((i) => i.verdict === "fix" && (i.priority === "P0" || i.priority === "P1")
+              && !["done", "verified", "parked", "rejected"].includes(i.status))
+            .sort((a, b) => a.priority.localeCompare(b.priority)
+              || (b.page.startsWith("Review 6") ? 1 : 0) - (a.page.startsWith("Review 6") ? 1 : 0)
+              || (b.page.startsWith("Review 5") ? 1 : 0) - (a.page.startsWith("Review 5") ? 1 : 0)
+              || a.code.localeCompare(b.code))
+            .slice(0, 8)
+            .map((i, n) => (
+              <li key={i.id} className="flex gap-2 rounded bg-[var(--surface2)] px-2.5 py-1.5">
+                <span aria-hidden className="mono font-bold text-[var(--dim)]">{n + 1}</span>
+                <span className="min-w-0">
+                  <strong className="mono text-xs" style={{ color: i.priority === "P0" ? "var(--cut)" : "var(--fix)" }}>{i.priority}</strong>{" "}
+                  <span className="mono text-xs text-[var(--dim)]">{i.code} · {updateOf.get(i.code)?.id ?? "U0"} · {i.status}</span>{" "}
+                  {i.component}
+                </span>
+              </li>
+            ))}
+        </ol>
+        <p className="mono mt-1 text-xs text-[var(--dim)]">
+          {items.filter((i) => i.verdict === "fix" && i.priority === "P0" && !["done", "verified", "parked", "rejected"].includes(i.status)).length} open P0 fix of{" "}
+          {items.filter((i) => i.priority === "P0").length} P0 total · {total} items
+        </p>
+      </div>
+
       {/* Node map */}
       <div className={card}>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -449,7 +478,7 @@ export function AnalyzeTab({ search }: { search: string }) {
         <HBars title="By priority" rows={priorityRows} />
         <HBars title="By evidence class" rows={evidenceRows} />
       </div>
-      <HBars title="By page" rows={pageRows} note="Tracker pages, including Review 4 A/B/C as their own pages." />
+      <HBars title="By page" rows={pageRows} note="Tracker pages, including Review 4 A/B/C, Review 5 canary and Review 6 fresh rows as their own pages." />
 
       {/* Plan progress */}
       <div className={card}>
@@ -524,8 +553,8 @@ export function AnalyzeTab({ search }: { search: string }) {
       <div className={card}>
         <h3 className={h3}>Historical tracking — cumulative status over time</h3>
         <p className="text-xs text-[var(--dim)]">
-          {history.length} history events: an initial snapshot of all {total} items at their status when
-          tracking began (labelled, not invented past), then every status change since
+          {history.length} history events: an initial snapshot of {history.filter((h) => h.source === "initial-snapshot").length} items at their status when
+          tracking began (labelled, not invented past; later review rows enter via their logged moves), then every status change since
           ({transitions.length} transition(s) so far), each timestamped.
         </p>
         <ResponsiveContainer width="100%" height={220}>

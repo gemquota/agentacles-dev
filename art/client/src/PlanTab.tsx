@@ -199,12 +199,26 @@ export function PlanTab({
                 })}
               </p>
               {outcomes.filter((o) => o.scope === "update" && o.ref === u.id).length > 0 && (
-                <p className="mono mt-1 flex flex-wrap gap-1 text-[11px]">
-                  {outcomes.filter((o) => o.scope === "update" && o.ref === u.id).map((o) => (
-                    <span key={o.id} className="rounded-full px-2 py-0.5 font-bold text-white"
-                      style={{ background: OHEX[o.outcome] ?? "#64748b" }}>{o.outcome}</span>
-                  ))}
-                </p>
+                <>
+                  <p className="mono mt-1 flex flex-wrap gap-1 text-[11px]">
+                    {outcomes.filter((o) => o.scope === "update" && o.ref === u.id).map((o) => (
+                      <span key={o.id} className="rounded-full px-2 py-0.5 font-bold text-white"
+                        style={{ background: OHEX[o.outcome] ?? "#64748b" }}>
+                        {o.label.match(/Review (\d+)/) ? `R${o.label.match(/Review (\d+)/)?.[1]} ` : ""}{o.outcome}
+                      </span>
+                    ))}
+                  </p>
+                  {(() => {
+                    const recs = outcomes.filter((o) => o.scope === "update" && o.ref === u.id);
+                    const latest = recs[recs.length - 1];
+                    return latest ? (
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+                        <strong className="text-[var(--text)]">Latest ({latest.label.split(" — ")[0]}):</strong>{" "}
+                        {latest.benefit} <em>Issue:</em> {latest.issue}
+                      </p>
+                    ) : null;
+                  })()}
+                </>
               )}
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar"
                 aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${u.id} progress`}>

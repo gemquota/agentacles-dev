@@ -112,7 +112,10 @@ export function App() {
   const groups = useMemo(() => {
     const m = new Map<string, Item[]>();
     for (const i of filtered) m.set(i.page, [...(m.get(i.page) ?? []), i]);
-    return [...m.entries()];
+    // Latest review first so current findings lead the Items tab.
+    const rank = (page: string) => page.startsWith("Review 6") ? 0
+      : page.startsWith("Review 5") ? 1 : page.startsWith("Review 4") ? 2 : 3;
+    return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   }, [filtered]);
 
   const decided = items.length - counts.s.proposed;
@@ -134,7 +137,13 @@ export function App() {
   const headerText = (r: ReviewDoc) => r.header
     ? `${r.header.approach} ${r.header.outcome} ${r.header.significant.join(" ")} ${r.header.findings.join(" ")}` : "";
   const shownReviews = reviews.filter((r) =>
-    !reviewNeedle || `${r.title} ${r.date} ${headerText(r)} ${r.body}`.toLowerCase().includes(reviewNeedle));
+    !reviewNeedle || `${r.title} ${r.date} ${headerText(r)} ${r.body}`.toLowerCase().includes(reviewNeedle))
+    .slice().reverse(); // newest review first; export stays chronological
+  const latestReview = reviews[reviews.length - 1];
+  useEffect(() => {
+    if (latestReview) setOpenReviews((prev) => (prev.size ? prev : new Set([latestReview.slug])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestReview?.slug]);
   const matchCount = (r: ReviewDoc) => reviewNeedle
     ? `${r.title} ${headerText(r)} ${r.body}`.toLowerCase().split(reviewNeedle).length - 1 : 0;
   const reviewMd = (r: ReviewDoc) => [
@@ -230,7 +239,7 @@ export function App() {
             ) : (
               <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs text-[var(--dim)]">
                 <span className="mono truncate">
-                  {tab === "reviews" ? `${reviews.length} reviews` : tab === "plan" ? `8 updates · ${statusSel.size ? `${statusSel.size} status filter` : "all statuses"}` : `${items.length} items · live`}
+                  {tab === "reviews" ? `${reviews.length} reviews · latest ${latestReview ? latestReview.title.split(" — ")[0] : ""} ${latestReview?.date ?? ""}` : tab === "plan" ? `8 updates · ${statusSel.size ? `${statusSel.size} status filter` : "all statuses"}` : `${items.length} items · live`}
                 </span>
               </div>
             )}
@@ -314,7 +323,7 @@ export function App() {
                   <div className="flex gap-2">
                     <input autoFocus
                       aria-label={tab === "reviews" ? "Search reviews" : tab === "plan" ? "Search plan items" : tab === "analyze" ? "Search node map" : "Search items"}
-                      placeholder={tab === "reviews" ? "Search all 4 reviews…" : tab === "plan" ? "Search code, item, category, why…" : tab === "analyze" ? "Highlight nodes: code, component, verdict…" : "Search component, why, code…"}
+                      placeholder={tab === "reviews" ? `Search all ${reviews.length} reviews…` : tab === "plan" ? "Search code, item, category, why…" : tab === "analyze" ? "Highlight nodes: code, component, verdict…" : "Search component, why, code…"}
                       value={tab === "reviews" ? reviewSearch : tab === "plan" ? planSearch : tab === "analyze" ? analyzeSearch : search}
                       onChange={(e) => (tab === "reviews" ? setReviewSearch(e.target.value)
                         : tab === "plan" ? setPlanSearch(e.target.value)
@@ -441,7 +450,7 @@ export function App() {
 
               <h3 className="mt-5 text-base font-bold">The four tabs</h3>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
-                <li><strong>Input</strong> — full text of all 4 reviews, each with a header (approach, overall outcome, most significant findings, paraphrased all-findings list) before the untruncated text.</li>
+                <li><strong>Input</strong> — full text of all {reviews.length} reviews, each with a header (approach, overall outcome, most significant findings, paraphrased all-findings list) before the untruncated text.</li>
                 <li><strong>Items</strong> — all {items.length} items grouped by page. Tap an item to expand why/benefit/notes; set status per item, or tap Select, tick checkboxes and use the selection bar that appears at the bottom.</li>
                 <li><strong>Plan</strong> — the same items grouped into 8 roughly even updates, each sized as one large inference pass, with atomic steps and ADS (Acceptance Definitions) per item.</li>
                 <li><strong>Data</strong> — node map of all items (group by update/page/verdict/status, tap hubs/nodes, zoom/pan), graphs and percentages for every tab, historical status tracking from an initial snapshot, and plan outcome records (success/failure/blocked/stalled) with follow-up benefits and issues.</li>
@@ -482,8 +491,16 @@ export function App() {
                   <p className="mt-0.5">Second adversarial triple-focus review (2026-12-28) added 39 new rows — A purpose/theatre 14 · B UX 12 · C agent/trust 13 — deduped against the 122, plus flip notes on the rows it reversed. Totals: keep 54 · fix 64 · demote 21 · cut 8 · merge 14.</p>
                 </div>
                 <div className="rounded-[var(--radius)] bg-[var(--surface2)] p-3">
+                  <p className="mono text-xs font-bold text-[var(--dim)]">REVIEW 5 — +{items.filter((i) => i.page.startsWith("Review 5")).length} CANARY RECONCILIATION (2026-12-30, at the time)</p>
+                  <p className="mt-0.5">Canary vD:0.9.34 evidence reconciled: studio 9 reframed + fake-trigger test, disc canned/bar primary, load freeze fixed, RRE decide accepted. 8 rows moved proposed → done on landed evidence (none verified — moto proof owed); new defects D1–D18 include invisible bonus artefacts, overdue Nyx turn and zero-409 retest owed.</p>
+                </div>
+                <div className="rounded-[var(--radius)] bg-[var(--surface2)] p-3">
+                  <p className="mono text-xs font-bold text-[var(--dim)]">REVIEW 6 — +{items.filter((i) => i.page.startsWith("Review 6")).length} FRESH REVIEW (2026-12-30, canary vD:0.9.36)</p>
+                  <p className="mt-0.5">Haitena abandoned by Dayne (D16 parked, not recommended). Nyx zero-409 PASS both viewports (D14/E6 done), RRE run #1 completed 8/8 (E4 done, evaluator unset E5), demo bar archived/presets pruned (E9 done). Still open: bonus invisible (D1 P0), brief sweep failed — live brief still original (D12/E1), turn ~3.3d overdue + pieces 0 (D7/E8), inbox unread 4 (E3), moto load owed (D17). None verified.</p>
+                </div>
+                <div className="rounded-[var(--radius)] bg-[var(--surface2)] p-3">
                   <p className="mono text-xs font-bold text-[var(--dim)]">NOW — COMPUTED LIVE</p>
-                  <p className="mt-0.5">{items.length} items across {pages.length} pages. Every count in this space is computed from the rows, so header, detailed card and list always agree. Full text of all 4 reviews is in the Input tab.</p>
+                  <p className="mt-0.5">{items.length} items across {pages.length} pages. Every count in this space is computed from the rows, so header, detailed card and list always agree. Full text of all {reviews.length} reviews is in the Input tab.</p>
                 </div>
               </div>
 
@@ -503,9 +520,10 @@ export function App() {
         {tab === "reviews" && (
           <section aria-label="Full-text reviews" className="grid gap-2">
             <p className="text-xs text-[var(--dim)]">
-              Each review opens with a header — approach, overall outcome, most significant findings,
-              and a paraphrased list of all findings — then the full text as delivered in chat 2026-12-28.
-              Review 4 includes the full per-item why/benefit/falsifier appendix for all 39 findings. Nothing truncated;
+              Newest first. Each review opens with a header — approach, overall outcome, most significant findings,
+              and a paraphrased list of all findings — then the full text as delivered in chat (Reviews 1–4 on 2026-12-28;
+              Review 5 reconciliation and Review 6 fresh review, canary vD:0.9.36, on 2026-12-30).
+              Reviews 4, 5 and 6 include full per-item why/benefit/falsifier appendices. Nothing truncated;
               search and export cover headers too. Colour encodes verdict/status only (bars and chips in
               Items/Plan/Data) — reviews and plan updates have no colour identity, so a matching colour
               never implies a relation.
@@ -516,7 +534,7 @@ export function App() {
             {!qReviews.isPending && shownReviews.length === 0 && (
               <p className="py-10 text-center text-[var(--dim)]">No review matches that search.</p>
             )}
-            {shownReviews.map((r, ri) => {
+            {shownReviews.map((r) => {
               const open = openReviews.has(r.slug) || !!reviewNeedle;
               const findingsOpen = openFindings.has(r.slug) || !!reviewNeedle;
               return (
@@ -529,7 +547,7 @@ export function App() {
                       return n;
                     })}>
                     <span className="flex items-start gap-2.5">
-                      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-lg font-bold text-[var(--dim)]">{`R${ri + 1}`}</span>
+                      <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface2)] text-lg font-bold text-[var(--dim)]">{`R${r.slug.match(/review-(\d+)/)?.[1] ?? "?"}`}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-bold">{open ? "▾" : "▸"} {r.title}</span>
                         <span className="mono mt-1 flex flex-wrap gap-1 text-[11px]">
