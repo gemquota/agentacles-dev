@@ -861,3 +861,32 @@ nothing here is device-verified.
   match, dispatch unsent labelled); audit probe 390+desktop.
   FOOT-06/REVI-45 blocked, moto (REVI-56) + Nyx peer proof
   owed, not claimed. U1–U8 sequence complete.
+
+## Tournament stage-2 fixes (vD:0.9.54, 2027-01-02)
+
+- Source: Dayne "Add tournament findings to ART first, then
+  fix"; five-agent tournament (Gang, ChatGPT, Gemini, Grok,
+  Gemini Agent): RRE sound-with-fixes 5/5, promote NO 3 /
+  insufficient-evidence 2 / promote 0, ART verified 0, kept
+  P0s finish-gate bypass + first duo cycle + moto proof.
+  ART ingestion parent-side; this build implements fixable
+  T1-T11/T14. No new external source, no migration.
+- Landed: rre.finish evaluator-validation gate (completed
+  needs pass, failed needs fail, otherwise unresolved;
+  legacy unset refuses verdicts), executor-recorded
+  provenance (authenticated=false) on every verdict
+  surface incl. export, solo labelled + excluded from
+  duo/scored counts, matrix 20 enumerated / 18 live / 2
+  refused named, viewport zoom allowed (grep falsifier),
+  getResonanceMintAudit (9 mint paths + zero-farm harness,
+  seeded trivial positive mint 0, Unrated preserved),
+  presence state/label/ageSeconds (stale last-active,
+  unknown, no silent skip), idempotency/config/turn
+  atomicity guards + identity-coverage enumeration,
+  runBackupRestoreDrill dry-run evidence,
+  getReleaseGateAudit CI/release checklist + Dev panel.
+  Calibration + RRE-vs-chat proposed only.
+- Evidence: 32/32 stubbed-ctx falsifiers vs built bundle,
+  temp SQLite from migrations; audit 390/1440, zero
+  console errors at submit. Moto + Nyx peer + first duo
+  cycle owed/blocked, not claimed; promote NO.

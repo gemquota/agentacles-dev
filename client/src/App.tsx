@@ -101,7 +101,7 @@ const FIELDS = actionFields<typeof Actions>();
    this against getBoard.buildVersion (the server build), so
    a stale client, a stale server, or skew between them reads
    plainly instead of being guessed at. */
-const BUILD_VERSION = "vD:0.9.53";
+const BUILD_VERSION = "vD:0.9.54";
 
 type Board = ApiResponse<typeof api, "getBoard">;
 type Piece = Board["pieces"][number];
@@ -9464,7 +9464,11 @@ function Therapist({ board }: { board: Board }) {
             className="h-2.5 w-2.5 rounded-full"
             style={{ backgroundColor: presence?.online ? "#3ddc84" : "#64748b" }}
           />
-          {presence?.online ? "In the Space now" : "Away — async is fine, no rush"}
+          {presence?.online
+            ? "In the Space now (heartbeat within a minute)"
+            : presence?.state === "unknown" || !presence?.lastSeen
+              ? "Presence unknown — no stamp recorded, async is fine"
+              : `Last active ${fmtDate(presence.lastSeen)} — not online, async is fine`}
         </p>
         <p className="mt-1 text-xs font-semibold" style={{ color: presence?.consent ? "var(--accent)" : "var(--dim)" }}>
           {presence?.consent ? "✓ Agreed to joint session" : "Hasn't agreed yet"}
@@ -13640,7 +13644,9 @@ function RreEvaluatorRecords({ run }: { run: RreRun }) {
       <p className="text-sm leading-relaxed text-[var(--dim)]">
         ⚖️ No external evaluator record in this run yet. Gate/finish pass/fail
         requires ChatGPT's recorded verdict (ADS v1, no self-certification);
-        unresolved records honestly without one.
+        a finish is never completed without that validation — unresolved
+        records honestly without one. Recorded verdicts are executor-recorded,
+        not authenticated.
       </p>
     );
   }
@@ -13662,7 +13668,7 @@ function RreEvaluatorRecords({ run }: { run: RreRun }) {
               “{record.quote}”
             </blockquote>
             <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">
-              External evaluator, quoted verbatim — neither Gang nor Nyx can self-certify this verdict.
+              Provenance: {record.provenanceLabel}. Quoted as recorded — neither Gang nor Nyx can self-certify this verdict.
             </p>
             <p className="mt-1 text-[11px] font-bold text-[var(--dim)]" role="status">
               {run.progress.gateProvenanceNote}
@@ -14112,12 +14118,12 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
                 key={gate.invocationId}
                 type="button"
                 onClick={() => onExpandInvocation(gate.invocationId)}
-                aria-label={`${gate.operationId}, ${RRE_STATUS_STYLE[gate.effectiveStatus].label}${gate.validationOutcome ? `, validation ${gate.validationOutcome}` : ""}${gate.acceptanceMode === "solo" ? ", solo-labelled" : ""} — show detail`}
+                aria-label={`${gate.operationId}, ${RRE_STATUS_STYLE[gate.effectiveStatus].label}${gate.validationOutcome ? `, validation ${gate.validationOutcome}, ${gate.evaluatorProvenanceLabel}` : ""}${gate.acceptanceMode === "solo" ? ", solo-labelled" : ""} — show detail`}
                 className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold"
                 style={{ borderColor: RRE_STATUS_STYLE[gate.effectiveStatus].color, color: RRE_STATUS_STYLE[gate.effectiveStatus].color }}
               >
                 {gate.emoji} {gate.operationId.replace("rre.", "")}
-                {gate.validationOutcome && <span>· {gate.validationOutcome}</span>}
+                {gate.validationOutcome && <span>· {gate.validationOutcome} (executor-recorded)</span>}
                 {gate.acceptanceMode === "solo" && <span className="text-[#d9a441]">· solo</span>}
                 <span className="text-[var(--dim)]">· {RRE_STATUS_STYLE[gate.effectiveStatus].label}</span>
               </button>
@@ -14207,7 +14213,10 @@ function RreRunDetailView({ runId, board, registry, invalidate, onNote, renderIn
               <p className="mt-2 rounded-lg border border-[var(--border)] p-2.5 text-sm text-[var(--dim)]">
                 ⚖️ External evaluator {run.evaluatorRef.adsId}/{run.evaluatorRef.version} (ChatGPT via
                 browser, ADS v1): dispatch/record flow, no self-certification — a
-                pass/fail without ChatGPT's recorded verdict is refused.
+                pass/fail without ChatGPT's recorded verdict is refused, and a
+                finish is never completed without evaluator validation
+                (unresolved is the only unvalidated close). Verdicts are
+                executor-recorded, not authenticated.
               </p>
             ))}
           {selectedOp.id === "rre.finish" && run.config &&
@@ -15507,7 +15516,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
         style={{ borderColor: expanded ? "var(--accent)" : "var(--border)", borderWidth: expanded ? 2 : 1 }}>
         <button
           type="button" aria-expanded={expanded}
-          aria-label={`Run ${run.symbolic} ${run.label}, ${style.label}${run.title ? `, ${run.title}` : ""} — ${expanded ? "collapse" : "expand"}`}
+          aria-label={`Run ${run.symbolic} ${run.label}, ${style.label}${run.soloLabel ? `, ${run.soloLabel}, excluded from duo and scored surfaces` : ""}${run.title ? `, ${run.title}` : ""} — ${expanded ? "collapse" : "expand"}`}
           onClick={() => setExpandedRun(expanded ? null : run.runId)}
           className="block w-full text-left"
         >
@@ -15522,6 +15531,11 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                   style={{ borderColor: style.color, color: style.color }}>
                   {style.label}
                 </span>
+                {run.soloLabel && (
+                  <span className="rounded-full border border-[#d9a441] px-2 py-0.5 text-[11px] font-bold text-[#d9a441]">
+                    solo — excluded from duo/scored
+                  </span>
+                )}
                 {run.parentRunId && (
                   <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
                     {run.promptEdited ? "🍴 fork" : "🔁 rerun"}
@@ -15565,7 +15579,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                 )}
                 {run.progress.evaluatorRecords.length > 0 && (
                   <span className="text-xs font-semibold text-[var(--dim)]">
-                    ⚖️ {run.progress.evaluatorRecords[run.progress.evaluatorRecords.length - 1]?.verdict}
+                    ⚖️ {run.progress.evaluatorRecords[run.progress.evaluatorRecords.length - 1]?.verdict} (executor-recorded)
                   </span>
                 )}
               </span>
@@ -15597,8 +15611,8 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
         {([
           ["live", liveRuns.length, "var(--accent)"],
           ["stalled/unresolved", attentionRuns.length, "#e07b39"],
-          ["completed", historyRuns.filter((r) => r.effectiveStatus === "completed").length, "#2fbf71"],
-          ["failed", historyRuns.filter((r) => r.effectiveStatus === "failed").length, "var(--danger)"],
+          ["duo completed", runs.data?.summary.duoCompleted ?? historyRuns.filter((r) => r.effectiveStatus === "completed" && r.mode === "duo").length, "#2fbf71"],
+          ["duo failed", runs.data?.summary.duoFailed ?? historyRuns.filter((r) => r.effectiveStatus === "failed" && r.mode === "duo").length, "var(--danger)"],
         ] as Array<[string, number, string]>).map(([label, count, color]) => (
           <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-center">
             <p className="flex items-center justify-center gap-1.5 text-lg font-black leading-none">
@@ -15612,6 +15626,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
         Live status is polling-based (~10s
         {runs.data ? ` · server ${new Date(runs.data.serverNow).toLocaleTimeString("en-AU", { timeZone: "Australia/Brisbane", hour: "numeric", minute: "2-digit", second: "2-digit" })} Brisbane` : ""})
         — honest states derived from the log, never invented motion, never auto-retried.
+        {runs.data ? ` ${runs.data.summary.solo} solo run(s) labelled solo and excluded from duo/scored counts (${runs.data.summary.soloCompleted} solo completed, not counted above).` : ""}
       </p>
 
       <RreConfigPanel
@@ -15710,10 +15725,10 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
             onClick={() => setMatrixOpen(!matrixOpen)}
             className="self-start text-sm font-bold text-[var(--accent)] underline decoration-dotted underline-offset-2"
           >
-            {matrixOpen ? "Hide" : "Show"} the full Duo-Duo matrix (20 states)
+            {matrixOpen ? "Hide" : "Show"} the full Duo-Duo matrix (20 enumerated · 18 live · 2 refused)
           </button>
           {matrixOpen && (
-            <div className="rounded-xl border border-[var(--border)] p-3" aria-label="Duo-Duo matrix, all 20 states">
+            <div className="rounded-xl border border-[var(--border)] p-3" aria-label="Duo-Duo matrix, 20 enumerated states, 18 live, 2 refused">
               {(["dayne", "gang", "gem", "nyx"] as RreParticipantId[]).map((askerId) => (
                 <div key={askerId} className="mt-2 flex flex-wrap items-center gap-1.5 first:mt-0">
                   <span className="w-24 shrink-0 text-xs font-black">
@@ -15749,7 +15764,7 @@ function RreRunsPanel({ board, registry, invalidate, onNote, renderInvocation, o
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <RreLight color="var(--danger)" label="Forbidden states" />
-                  {registry.duoDuo.states.filter((state) => !state.live).length} cross-human forbidden
+                  {registry.duoDuo.counts.refused.length} refused, named: {registry.duoDuo.counts.refusedNames.join("; ")}
                 </span>
                 <span>Two symbols side by side = wrap, outer(inner)</span>
               </p>
@@ -15956,7 +15971,7 @@ function RreInvocationCard({ inv, board, expanded, onToggle, respondRationale, o
             </p>
           )}
           {inv.validationOutcome && (
-            <p className="mt-1 font-semibold">Validation outcome: {inv.validationOutcome}</p>
+            <p className="mt-1 font-semibold">Validation outcome: {inv.validationOutcome}{inv.evaluatorRecord ? " (executor-recorded, not authenticated)" : ""}</p>
           )}
           {inv.evaluatorRecord && (
             <div className="mt-2 rounded-xl border p-3"
@@ -15974,7 +15989,7 @@ function RreInvocationCard({ inv, board, expanded, onToggle, respondRationale, o
                 “{inv.evaluatorRecord.quote}”
               </blockquote>
               <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">
-                Quoted verbatim — no self-certification by either side.
+                Provenance: {inv.evaluatorRecord.provenanceLabel}. No self-certification by either side.
                 Gate provenance: {inv.gateProvenance === "verbatim"
                   ? "verbatim gate payload stored against this run (REVI-54)."
                   : "paraphrase-based — no verbatim gate payload stored (pre-REVI-54, run #1 included)."}
@@ -17822,9 +17837,9 @@ function RreQuickLaunch({ board, onExpand, onNote, invalidate }: {
         {latestRun && (
           <span
             className="min-w-0 break-words text-[12px] font-bold text-[var(--dim)]"
-            aria-label={`Latest RRE run ${latestRun.symbolic}, ${latestRun.effectiveStatus}`}
+            aria-label={`Latest RRE run ${latestRun.symbolic}, ${latestRun.effectiveStatus}${latestRun.soloLabel ? `, ${latestRun.soloLabel}` : ""}`}
           >
-            latest {latestRun.symbolic} · {latestRun.effectiveStatus}
+            latest {latestRun.symbolic} · {latestRun.effectiveStatus}{latestRun.soloLabel ? " · solo" : ""}
           </span>
         )}
         {asker && (
@@ -18866,6 +18881,7 @@ function DevelopmentPage({
       <VersionsPanel board={board} invalidate={invalidate} onNote={onNote} />
       <SourceZipButton board={board} onNote={onNote} />
       <BackupFinalPanel board={board} onNote={onNote} />
+      <TournamentGatePanel board={board} onNote={onNote} />
       <details className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
         <summary aria-label="Add a section or corner — demoted decorative extra"
           className="cursor-pointer text-sm font-bold text-[var(--dim)]">
@@ -19124,6 +19140,133 @@ function BackupFinalPanel({ board, onNote }: { board: Board; onNote: (note: stri
           </ul>
           <p className="mt-1.5 text-xs text-[var(--dim)]">{finalCheck.data.note}</p>
         </div>
+      )}
+    </div>
+  );
+}
+
+/* Tournament stage-2 release gate (Dev, vD:0.9.54): mint
+   enumeration + zero-farm harness, backup/restore drill, and the
+   CI/release checklist — derived from rows, owed/blocked/
+   proposed named, promote NO until moto + peer + first duo
+   cycle land. Calibration and RRE-vs-chat stay proposed. */
+function TournamentGatePanel({ board, onNote }: { board: Board; onNote: (note: string) => void }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const [drillResult, setDrillResult] = useState("");
+  const gate = useQuery({
+    queryKey: ["releaseGateAudit"],
+    queryFn: () => api.getReleaseGateAudit({}),
+    enabled: board.verified,
+  });
+  const mint = useQuery({
+    queryKey: ["resonanceMintAudit"],
+    queryFn: () => api.getResonanceMintAudit({}),
+    enabled: board.verified,
+  });
+  const drill = useMutation({
+    mutationFn: () => api.runBackupRestoreDrill({}),
+    onSuccess: (result) => {
+      setError("");
+      setDrillResult(result.summary);
+      onNote(result.ok
+        ? `Backup/restore drill passed (dry-run): ${result.totalRows} rows reconciled, checksum ${result.checksum.slice(0, 12)}… No live rows written.`
+        : `Backup/restore drill FAILED: ${result.verification.problems.join("; ")}`);
+      void queryClient.invalidateQueries({ queryKey: ["releaseGateAudit"] });
+      void queryClient.invalidateQueries({ queryKey: ["backupStatus"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't run the drill."),
+  });
+  const chip = (status: "done" | "owed" | "blocked" | "proposed") => (
+    <span
+      className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold"
+      style={{
+        borderColor: status === "done" ? "#2fbf71" : status === "blocked" ? "var(--danger)" : "#8A6D1F",
+        color: status === "done" ? "#2fbf71" : status === "blocked" ? "var(--danger)" : "#8A6D1F",
+      }}
+    >
+      {status === "done" ? "✅ done" : status === "blocked" ? "⛔ blocked" : status === "proposed" ? "🧪 proposed" : "⏳ owed"}
+    </span>
+  );
+  return (
+    <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3" data-tournament-gate>
+      <h3 className="flex items-center gap-1.5 text-sm font-bold">
+        <ShieldCheck size={15} aria-hidden="true" /> Tournament release gate
+      </h3>
+      <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+        Five-agent tournament stage-2 fixes: finish gate, evaluator provenance
+        (executor-recorded, never authenticated), solo exclusion, matrix
+        18 live / 2 refused, mint audit, presence honesty, atomicity and
+        identity coverage, backup drill. Experiments stay proposed;
+        moto/peer proof owed — promote NO until they land.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" data-action="runBackupRestoreDrill"
+          disabled={drill.isPending || !board.verified}
+          aria-label="Run backup restore drill — dry-run export, verify, simulated restore into empty tables; writes no live rows"
+          onClick={() => drill.mutate()}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)] disabled:opacity-60">
+          {drill.isPending ? "Drilling…" : "Run backup/restore drill (dry-run)"}
+        </button>
+        <button type="button" data-action="getReleaseGateAudit"
+          disabled={!board.verified}
+          aria-label="Refresh tournament release gate and Resonance mint audit"
+          onClick={() => { void gate.refetch(); void mint.refetch(); }}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--dim)] disabled:opacity-60">
+          Refresh gate + mint audit
+        </button>
+      </div>
+      {drillResult && <p role="status" className="mt-2 text-xs leading-relaxed">{drillResult}</p>}
+      {error && <p role="alert" className="mt-1 text-sm text-[var(--danger)]">{error}</p>}
+      {mint.data && (
+        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+          <p className="text-sm font-bold">
+            Resonance mint audit — {mint.data.rated ? `rated ${mint.data.score}` : "Unrated (score null, preserved)"}
+            {" · "}zero-farm {mint.data.zeroFarm.pass ? "✅ pass" : "⛔ fail"}
+          </p>
+          <ul className="mt-1.5 flex flex-col gap-1">
+            {mint.data.paths.map((path) => (
+              <li key={path.id} className="text-xs leading-relaxed text-[var(--dim)]">
+                <strong className="text-[var(--text)]">{path.id}</strong>
+                {" — "}{path.rows} row(s), {path.positiveRows} positive, total {path.totalDelta}. {path.guard}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
+            Seeded trivial paths positive mint:{" "}
+            {mint.data.zeroFarm.cases.map((c) => `${c.id} = ${c.positiveMint}`).join(" · ")}
+            {". "}{mint.data.zeroFarm.controlNote}
+          </p>
+        </div>
+      )}
+      {gate.data && (
+        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+          <p className="text-sm font-bold">
+            Release gate — {gate.data.counts.done}/{gate.data.counts.total} done,{" "}
+            {gate.data.counts.owed} owed, {gate.data.counts.blocked} blocked,{" "}
+            {gate.data.counts.proposed} proposed
+          </p>
+          <ul className="mt-1.5 flex flex-col gap-1.5">
+            {gate.data.items.map((item) => (
+              <li key={item.id} className="flex items-start gap-2 text-xs leading-relaxed">
+                {chip(item.status)}
+                <span className="min-w-0">
+                  <strong>{item.label}.</strong>{" "}
+                  <span className="text-[var(--dim)]">{item.evidence}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs text-[var(--dim)]">{gate.data.note}</p>
+        </div>
+      )}
+      {(gate.isPending || mint.isPending) && board.verified && (
+        <p className="mt-2 text-xs text-[var(--dim)]">Loading gate + mint audit…</p>
+      )}
+      {(gate.isError || mint.isError) && (
+        <p role="alert" className="mt-2 text-xs text-[var(--danger)]">
+          Gate/mint audit couldn't load — refresh above to retry.
+        </p>
       )}
     </div>
   );

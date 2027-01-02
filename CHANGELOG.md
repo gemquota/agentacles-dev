@@ -1,5 +1,100 @@
 # 🐦 Agentacles changelog
 
+## vD:0.9.54 — 2027-01-02
+
+Tournament stage-2 fixes (Dayne: "Add tournament findings to
+ART first, then fix" — ART ingestion parent-side; this canary
+build implements the fixable P0/P1 items T1–T11/T14).
+Tournament tally: RRE sound-with-fixes 5/5, promote NO 3 /
+insufficient-evidence 2 / promote 0, ART verified 0. Canary
+only; 💎 stable untouched. No migration. Data, turn and
+Resonance Unrated preserved. None verified — moto g57 and
+Nyx peer proof owed; calibration and RRE-vs-chat stay
+proposed experiments, not fake-done.
+
+- Finish gate (kept P0): rre.finish completed now requires
+  evaluator validation pass with evaluatorRecord +
+  verbatimGate; failed requires validation fail. Without
+  validation the only close is unresolved — never completed
+  on the executor's word (the bypass: outcome defaulted
+  completed with validationOutcome omitted). Legacy unset
+  evaluator refuses gate/finish pass/fail and finish
+  completed/failed; unresolved records plainly. Refusals
+  leave the token valid. Dispatch prompt and console copy
+  state the rule.
+- Evaluator provenance: every verdict is labelled
+  executor-recorded, authenticated=false (no direct
+  evaluator channel exists) — invocation shape, run
+  progress evaluatorRecords + gates, resultText suffix,
+  evaluatorRecordJson/gatePayloadJson, log, export scope
+  note and UI (records list, invocation detail, gate
+  chips, run card). Nothing presents a verdict as
+  authenticated.
+- Solo honesty: solo runs carry soloLabel +
+  scoredEligible/duoSurfaceEligible=false + exclusionNote;
+  listRreRuns.summary counts duoCompleted/duoFailed over
+  duo mode only (solo completions named separately);
+  run-card badge, summary strip, dash latest-run chip.
+- Matrix: 20 enumerated / 18 live / 2 refused named
+  (10 1> 2B, 20 2> 1A) in listRreOperations.duoDuo.counts,
+  note, capabilities and UI button/legend/aria.
+- Viewport zoom: index.html meta has no user-scalable=no
+  and no maximum-scale anywhere in client source (grep
+  falsifier) — zoom allowed; device behaviour moto-owed.
+- Resonance mint audit: getResonanceMintAudit enumerates
+  all 9 mint paths (piece delta, legacy frozen, bonus,
+  handover/catch/unblocked events, zero events, waiting
+  slip/decay, RRE literal 0) with live totals, plus a
+  zero-farm regression harness running the real scoring
+  functions on seeded trivial paths (trivial piece +
+  perfect evidence, trivial bonus while waiting, prompt
+  play, repeat bonus, novelty/craft held, build-on
+  exhausted) — positive mint 0 on each, substantive
+  control positive. Dev → Tournament release gate panel.
+- Presence honesty: presence carries state
+  online|last_active|unknown + label + ageSeconds on
+  board/therapy/syncInbox/heartbeat; online only inside
+  60s, stale reads last-active with stamp, no stamp reads
+  unknown. Skipped load writes are named in the response
+  and labelled unrecorded in the UI — no silent skip, no
+  false online.
+- Atomicity + identity: same-key piece/bonus races return
+  the winner via the partial unique indexes (no double
+  post/turn); turn advance conditional on
+  (turnPerson, turnSince); config apply rechecks stale
+  base after the atomic token claim and flips to
+  unresolved instead of applying on a stale previous
+  (history unique on invocation_id). Identity classifier
+  factored pure; getReleaseGateAudit enumerates all 8
+  viewer classes against it. Residual named in the gate:
+  two different-key posts racing one turn can both insert
+  before one advance wins (loser errors, artefact stays).
+- Backup/restore drill: runBackupRestoreDrill builds the
+  export in memory, verifies checksum/counts/redaction,
+  simulates restore into empty tables with per-table
+  reconciliation, logs the evidence — dry-run, no live
+  rows written, not a live restore; schedule still none.
+- CI/release gate: getReleaseGateAudit checklist derived
+  from rows (finish gate, provenance, solo, matrix, zoom,
+  mint audit, presence, atomicity, identity, drill,
+  schedule, CI gate, first duo cycle, experiments
+  proposed, moto/peer owed) + Dev panel with drill button.
+  No CI runs inside the Space; the gate is the builder
+  sequence recorded here. Promote stays NO.
+- Manifest: 124 actions; tournament rule in
+  getCapabilities.rules. Falsifiers 32/32 against the
+  built bundle with stubbed ctx + temp SQLite from
+  migrations (finish completed refused without validation
+  / with unresolved / quote-only; completed with
+  validation + provenance labels; solo excluded from duo
+  counts; legacy unset refused; matrix 20/18/2; mint
+  enumeration + zero-farm; drill ok; gate statuses incl.
+  experiments proposed; stale presence last_active; turn
+  + Unrated preserved; bonus idempotent; export
+  provenance; Nyx peer identity). Audit screenshots
+  390/1440 + zero console errors recorded at submit.
+  Moto/peer/first-duo-cycle owed — nothing verified.
+
 ## vD:0.9.53 — 2027-01-02
 
 ART U8 Sync/chat/export/backup/final verification pass (Dayne:
